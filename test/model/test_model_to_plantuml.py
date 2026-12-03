@@ -7,6 +7,8 @@ classes, ensuring proper integration with PlantUMLOptions configuration.
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.model.model import (
     State, StateMachine, VarDefine, Event, Transition, OnStage, OnAspect,
     Operation, IfBlock, IfBlockBranch,
@@ -28,10 +30,11 @@ class TestStateToPlantUML:
             substates={},
         )
         result = state.to_plantuml()
+        result = decode_plantuml_text(result)
 
         # Default should show extra_name
         assert '"测试状态"' in result
-        assert 'as test_state' in result
+        assert 'as s_0_test_state' in result
 
     def test_state_name_format_name_only(self):
         """Test state name format with name only."""
@@ -57,6 +60,7 @@ class TestStateToPlantUML:
         )
         options = PlantUMLOptions(state_name_format=('extra_name', 'name'))
         result = state.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         assert '"测试状态 (TestState)"' in result
 
@@ -112,8 +116,9 @@ class TestStateToPlantUML:
         )
 
         result = state.to_plantuml('minimal')
+        result = decode_plantuml_text(result)
 
-        assert 'state "测试状态" as test_state' in result
+        assert 'state "测试状态" as s_0_test_state' in result
 
     def test_state_to_plantuml_rejects_invalid_option_type(self):
         """Test State.to_plantuml rejects invalid option type."""
@@ -331,6 +336,7 @@ class TestStateMachineToPlantUML:
 
         options = PlantUMLOptions(state_name_format=('name', 'extra_name'))
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # State name should follow the format
         assert '"Root (根状态)"' in result
@@ -437,6 +443,7 @@ class TestTransitionEffectModes:
             transition_effect_mode='inline'
         )
         result = root.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should have inline effect with /
         assert '/ counter = counter + 1' in result
@@ -546,6 +553,7 @@ class TestTransitionEffectModes:
             transition_effect_mode='note'
         )
         result = root.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         assert 'note on link' in result
         assert 'if [counter > 0] {' in result
@@ -595,9 +603,10 @@ class TestTransitionEffectModes:
         )
 
         result = root.to_plantuml()
+        result = decode_plantuml_text(result)
 
         # Should have both transitions
-        assert result.count('root__child1 --> root__child2') == 2
+        assert result.count('s_0_root_0_child1 --> s_0_root_0_child2') == 2
 
 
 @pytest.mark.unittest
@@ -734,6 +743,7 @@ class TestActionFilteringAndFormatting:
             show_concrete_actions=True,
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should not show abstract action
         assert 'enter abstract InitHardware' not in result
@@ -770,6 +780,7 @@ class TestActionFilteringAndFormatting:
             show_concrete_actions=True,
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should show both
         assert 'enter abstract InitHardware' in result
@@ -826,6 +837,7 @@ class TestActionFilteringAndFormatting:
             abstract_action_marker='symbol',
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should use symbol marker (may be Unicode escaped in JSON)
         assert ('«abstract»' in result or '\\u00ababstract\\u00bb' in result)
@@ -895,6 +907,7 @@ class TestActionFilteringAndFormatting:
             max_action_lines=3,
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should have ellipsis indicating truncation
         assert '...' in result
@@ -939,6 +952,7 @@ class TestActionFilteringAndFormatting:
             max_action_lines=None,
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should show all lines
         assert 'a = 1' in result
@@ -981,6 +995,7 @@ class TestActionFilteringAndFormatting:
             abstract_action_marker='symbol',
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Should show abstract actions with symbol
         assert ('«abstract»' in result or '\\u00ababstract\\u00bb' in result)
@@ -1024,6 +1039,7 @@ class TestCollapseEmptyStates:
             show_lifecycle_actions=True,
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Empty state should be present
         assert 'EmptyState' in result
@@ -1059,6 +1075,7 @@ class TestCollapseEmptyStates:
             show_lifecycle_actions=True,
         )
         result = sm.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Empty state should still be present (structure preserved)
         assert 'EmptyState' in result
@@ -1236,11 +1253,12 @@ class TestMaxDepth:
 
         options = PlantUMLOptions(max_depth=None)
         result = root.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # All levels should be expanded
-        assert 'as root__level1' in result
-        assert 'as root__level1__level2' in result
-        assert 'as root__level1__level2__level3' in result
+        assert 'as s_0_root_0_level1' in result
+        assert 'as s_0_root_0_level1_0_level2' in result
+        assert 'as s_0_root_0_level1_0_level2_0_level3' in result
 
     def test_max_depth_0_shows_only_root(self):
         """Test that max_depth=0 shows only root state with collapsed marker."""
@@ -1265,13 +1283,14 @@ class TestMaxDepth:
 
         options = PlantUMLOptions(max_depth=0, collapsed_state_marker='...')
         result = root.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Root should be shown
         assert 'state "Root"' in result
         # Level1 should NOT be expanded, collapsed marker should be shown
-        assert 'as root__level1' not in result
+        assert 'as s_0_root_0_level1' not in result
         assert '"..."' in result
-        assert 'as root___collapsed_' in result
+        assert 'as c_0_root' in result
 
     def test_max_depth_1_expands_one_level(self):
         """Test that max_depth=1 expands only one level."""
@@ -1302,13 +1321,14 @@ class TestMaxDepth:
 
         options = PlantUMLOptions(max_depth=1)
         result = root.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         # Level1 should be expanded
-        assert 'as root__level1' in result
+        assert 'as s_0_root_0_level1' in result
         # Level2 should NOT be expanded (collapsed)
-        assert 'as root__level1__level2' not in result
+        assert 'as s_0_root_0_level1_0_level2' not in result
         # Collapsed marker should be shown in Level1
-        assert 'as root__level1___collapsed_' in result
+        assert 'as c_0_root_0_level1' in result
 
     def test_custom_collapsed_marker(self):
         """Test custom collapsed state marker."""
@@ -1327,6 +1347,7 @@ class TestMaxDepth:
 
         options = PlantUMLOptions(max_depth=0, collapsed_state_marker='[more...]')
         result = root.to_plantuml(options)
+        result = decode_plantuml_text(result)
 
         assert '"[more...]"' in result
 
@@ -1713,4 +1734,5 @@ class TestEventVisualization:
 
         # Check for left-aligned columns
         assert '| a | int | 0 |' in result
-        assert '| b | int | 2 \\| 5 |' in result  # Pipe should be escaped
+        # A pipe inside a cell is written as an escape and cannot split the table.
+        assert '| b | int | 2 <U+007C> 5 |' in result

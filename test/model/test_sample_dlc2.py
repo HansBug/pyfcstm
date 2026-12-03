@@ -6397,71 +6397,71 @@ legend top left
 |= Variable |= Type |= Initial Value |
 | a | int | 0 |
 | b | int | 0 |
-| round_count | int | 0 |
+| round<U+005F>count | int | 0 |
 endlegend
 
-state "TrafficLight" as traffic_light <<composite>> {
-    state "InService" as traffic_light__in_service <<composite>> {
-        state "Red" as traffic_light__in_service__red
-        state "Yellow" as traffic_light__in_service__yellow
-        state "Green" as traffic_light__in_service__green
-        traffic_light__in_service__red --> [*] : ServiceError
-        traffic_light__in_service__red --> [*] : /GodDamnFuckUp
-        traffic_light__in_service__yellow --> [*] : ServiceError
-        traffic_light__in_service__yellow --> [*] : /GodDamnFuckUp
-        traffic_light__in_service__green --> [*] : ServiceError
-        traffic_light__in_service__green --> [*] : /GodDamnFuckUp
-        [*] --> traffic_light__in_service__red : Start
+state "TrafficLight" as s_0_traffic_light <<composite>> {
+    state "InService" as s_0_traffic_light_0_in_service <<composite>> {
+        state "Red" as s_0_traffic_light_0_in_service_0_red
+        state "Yellow" as s_0_traffic_light_0_in_service_0_yellow
+        state "Green" as s_0_traffic_light_0_in_service_0_green
+        s_0_traffic_light_0_in_service_0_red --> [*] : ServiceError
+        s_0_traffic_light_0_in_service_0_red --> [*] : <U+002F>GodDamnFuckUp
+        s_0_traffic_light_0_in_service_0_yellow --> [*] : ServiceError
+        s_0_traffic_light_0_in_service_0_yellow --> [*] : <U+002F>GodDamnFuckUp
+        s_0_traffic_light_0_in_service_0_green --> [*] : ServiceError
+        s_0_traffic_light_0_in_service_0_green --> [*] : <U+002F>GodDamnFuckUp
+        [*] --> s_0_traffic_light_0_in_service_0_red : Start
         note on link
         effect {
-            b = 1;
+            <U+0062> <U+003D> 1<U+003B>
         }
         end note
-        traffic_light__in_service__red --> traffic_light__in_service__green
+        s_0_traffic_light_0_in_service_0_red --> s_0_traffic_light_0_in_service_0_green
         note on link
         effect {
-            b = 3;
+            <U+0062> <U+003D> 3<U+003B>
         }
         end note
-        traffic_light__in_service__green --> traffic_light__in_service__yellow
+        s_0_traffic_light_0_in_service_0_green --> s_0_traffic_light_0_in_service_0_yellow
         note on link
         effect {
-            b = 2;
+            <U+0062> <U+003D> 2<U+003B>
         }
         end note
-        traffic_light__in_service__yellow --> traffic_light__in_service__red : a >= 10
+        s_0_traffic_light_0_in_service_0_yellow --> s_0_traffic_light_0_in_service_0_red : a <U+003E><U+003D> 10
         note on link
         effect {
-            b = 1;
-            round_count = round_count + 1;
+            <U+0062> <U+003D> 1<U+003B>
+            <U+0072>ound<U+005F>count <U+003D> round<U+005F>count <U+002B> 1<U+003B>
         }
         end note
-        traffic_light__in_service__green --> traffic_light__in_service__yellow : /Idle.E2
-        traffic_light__in_service__yellow --> traffic_light__in_service__yellow : /E2
+        s_0_traffic_light_0_in_service_0_green --> s_0_traffic_light_0_in_service_0_yellow : <U+002F>Idle<U+002E>E2
+        s_0_traffic_light_0_in_service_0_yellow --> s_0_traffic_light_0_in_service_0_yellow : <U+002F>E2
     }
-    state "Idle" as traffic_light__idle <<composite>> {
-        state "ToBe" as traffic_light__idle__to_be
-        state "NotToBe" as traffic_light__idle__not_to_be
-        traffic_light__idle__to_be --> [*] : GiveUpThinking
-        traffic_light__idle__to_be --> [*] : /GodDamnFuckUp
-        traffic_light__idle__not_to_be --> [*] : GiveUpThinking
-        traffic_light__idle__not_to_be --> [*] : /GodDamnFuckUp
-        [*] --> traffic_light__idle__to_be
-        traffic_light__idle__to_be --> traffic_light__idle__not_to_be : ToBe.E1
-        traffic_light__idle__not_to_be --> traffic_light__idle__to_be : NotToBe.E1
-        traffic_light__idle__not_to_be --> [*] : NotToBe.E2
+    state "Idle" as s_0_traffic_light_0_idle <<composite>> {
+        state "ToBe" as s_0_traffic_light_0_idle_0_to_be
+        state "NotToBe" as s_0_traffic_light_0_idle_0_not_to_be
+        s_0_traffic_light_0_idle_0_to_be --> [*] : GiveUpThinking
+        s_0_traffic_light_0_idle_0_to_be --> [*] : <U+002F>GodDamnFuckUp
+        s_0_traffic_light_0_idle_0_not_to_be --> [*] : GiveUpThinking
+        s_0_traffic_light_0_idle_0_not_to_be --> [*] : <U+002F>GodDamnFuckUp
+        [*] --> s_0_traffic_light_0_idle_0_to_be
+        s_0_traffic_light_0_idle_0_to_be --> s_0_traffic_light_0_idle_0_not_to_be : ToBe<U+002E>E1
+        s_0_traffic_light_0_idle_0_not_to_be --> s_0_traffic_light_0_idle_0_to_be : NotToBe<U+002E>E1
+        s_0_traffic_light_0_idle_0_not_to_be --> [*] : NotToBe<U+002E>E2
     }
-    traffic_light__in_service --> [*] : InService.ServiceError
-    traffic_light__in_service --> [*] : GodDamnFuckUp
-    traffic_light__idle --> traffic_light__in_service : Idle.GiveUpThinking
-    traffic_light__idle --> [*] : GodDamnFuckUp
-    [*] --> traffic_light__in_service
-    traffic_light__in_service --> traffic_light__idle : InService.Maintain
-    traffic_light__idle --> traffic_light__idle : Idle.E2
-    traffic_light__idle --> [*]
+    s_0_traffic_light_0_in_service --> [*] : InService<U+002E>ServiceError
+    s_0_traffic_light_0_in_service --> [*] : GodDamnFuckUp
+    s_0_traffic_light_0_idle --> s_0_traffic_light_0_in_service : Idle<U+002E>GiveUpThinking
+    s_0_traffic_light_0_idle --> [*] : GodDamnFuckUp
+    [*] --> s_0_traffic_light_0_in_service
+    s_0_traffic_light_0_in_service --> s_0_traffic_light_0_idle : InService<U+002E>Maintain
+    s_0_traffic_light_0_idle --> s_0_traffic_light_0_idle : Idle<U+002E>E2
+    s_0_traffic_light_0_idle --> [*]
 }
-[*] --> traffic_light
-traffic_light --> [*]
+[*] --> s_0_traffic_light
+s_0_traffic_light --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

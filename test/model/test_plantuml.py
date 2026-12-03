@@ -494,3 +494,67 @@ class TestEscapePlantUMLTableCell:
         from pyfcstm.model.plantuml import escape_plantuml_table_cell
         assert escape_plantuml_table_cell("|") == "\\|"
 
+
+
+@pytest.mark.unittest
+class TestPlantUMLOptionsValueChecks:
+    """Option values that are written into PlantUML text are checked when the options are built."""
+
+    @pytest.mark.parametrize(
+        "field, bad",
+        [
+            ("detail_level", "huge"),
+            ("variable_display_mode", "table"),
+            ("variable_legend_position", "middle"),
+            ("variable_legend_position", "top\nleft"),
+            ("event_legend_position", "bottom up"),
+            ("abstract_action_marker", "star"),
+            ("transition_effect_mode", "popup"),
+            ("event_visualization_mode", "rainbow"),
+            ("state_name_format", ("name", "title")),
+            ("event_name_format", ("name", "abspath")),
+        ],
+    )
+    def test_a_value_outside_its_vocabulary_is_rejected(self, field, bad):
+        with pytest.raises(ValueError, match=field):
+            PlantUMLOptions(**{field: bad})
+
+    @pytest.mark.parametrize(
+        "field, good",
+        [
+            ("detail_level", "full"),
+            ("variable_display_mode", "hide"),
+            ("variable_legend_position", "bottom right"),
+            ("event_legend_position", "center"),
+            ("abstract_action_marker", "symbol"),
+            ("transition_effect_mode", "hide"),
+            ("event_visualization_mode", "dependency_view"),
+            ("state_name_format", ("path", "name", "extra_name")),
+            ("event_name_format", ("relpath", "path")),
+        ],
+    )
+    def test_every_value_of_the_vocabulary_is_accepted(self, field, good):
+        assert getattr(PlantUMLOptions(**{field: good}), field) == good
+
+    def test_a_collapsed_marker_must_be_text(self):
+        with pytest.raises(TypeError, match="collapsed_state_marker"):
+            PlantUMLOptions(collapsed_state_marker=3)
+        assert PlantUMLOptions(collapsed_state_marker="").collapsed_state_marker == ""
+
+    @pytest.mark.parametrize("color", ["#F00", "#ff0000", "#A1b2C3"])
+    def test_a_hexadecimal_color_is_accepted(self, color):
+        assert PlantUMLOptions(custom_colors={"Root.Go": color}).custom_colors == {"Root.Go": color}
+
+    @pytest.mark.parametrize("color", ["red", "#12", "#12345", "#GG0000", "#ff0000;x", "#ff0000]", "", 7, None])
+    def test_a_color_that_is_not_hexadecimal_is_rejected(self, color):
+        with pytest.raises(ValueError, match="custom_colors"):
+            PlantUMLOptions(custom_colors={"Root.Go": color})
+
+    def test_a_color_key_must_be_text(self):
+        with pytest.raises(ValueError, match="custom_colors"):
+            PlantUMLOptions(custom_colors={1: "#ff0000"})
+
+    def test_custom_colors_must_be_a_mapping(self):
+        with pytest.raises(ValueError, match="custom_colors"):
+            PlantUMLOptions(custom_colors=["#ff0000"])
+        assert PlantUMLOptions(custom_colors={}).custom_colors == {}

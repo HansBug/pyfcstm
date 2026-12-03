@@ -2278,52 +2278,52 @@ skinparam state {
 
 legend top left
 |= Variable |= Type |= Initial Value |
-| LeftMotor_counter | int | 0 |
-| LeftMotor_limit | int | 3 |
-| RightMotor_counter | int | 0 |
-| RightMotor_limit | int | 3 |
+| LeftMotor<U+005F>counter | int | 0 |
+| LeftMotor<U+005F>limit | int | 3 |
+| RightMotor<U+005F>counter | int | 0 |
+| RightMotor<U+005F>limit | int | 3 |
 endlegend
 
-state "Fleet" as fleet <<composite>> {
-    state "LeftMotor" as fleet__left_motor <<composite>> {
-        state "Idle" as fleet__left_motor__idle
-        state "Running" as fleet__left_motor__running
-        [*] --> fleet__left_motor__idle
-        fleet__left_motor__idle --> fleet__left_motor__running : LeftMotor_counter < LeftMotor_limit
+state "Fleet" as s_0_fleet <<composite>> {
+    state "LeftMotor" as s_0_fleet_0_left_motor <<composite>> {
+        state "Idle" as s_0_fleet_0_left_motor_0_idle
+        state "Running" as s_0_fleet_0_left_motor_0_running
+        [*] --> s_0_fleet_0_left_motor_0_idle
+        s_0_fleet_0_left_motor_0_idle --> s_0_fleet_0_left_motor_0_running : LeftMotor<U+005F>counter <U+003C> LeftMotor<U+005F>limit
         note on link
         effect {
-            LeftMotor_counter = LeftMotor_counter + 1;
+            <U+004C>eftMotor<U+005F>counter <U+003D> LeftMotor<U+005F>counter <U+002B> 1<U+003B>
         }
         end note
-        fleet__left_motor__running --> fleet__left_motor__idle : LeftMotor_counter >= LeftMotor_limit
+        s_0_fleet_0_left_motor_0_running --> s_0_fleet_0_left_motor_0_idle : LeftMotor<U+005F>counter <U+003E><U+003D> LeftMotor<U+005F>limit
         note on link
         effect {
-            LeftMotor_counter = 0;
-        }
-        end note
-    }
-    state "RightMotor" as fleet__right_motor <<composite>> {
-        state "Idle" as fleet__right_motor__idle
-        state "Running" as fleet__right_motor__running
-        [*] --> fleet__right_motor__idle
-        fleet__right_motor__idle --> fleet__right_motor__running : RightMotor_counter < RightMotor_limit
-        note on link
-        effect {
-            RightMotor_counter = RightMotor_counter + 1;
-        }
-        end note
-        fleet__right_motor__running --> fleet__right_motor__idle : RightMotor_counter >= RightMotor_limit
-        note on link
-        effect {
-            RightMotor_counter = 0;
+            <U+004C>eftMotor<U+005F>counter <U+003D> 0<U+003B>
         }
         end note
     }
-    [*] --> fleet__left_motor
-    fleet__left_motor --> fleet__right_motor
+    state "RightMotor" as s_0_fleet_0_right_motor <<composite>> {
+        state "Idle" as s_0_fleet_0_right_motor_0_idle
+        state "Running" as s_0_fleet_0_right_motor_0_running
+        [*] --> s_0_fleet_0_right_motor_0_idle
+        s_0_fleet_0_right_motor_0_idle --> s_0_fleet_0_right_motor_0_running : RightMotor<U+005F>counter <U+003C> RightMotor<U+005F>limit
+        note on link
+        effect {
+            <U+0052>ightMotor<U+005F>counter <U+003D> RightMotor<U+005F>counter <U+002B> 1<U+003B>
+        }
+        end note
+        s_0_fleet_0_right_motor_0_running --> s_0_fleet_0_right_motor_0_idle : RightMotor<U+005F>counter <U+003E><U+003D> RightMotor<U+005F>limit
+        note on link
+        effect {
+            <U+0052>ightMotor<U+005F>counter <U+003D> 0<U+003B>
+        }
+        end note
+    }
+    [*] --> s_0_fleet_0_left_motor
+    s_0_fleet_0_left_motor --> s_0_fleet_0_right_motor
 }
-[*] --> fleet
-fleet --> [*]
+[*] --> s_0_fleet
+s_0_fleet --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

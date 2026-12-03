@@ -1845,35 +1845,35 @@ skinparam state {
 
 legend top left
 |= Variable |= Type |= Initial Value |
-| exact_counter | int | 1 |
-| set_status_flag | int | 2 |
-| sensor_temp | int | 3 |
-| pair_main_low_a_main_b_low | int | 4 |
-| fallback_timeout | int | 5 |
-| set_a | int | 6 |
-| set_b | int | 7 |
-| set_c | int | 8 |
+| exact<U+005F>counter | int | 1 |
+| set<U+005F>status<U+005F>flag | int | 2 |
+| sensor<U+005F>temp | int | 3 |
+| pair<U+005F>main<U+005F>low<U+005F>a<U+005F>main<U+005F>b<U+005F>low | int | 4 |
+| fallback<U+005F>timeout | int | 5 |
+| set<U+005F>a | int | 6 |
+| set<U+005F>b | int | 7 |
+| set<U+005F>c | int | 8 |
 endlegend
 
-state "Lab" as lab <<composite>> {
-    state "Mapping Matrix" as lab__worker <<composite>> {
-        state "Idle" as lab__worker__idle
-        lab__worker__idle : during {\\n    exact_counter = exact_counter + set_status_flag;\\n    set_status_flag = set_status_flag + set_a + set_b + set_c;\\n    sensor_temp = sensor_temp + 1;\\n}
-        state "Active" as lab__worker__active
-        lab__worker__active : during {\\n    fallback_timeout = fallback_timeout + pair_main_low_a_main_b_low;\\n}
-        [*] --> lab__worker__idle
-        lab__worker__idle --> lab__worker__active : sensor_temp > set_status_flag
-        lab__worker__active --> lab__worker__idle : fallback_timeout > pair_main_low_a_main_b_low
+state "Lab" as s_0_lab <<composite>> {
+    state "Mapping Matrix" as s_0_lab_0_worker <<composite>> {
+        state "Idle" as s_0_lab_0_worker_0_idle
+        s_0_lab_0_worker_0_idle : during <U+007B>\\n    exact<U+005F>counter <U+003D> exact<U+005F>counter <U+002B> set<U+005F>status<U+005F>flag<U+003B>\\n    set<U+005F>status<U+005F>flag <U+003D> set<U+005F>status<U+005F>flag <U+002B> set<U+005F>a <U+002B> set<U+005F>b <U+002B> set<U+005F>c<U+003B>\\n    sensor<U+005F>temp <U+003D> sensor<U+005F>temp <U+002B> 1<U+003B>\\n<U+007D>
+        state "Active" as s_0_lab_0_worker_0_active
+        s_0_lab_0_worker_0_active : during <U+007B>\\n    fallback<U+005F>timeout <U+003D> fallback<U+005F>timeout <U+002B> pair<U+005F>main<U+005F>low<U+005F>a<U+005F>main<U+005F>b<U+005F>low<U+003B>\\n<U+007D>
+        [*] --> s_0_lab_0_worker_0_idle
+        s_0_lab_0_worker_0_idle --> s_0_lab_0_worker_0_active : sensor<U+005F>temp <U+003E> set<U+005F>status<U+005F>flag
+        s_0_lab_0_worker_0_active --> s_0_lab_0_worker_0_idle : fallback<U+005F>timeout <U+003E> pair<U+005F>main<U+005F>low<U+005F>a<U+005F>main<U+005F>b<U+005F>low
         note on link
         effect {
-            exact_counter = exact_counter + fallback_timeout;
+            <U+0065>xact<U+005F>counter <U+003D> exact<U+005F>counter <U+002B> fallback<U+005F>timeout<U+003B>
         }
         end note
     }
-    [*] --> lab__worker
+    [*] --> s_0_lab_0_worker
 }
-[*] --> lab
-lab --> [*]
+[*] --> s_0_lab
+s_0_lab --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

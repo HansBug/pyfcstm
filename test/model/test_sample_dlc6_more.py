@@ -2271,17 +2271,17 @@ legend top left
 | y | int | 0 |
 endlegend
 
-state "L1" as l1 <<composite>> {
-    state "L21" as l1__l21
-    l1__l21 : enter F1 {\\n    x = 0;\\n    y = y + 1;\\n}\\nexit ref /F1x;
-    state "L22" as l1__l22
-    l1__l22 : enter ref /F1x;\\nduring ref /F1x;\\nduring ref F1;\\nexit F1 {\\n    x = x + 1;\\n    y = 0;\\n}\\nexit ref /F1;
-    [*] --> l1__l21
-    l1__l21 --> l1__l22 : x > 0
+state "L1" as s_0_l1 <<composite>> {
+    state "L21" as s_0_l1_0_l21
+    s_0_l1_0_l21 : enter F1 <U+007B>\\n    x <U+003D> 0<U+003B>\\n    y <U+003D> y <U+002B> 1<U+003B>\\n<U+007D>\\nexit ref <U+002F>F1x<U+003B>
+    state "L22" as s_0_l1_0_l22
+    s_0_l1_0_l22 : enter ref <U+002F>F1x<U+003B>\\nduring ref <U+002F>F1x<U+003B>\\nduring ref F1<U+003B>\\nexit F1 <U+007B>\\n    x <U+003D> x <U+002B> 1<U+003B>\\n    y <U+003D> 0<U+003B>\\n<U+007D>\\nexit ref <U+002F>F1<U+003B>
+    [*] --> s_0_l1_0_l21
+    s_0_l1_0_l21 --> s_0_l1_0_l22 : x <U+003E> 0
 }
-l1 : enter abstract F1;\\nduring before F12 {\\n    x = 1;\\n}\\nduring after abstract F13;\\nexit F1x ref F1;\\n>> during before ref L21.F1;\\n>> during after ref L22.F1;
-[*] --> l1
-l1 --> [*]
+s_0_l1 : enter abstract F1<U+003B>\\nduring before F12 <U+007B>\\n    x <U+003D> 1<U+003B>\\n<U+007D>\\nduring after abstract F13<U+003B>\\nexit F1x ref F1<U+003B>\\n<U+003E><U+003E> during before ref L21<U+002E>F1<U+003B>\\n<U+003E><U+003E> during after ref L22<U+002E>F1<U+003B>
+[*] --> s_0_l1
+s_0_l1 --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

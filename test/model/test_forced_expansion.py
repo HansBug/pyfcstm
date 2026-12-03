@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.diagnostics.inspect import inspect_model
 from pyfcstm.dsl import EXIT_STATE, parse_with_grammar_entry
 from pyfcstm.model import load_state_machine_from_text, parse_dsl_node_to_state_machine
@@ -273,12 +275,13 @@ def test_a_faulty_declaration_is_reported_once_where_it_is_written(declaration, 
 def test_drawings_and_inspect_show_the_declaration_on_every_state_below_its_source():
     model = load_state_machine_from_text(NESTED)
     drawing = model.to_plantuml('full')
+    drawing = decode_plantuml_text(drawing)
     assert '__forced' not in drawing
     # One arrow per state the declaration applies to, the pseudo state included.
     stops = [line.strip() for line in drawing.splitlines() if line.strip().endswith(': /Stop')]
-    assert sorted(line.split(' --> ')[0].rsplit('__', 1)[-1] for line in stops) == [
+    assert sorted(line.split(' --> ')[0].rsplit('_0_', 1)[-1] for line in stops) == [
         'a', 'b', 'inner', 'junction', 'side']
-    assert drawing.count('root__run --> root__idle') == 1
+    assert drawing.count('s_0_root_0_run --> s_0_root_0_idle') == 1
     snapshot = model.diagram().to_json()
     assert '__forced' not in snapshot
     report = inspect_model(model)

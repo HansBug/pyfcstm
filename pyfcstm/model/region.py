@@ -1007,11 +1007,11 @@ class Region(AstExportable):
             >>> machine = load_state_machine_from_text(
             ...     'state Root { region Motor { state Off; [*] -> Off; } }')
             >>> print(machine.root_state.regions['Motor'].to_plantuml('minimal'))
-            note as root__motor
-                **region 1: Motor**
+            note as n_0_root_0_motor
+                **region 1<U+003A> Motor**
             end note
-            state "Off" as root__motor__off
-            [*] --> root__motor__off
+            state "Off" as s_0_root_0_motor_0_off
+            [*] --> s_0_root_0_motor_0_off
         """
         from .model import _region_to_plantuml
 

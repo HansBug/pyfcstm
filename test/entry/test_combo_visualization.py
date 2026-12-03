@@ -5,6 +5,8 @@ import re
 import textwrap
 
 import pytest
+
+from test.testings.plantuml_grammar import decode_plantuml_text
 from hbutils.testing import isolated_directory, simulate_entry
 
 from pyfcstm.entry import pyfcstmcli
@@ -53,8 +55,9 @@ def _write_combo_file(path, source=COMBO_SOURCE):
 
 
 def _assert_combo_plantuml_contract(plantuml_text):
+    plantuml_text = decode_plantuml_text(plantuml_text)
     assert plantuml_text.startswith("@startuml")
-    assert re.search(r"root___combo_.*_h[0-9a-f]{12}", plantuml_text)
+    assert re.search(r"as s_0_root_0____combo__root__s____e1.*_h[0-9a-f]{12} ", plantuml_text)
     assert 'state "combo after E1"' in plantuml_text
     assert 'state "combo after E1 + [x > 0]"' in plantuml_text
     assert "<<pseudo>> #line.dotted" in plantuml_text
@@ -64,8 +67,9 @@ def _assert_combo_plantuml_contract(plantuml_text):
 
 
 def _assert_entry_combo_plantuml_contract(plantuml_text):
+    plantuml_text = decode_plantuml_text(plantuml_text)
     assert plantuml_text.startswith("@startuml")
-    assert re.search(r"root___combo_entry_.*_h[0-9a-f]{12}", plantuml_text)
+    assert re.search(r"as s_0_root_0____combo__entry____e1__h[0-9a-f]{12} ", plantuml_text)
     assert 'state "combo after E1"' in plantuml_text
     assert "<<pseudo>> #line.dotted" in plantuml_text
     assert "[*] -->" in plantuml_text
@@ -74,8 +78,9 @@ def _assert_entry_combo_plantuml_contract(plantuml_text):
 
 
 def _assert_exit_combo_plantuml_contract(plantuml_text):
+    plantuml_text = decode_plantuml_text(plantuml_text)
     assert plantuml_text.startswith("@startuml")
-    assert re.search(r"root__parent___combo_.*_h[0-9a-f]{12}", plantuml_text)
+    assert re.search(r"as s_0_root_0_parent_0____combo__root__parent__s____e1__h[0-9a-f]{12} ", plantuml_text)
     assert 'state "combo after E1"' in plantuml_text
     assert "<<pseudo>> #line.dotted" in plantuml_text
     assert "S.E1" in plantuml_text

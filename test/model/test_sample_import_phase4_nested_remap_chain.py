@@ -2416,27 +2416,27 @@ skinparam state {
   FontStyle<<pseudo>> italic
 }
 
-state "Root" as root <<composite>> {
-    state "Child Layer" as root__child <<composite>> {
-        state "Grand Layer" as root__child__grand <<composite>> {
-            state "Idle" as root__child__grand__idle
-            state "Running" as root__child__grand__running
-            state "Tripped" as root__child__grand__tripped
-            root__child__grand__idle --> root__child__grand__tripped : Top Trip (/Bus.Trip)
-            root__child__grand__running --> root__child__grand__tripped : Top Trip (/Bus.Trip)
-            root__child__grand__tripped --> root__child__grand__tripped : Top Trip (/Bus.Trip)
-            [*] --> root__child__grand__idle
-            root__child__grand__idle --> root__child__grand__running : Top Start (/Bus.Start)
-            root__child__grand__running --> root__child__grand__idle : Top Stop (/Bus.Stop)
+state "Root" as s_0_root <<composite>> {
+    state "Child Layer" as s_0_root_0_child <<composite>> {
+        state "Grand Layer" as s_0_root_0_child_0_grand <<composite>> {
+            state "Idle" as s_0_root_0_child_0_grand_0_idle
+            state "Running" as s_0_root_0_child_0_grand_0_running
+            state "Tripped" as s_0_root_0_child_0_grand_0_tripped
+            s_0_root_0_child_0_grand_0_idle --> s_0_root_0_child_0_grand_0_tripped : Top Trip <U+0028><U+002F>Bus<U+002E>Trip<U+0029>
+            s_0_root_0_child_0_grand_0_running --> s_0_root_0_child_0_grand_0_tripped : Top Trip <U+0028><U+002F>Bus<U+002E>Trip<U+0029>
+            s_0_root_0_child_0_grand_0_tripped --> s_0_root_0_child_0_grand_0_tripped : Top Trip <U+0028><U+002F>Bus<U+002E>Trip<U+0029>
+            [*] --> s_0_root_0_child_0_grand_0_idle
+            s_0_root_0_child_0_grand_0_idle --> s_0_root_0_child_0_grand_0_running : Top Start <U+0028><U+002F>Bus<U+002E>Start<U+0029>
+            s_0_root_0_child_0_grand_0_running --> s_0_root_0_child_0_grand_0_idle : Top Stop <U+0028><U+002F>Bus<U+002E>Stop<U+0029>
         }
-        state "InnerBus" as root__child__inner_bus
-        [*] --> root__child__grand
+        state "InnerBus" as s_0_root_0_child_0_inner_bus
+        [*] --> s_0_root_0_child_0_grand
     }
-    state "Bus" as root__bus
-    [*] --> root__child
+    state "Bus" as s_0_root_0_bus
+    [*] --> s_0_root_0_child
 }
-[*] --> root
-root --> [*]
+[*] --> s_0_root
+s_0_root --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

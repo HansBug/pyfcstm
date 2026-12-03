@@ -1560,21 +1560,21 @@ skinparam state {
   FontStyle<<pseudo>> italic
 }
 
-state "Plant" as plant <<composite>> {
-    state "Mapped Worker" as plant__worker <<composite>> {
-        state "Idle" as plant__worker__idle
-        state "Failed" as plant__worker__failed
-        state "Halted" as plant__worker__halted
-        [*] --> plant__worker__idle
-        plant__worker__idle --> plant__worker__failed : Global Fault (/GlobalFault)
-        plant__worker__failed --> plant__worker__halted : Plant Stop (/Bus.Stop)
-        plant__worker__halted --> plant__worker__idle : Local Reset (/Bus.Reset)
+state "Plant" as s_0_plant <<composite>> {
+    state "Mapped Worker" as s_0_plant_0_worker <<composite>> {
+        state "Idle" as s_0_plant_0_worker_0_idle
+        state "Failed" as s_0_plant_0_worker_0_failed
+        state "Halted" as s_0_plant_0_worker_0_halted
+        [*] --> s_0_plant_0_worker_0_idle
+        s_0_plant_0_worker_0_idle --> s_0_plant_0_worker_0_failed : Global Fault <U+0028><U+002F>GlobalFault<U+0029>
+        s_0_plant_0_worker_0_failed --> s_0_plant_0_worker_0_halted : Plant Stop <U+0028><U+002F>Bus<U+002E>Stop<U+0029>
+        s_0_plant_0_worker_0_halted --> s_0_plant_0_worker_0_idle : Local Reset <U+0028><U+002F>Bus<U+002E>Reset<U+0029>
     }
-    state "Bus" as plant__bus
-    [*] --> plant__worker
+    state "Bus" as s_0_plant_0_bus
+    [*] --> s_0_plant_0_worker
 }
-[*] --> plant
-plant --> [*]
+[*] --> s_0_plant
+s_0_plant --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

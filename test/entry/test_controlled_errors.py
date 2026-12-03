@@ -444,7 +444,9 @@ def test_bmc_without_runtime_safety_a_witness_the_simulator_refuses_is_a_replay_
     assert payload['replay']['ok'] is False
     mismatch = payload['replay']['mismatches'][0]
     assert 'SimulationRuntimeExpressionError' in mismatch['actual']
-    assert 'modulo' in mismatch['actual']
+    # CPython words the failure differently across versions ("integer division or
+    # modulo by zero", "integer modulo by zero", "division by zero").
+    assert 'by zero' in mismatch['actual']
 
 
 def test_bmc_with_runtime_safety_the_same_model_is_a_reported_runtime_error(tmp_path):

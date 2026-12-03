@@ -996,7 +996,7 @@ scale、边长与像素三条限额，不衡量自身输出。
 有序区域的画法
 --------------
 
-含有 ``region`` 块的状态按并发状态绘制，而不是画成一组普通子状态：区域（region）没有自己的边框，也不会成为箭头的起点或终点。同一批模型在四处按同一约定绘制：``pyfcstm plantuml`` / ``pyfcstm visualize``\ （PlantUML 文本）、``StateMachine.diagram()``\ （可移植快照）、``pyfcstm diagram``\ （JSON、HTML 查看器或 SVG/PNG/PDF 导出）和 VS Code 预览。示例模型放在本页同目录：:download:`region_pipeline.fcstm <region_pipeline.fcstm>`\ （两个区域、拥有者（owner）与区域上各一个切面、调用 ``active(...)`` 的条件）、:download:`region_nested.fcstm <region_nested.fcstm>`\ （嵌套拥有者、在区域内使用而声明的事件）、:download:`region_single.fcstm <region_single.fcstm>`\ （单个区域）、:download:`controller.fcstm </_models/controller.fcstm>`\ （教程里的控制器，拥有者上的强制转换）和 :download:`region_case_alias.fcstm.txt <region_case_alias.fcstm.txt>`\ （反例）。把它们下载到一个空目录即可运行这些命令。
+含有 ``region`` 块的状态按并发状态绘制，而不是画成一组普通子状态：区域（region）没有自己的边框，也不会成为箭头的起点或终点。同一批模型在四处按同一约定绘制：``pyfcstm plantuml`` / ``pyfcstm visualize``\ （PlantUML 文本）、``StateMachine.diagram()``\ （可移植快照）、``pyfcstm diagram``\ （JSON、HTML 查看器或 SVG/PNG/PDF 导出）和 VS Code 预览。示例模型放在本页同目录：:download:`region_pipeline.fcstm <region_pipeline.fcstm>`\ （两个区域、拥有者（owner）与区域上各一个切面、调用 ``active(...)`` 的条件）、:download:`region_nested.fcstm <region_nested.fcstm>`\ （嵌套拥有者、在区域内使用而声明的事件）、:download:`region_single.fcstm <region_single.fcstm>`\ （单个区域）、:download:`controller.fcstm </_models/controller.fcstm>`\ （教程里的控制器，拥有者上的强制转换）和 :download:`region_case_alias.fcstm.txt <region_case_alias.fcstm.txt>`\ （只差字母大小写的名字）。把它们下载到一个空目录即可运行这些命令。
 
 .. literalinclude:: region_pipeline.fcstm
    :language: fcstm
@@ -1052,41 +1052,41 @@ PlantUML 导出
 
    $ pyfcstm plantuml -i region_pipeline.fcstm
    ...
-   state "Line" as line <<composite>> {
-       state "Idle" as line__idle
-       state "Work" as line__work <<composite>> {
-           note as line__work__intake
-               **region 1: Intake**
+   state "Line" as s_0_line <<composite>> {
+       state "Idle" as s_0_line_0_idle
+       state "Work" as s_0_line_0_work <<composite>> {
+           note as n_0_line_0_work_0_intake
+               **region 1<U+003A> Intake**
            end note
-           state "Wait" as line__work__intake__wait
-           state "Full" as line__work__intake__full
-           [*] --> line__work__intake__wait
-           line__work__intake__wait --> line__work__intake__full : Fill
-           line__work__intake__full --> [*]
+           state "Wait" as s_0_line_0_work_0_intake_0_wait
+           state "Full" as s_0_line_0_work_0_intake_0_full
+           [*] --> s_0_line_0_work_0_intake_0_wait
+           s_0_line_0_work_0_intake_0_wait --> s_0_line_0_work_0_intake_0_full : Fill
+           s_0_line_0_work_0_intake_0_full --> [*]
            --
-           note as line__work__pack
-               **region 2: Pack**
+           note as n_0_line_0_work_0_pack
+               **region 2<U+003A> Pack**
            end note
-           state "Hold" as line__work__pack__hold
-           state "Boxed" as line__work__pack__boxed
-           [*] --> line__work__pack__hold
-           line__work__pack__hold --> line__work__pack__boxed : active("Line.Work.Intake.Full") && ready == 1
+           state "Hold" as s_0_line_0_work_0_pack_0_hold
+           state "Boxed" as s_0_line_0_work_0_pack_0_boxed
+           [*] --> s_0_line_0_work_0_pack_0_hold
+           s_0_line_0_work_0_pack_0_hold --> s_0_line_0_work_0_pack_0_boxed : active<U+0028><U+0022>Line<U+002E>Work<U+002E>Intake<U+002E>Full<U+0022><U+0029> <U+0026><U+0026> ready <U+003D><U+003D> 1
        }
-       [*] --> line__idle
-       line__idle --> line__work : Go
+       [*] --> s_0_line_0_idle
+       s_0_line_0_idle --> s_0_line_0_work : Go
    }
-   [*] --> line
-   line --> [*]
+   [*] --> s_0_line
+   s_0_line --> [*]
    @enduml
    $ pyfcstm plantuml -i region_pipeline.fcstm -l full
    ...
-               **region 1: Intake**
-               >> during after {
-                   ready = 1;
-               }
+               **region 1<U+003A> Intake**
+               <U+003E><U+003E> during after <U+007B>
+                   <U+0072>eady <U+003D> 1<U+003B>
+               <U+007D>
            end note
    ...
-       line__work : >> during before {\n    stage = stage + 1;\n}
+       s_0_line_0_work : <U+003E><U+003E> during before <U+007B>\n    stage <U+003D> stage <U+002B> 1<U+003B>\n<U+007D>
    ...
 
 读输出时注意：两条 ``**region N: ...**`` 注释带有书写顺序；``--`` 是唯一的分隔符；``active(...)`` 条件保留路径 ``Line.Work.Intake.Full``；拥有者的 ``>> during before`` 是 ``line__work`` 的一行描述（字面的 ``\n`` 是所有动作描述共用的 PlantUML 换行写法）；区域自己的切面只有在 ``-l full`` 下才出现在它的注释里。从图上不能推出区域怎样相互作用：分区之间的箭头是条件，不是通信。
@@ -1097,43 +1097,43 @@ PlantUML 导出
 
    $ pyfcstm plantuml -i region_pipeline.fcstm -c max_depth=1
    ...
-       state "Work" as line__work <<composite>> {
-           state "..." as line__work___collapsed_
+       state "Work" as s_0_line_0_work <<composite>> {
+           state "<U+002E><U+002E><U+002E>" as c_0_line_0_work
        }
    ...
    $ pyfcstm plantuml -i region_pipeline.fcstm -c max_depth=2
    ...
-       state "Work" as line__work <<composite>> {
-           note as line__work__intake
-               **region 1: Intake**
+       state "Work" as s_0_line_0_work <<composite>> {
+           note as n_0_line_0_work_0_intake
+               **region 1<U+003A> Intake**
            end note
-           state "..." as line__work__intake___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_line_0_work_0_intake
            --
-           note as line__work__pack
-               **region 2: Pack**
+           note as n_0_line_0_work_0_pack
+               **region 2<U+003A> Pack**
            end note
-           state "..." as line__work__pack___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_line_0_work_0_pack
        }
    ...
    $ pyfcstm plantuml -i region_pipeline.fcstm -c max_depth=3
    ...
-       state "Work" as line__work <<composite>> {
-           note as line__work__intake
-               **region 1: Intake**
+       state "Work" as s_0_line_0_work <<composite>> {
+           note as n_0_line_0_work_0_intake
+               **region 1<U+003A> Intake**
            end note
-           state "Wait" as line__work__intake__wait
-           state "Full" as line__work__intake__full
-           [*] --> line__work__intake__wait
-           line__work__intake__wait --> line__work__intake__full : Fill
-           line__work__intake__full --> [*]
+           state "Wait" as s_0_line_0_work_0_intake_0_wait
+           state "Full" as s_0_line_0_work_0_intake_0_full
+           [*] --> s_0_line_0_work_0_intake_0_wait
+           s_0_line_0_work_0_intake_0_wait --> s_0_line_0_work_0_intake_0_full : Fill
+           s_0_line_0_work_0_intake_0_full --> [*]
            --
-           note as line__work__pack
-               **region 2: Pack**
+           note as n_0_line_0_work_0_pack
+               **region 2<U+003A> Pack**
            end note
-           state "Hold" as line__work__pack__hold
-           state "Boxed" as line__work__pack__boxed
-           [*] --> line__work__pack__hold
-           line__work__pack__hold --> line__work__pack__boxed : active("Line.Work.Intake.Full") && ready == 1
+           state "Hold" as s_0_line_0_work_0_pack_0_hold
+           state "Boxed" as s_0_line_0_work_0_pack_0_boxed
+           [*] --> s_0_line_0_work_0_pack_0_hold
+           s_0_line_0_work_0_pack_0_hold --> s_0_line_0_work_0_pack_0_boxed : active<U+0028><U+0022>Line<U+002E>Work<U+002E>Intake<U+002E>Full<U+0022><U+0029> <U+0026><U+0026> ready <U+003D><U+003D> 1
        }
    ...
 
@@ -1146,8 +1146,8 @@ PlantUML 导出
    legend right
    **Event Scoping**
    ----
-   <color:#000000>■</color> **Merge** (1 transitions)
-     <size:10><color:gray>/Cell.Left.Merge</color></size>
+   <color:#000000><U+25A0></color> **Merge** (1 transitions)
+     <size:10><color:gray>/Cell<U+002E>Left<U+002E>Merge</color></size>
    endlegend
    ...
    $ pyfcstm plantuml -i region_pipeline.fcstm -c event_visualization_mode=legend
@@ -1155,10 +1155,10 @@ PlantUML 导出
    legend right
    **Event Scoping**
    ----
-   <color:#000000>■</color> **Go** (1 transitions)
+   <color:#000000><U+25A0></color> **Go** (1 transitions)
      <size:10><color:gray>/Go</color></size>
-   <color:#000000>■</color> **Fill** (1 transitions)
-     <size:10><color:gray>/Work.Intake.Fill</color></size>
+   <color:#000000><U+25A0></color> **Fill** (1 transitions)
+     <size:10><color:gray>/Work<U+002E>Intake<U+002E>Fill</color></size>
    endlegend
    ...
 
@@ -1168,53 +1168,53 @@ PlantUML 导出
 
    $ pyfcstm plantuml -i region_single.fcstm
    ...
-   state "Solo" as solo <<composite>> {
-       state "Only" as solo__only <<composite>> {
-           note as solo__only__lane
-               **region 1: Lane**
+   state "Solo" as s_0_solo <<composite>> {
+       state "Only" as s_0_solo_0_only <<composite>> {
+           note as n_0_solo_0_only_0_lane
+               **region 1<U+003A> Lane**
            end note
-           state "Run" as solo__only__lane__run
-           [*] --> solo__only__lane__run
+           state "Run" as s_0_solo_0_only_0_lane_0_run
+           [*] --> s_0_solo_0_only_0_lane_0_run
        }
-       [*] --> solo__only
+       [*] --> s_0_solo_0_only
    }
-   [*] --> solo
-   solo --> [*]
+   [*] --> s_0_solo
+   s_0_solo --> [*]
    @enduml
    $ pyfcstm plantuml -i region_nested.fcstm
    ...
-   state "Plant" as plant <<composite>> {
-       state "Cell" as plant__cell <<composite>> {
-           note as plant__cell__left
-               **region 1: Left**
+   state "Plant" as s_0_plant <<composite>> {
+       state "Cell" as s_0_plant_0_cell <<composite>> {
+           note as n_0_plant_0_cell_0_left
+               **region 1<U+003A> Left**
            end note
-           state "Idle" as plant__cell__left__idle
-           state "Pair" as plant__cell__left__pair <<composite>> {
-               note as plant__cell__left__pair__inner
-                   **region 1: Inner**
+           state "Idle" as s_0_plant_0_cell_0_left_0_idle
+           state "Pair" as s_0_plant_0_cell_0_left_0_pair <<composite>> {
+               note as n_0_plant_0_cell_0_left_0_pair_0_inner
+                   **region 1<U+003A> Inner**
                end note
-               state "A" as plant__cell__left__pair__inner__a
-               [*] --> plant__cell__left__pair__inner__a
+               state "A" as s_0_plant_0_cell_0_left_0_pair_0_inner_0_a
+               [*] --> s_0_plant_0_cell_0_left_0_pair_0_inner_0_a
                --
-               note as plant__cell__left__pair__outer
-                   **region 2: Outer**
+               note as n_0_plant_0_cell_0_left_0_pair_0_outer
+                   **region 2<U+003A> Outer**
                end note
-               state "B" as plant__cell__left__pair__outer__b
-               [*] --> plant__cell__left__pair__outer__b
+               state "B" as s_0_plant_0_cell_0_left_0_pair_0_outer_0_b
+               [*] --> s_0_plant_0_cell_0_left_0_pair_0_outer_0_b
            }
-           [*] --> plant__cell__left__idle
-           plant__cell__left__idle --> plant__cell__left__pair : Merge
+           [*] --> s_0_plant_0_cell_0_left_0_idle
+           s_0_plant_0_cell_0_left_0_idle --> s_0_plant_0_cell_0_left_0_pair : Merge
            --
-           note as plant__cell__right
-               **region 2: Right**
+           note as n_0_plant_0_cell_0_right
+               **region 2<U+003A> Right**
            end note
-           state "Idle" as plant__cell__right__idle
-           [*] --> plant__cell__right__idle
+           state "Idle" as s_0_plant_0_cell_0_right_0_idle
+           [*] --> s_0_plant_0_cell_0_right_0_idle
        }
-       [*] --> plant__cell
+       [*] --> s_0_plant_0_cell
    }
-   [*] --> plant
-   plant --> [*]
+   [*] --> s_0_plant
+   s_0_plant --> [*]
    @enduml
 
 拥有者上的强制转换只画一次，隐藏变量不出现（对照变量图例与模型 ``controller.fcstm``：模型声明四个变量，没有 ``__forced_0``）：
@@ -1225,40 +1225,40 @@ PlantUML 导出
    ...
    legend top left
    |= Variable |= Type |= Initial Value |= Role |
-   | fault | int | N/A | input |
-   | requested | int | N/A | input |
+   | fault | int | N<U+002F>A | input |
+   | requested | int | N<U+002F>A | input |
    | permit | int | 0 | control |
    | motor | int | 0 | output |
    endlegend
 
-   state "Controller" as controller <<composite>> {
-       state "Idle" as controller__idle
-       controller__idle : during {\n    motor = 0;\n}
-       state "Running" as controller__running <<composite>> {
-           note as controller__running__safety
-               **region 1: Safety**
+   state "Controller" as s_0_controller <<composite>> {
+       state "Idle" as s_0_controller_0_idle
+       s_0_controller_0_idle : during <U+007B>\n    motor <U+003D> 0<U+003B>\n<U+007D>
+       state "Running" as s_0_controller_0_running <<composite>> {
+           note as n_0_controller_0_running_0_safety
+               **region 1<U+003A> Safety**
            end note
-           state "Watching" as controller__running__safety__watching
-           controller__running__safety__watching : during {\n    if [fault != 0] {\n        permit = 0;\n    } else {\n        permit = 1;\n    }\n}
-           [*] --> controller__running__safety__watching
+           state "Watching" as s_0_controller_0_running_0_safety_0_watching
+           s_0_controller_0_running_0_safety_0_watching : during <U+007B>\n    if <U+005B>fault <U+0021><U+003D> 0<U+005D> <U+007B>\n        permit <U+003D> 0<U+003B>\n    <U+007D> else <U+007B>\n        permit <U+003D> 1<U+003B>\n    <U+007D>\n<U+007D>
+           [*] --> s_0_controller_0_running_0_safety_0_watching
            --
-           note as controller__running__motion
-               **region 2: Motion**
+           note as n_0_controller_0_running_0_motion
+               **region 2<U+003A> Motion**
            end note
-           state "Off" as controller__running__motion__off
-           controller__running__motion__off : during {\n    motor = 0;\n}
-           state "On" as controller__running__motion__on
-           controller__running__motion__on : during {\n    motor = 1;\n}
-           [*] --> controller__running__motion__off
-           controller__running__motion__off --> controller__running__motion__on : permit != 0 && requested != 0
-           controller__running__motion__on --> controller__running__motion__off : permit == 0 || requested == 0
+           state "Off" as s_0_controller_0_running_0_motion_0_off
+           s_0_controller_0_running_0_motion_0_off : during <U+007B>\n    motor <U+003D> 0<U+003B>\n<U+007D>
+           state "On" as s_0_controller_0_running_0_motion_0_on
+           s_0_controller_0_running_0_motion_0_on : during <U+007B>\n    motor <U+003D> 1<U+003B>\n<U+007D>
+           [*] --> s_0_controller_0_running_0_motion_0_off
+           s_0_controller_0_running_0_motion_0_off --> s_0_controller_0_running_0_motion_0_on : permit <U+0021><U+003D> 0 <U+0026><U+0026> requested <U+0021><U+003D> 0
+           s_0_controller_0_running_0_motion_0_on --> s_0_controller_0_running_0_motion_0_off : permit <U+003D><U+003D> 0 <U+007C><U+007C> requested <U+003D><U+003D> 0
        }
-       controller__running --> controller__idle : Stop
-       [*] --> controller__idle
-       controller__idle --> controller__running : Start
+       s_0_controller_0_running --> s_0_controller_0_idle : Stop
+       [*] --> s_0_controller_0_idle
+       s_0_controller_0_idle --> s_0_controller_0_running : Start
    }
-   [*] --> controller
-   controller --> [*]
+   [*] --> s_0_controller
+   s_0_controller --> [*]
    @enduml
 
 .. list-table:: 区域在 PlantUML 里的反例与限制
@@ -1268,7 +1268,7 @@ PlantUML 导出
    * - 情形
      - 结果
    * - 两个区域或状态的名字只差字母大小写（``Alpha`` 与 ``alpha``）
-     - 模型被接受，但 PlantUML 别名由转成小写的路径生成，两者得到相同别名（见下面的 ``p__alpha``、``p__alpha__x``）。文本照常写出，退出状态为 ``0``，重复别名留给 PlantUML 处理。不要依赖这类模型的图；请改掉其中一个名字。这是当前行为，导出器并不拒绝。
+     - 两者都会画出。每个元素的别名是其种类与路径的单射编码，且只用小写字母（见下面的 ``n_0_p_0_alpha`` 与 ``n_0_p_0alpha``），所以两者不会共用别名。只差下划线的名字、含 ``[A-Za-z0-9_]`` 之外字符的名字也一样。
    * - 强制使用 PlantUML 内置的 Smetana 布局
      - Smetana 不支持并发分区，只会画第一个区域。``pyfcstm`` 从不输出布局指令，所以只有用户自己强制（例如手工加一行 ``!pragma layout``）才会遇到。请使用默认的 Graphviz 布局。这是 PlantUML 的限制，此处据其行为记录，pyfcstm 没有对它做测试。
 
@@ -1276,24 +1276,24 @@ PlantUML 导出
 
    $ pyfcstm plantuml -i region_case_alias.fcstm.txt
    ...
-   state "P" as p <<composite>> {
-       note as p__alpha
-           **region 1: Alpha**
+   state "P" as s_0_p <<composite>> {
+       note as n_0_p_0_alpha
+           **region 1<U+003A> Alpha**
        end note
-       state "X" as p__alpha__x
-       [*] --> p__alpha__x
+       state "X" as s_0_p_0_alpha_0_x
+       [*] --> s_0_p_0_alpha_0_x
        --
-       note as p__alpha
-           **region 2: alpha**
+       note as n_0_p_0alpha
+           **region 2<U+003A> alpha**
        end note
-       state "X" as p__alpha__x
-       [*] --> p__alpha__x
+       state "X" as s_0_p_0alpha_0_x
+       [*] --> s_0_p_0alpha_0_x
    }
-   [*] --> p
-   p --> [*]
+   [*] --> s_0_p
+   s_0_p --> [*]
    @enduml
 
-上面的命令以状态 ``0`` 退出。不要照抄这个模型。
+上面的命令以状态 ``0`` 退出，两个区域各有自己的别名。显示文本写成由字母、数字、空格和 ``<U+XXXX>`` 码点转义组成的 ASCII，PlantUML 作图时会把它还原成原字符；所以 ``:`` 在文本里写作 ``<U+003A>``，在图里仍是 ``:``。这段文本是给 PlantUML 读的，不是给人读的。保证是：凡能加载的模型都导出为合法的 PlantUML；已用 PlantUML 1.2023.13、1.2024.7 和 1.2025.4 对仓库模型语料导出的文本逐个作图，并以画出的 SVG 而不是退出状态为准检查。
 
 图形快照、JSON 与查看器
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1378,7 +1378,7 @@ PlantUML 导出
      - 限制
    * - ``pyfcstm plantuml`` / ``visualize``
      - ``--`` 分区与 ``region N: 名字`` 注释；选项同上面各表（``detail_level``、``max_depth``、``event_visualization_mode``）。
-     - 布局由 PlantUML 决定：Graphviz 可用，Smetana 不可用。只差大小写的名字会得到相同别名。
+     - 布局由 PlantUML 决定：Graphviz 可用，Smetana 不可用。别名永远不会冲突，与名字无关。
    * - ``StateMachine.diagram()`` / ``to_dict()`` / ``to_json()``
      - 区域节点上的 ``region`` 与 ``ordinal`` 键。
      - 只有数据，绘制由使用方负责；不需要可选运行时。

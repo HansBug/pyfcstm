@@ -11,35 +11,35 @@ skinparam state {
 legend top left
 |= Variable |= Type |= Initial Value |
 | counter | int | 0 |
-| error_count | int | 0 |
+| error<U+005F>count | int | 0 |
 endlegend
 
-state "System" as system <<composite>> {
-    state "Idle" as system__idle
-    state "Active" as system__active <<composite>> {
-        state "Processing" as system__active__processing
-        state "Waiting" as system__active__waiting
-        system__active__processing --> [*] : /FatalError
-        system__active__waiting --> [*] : /FatalError
-        [*] --> system__active__processing
-        system__active__processing --> system__active__waiting : Processing.Pause
-        system__active__waiting --> system__active__processing : Waiting.Resume
+state "System" as s_0_system <<composite>> {
+    state "Idle" as s_0_system_0_idle
+    state "Active" as s_0_system_0_active <<composite>> {
+        state "Processing" as s_0_system_0_active_0_processing
+        state "Waiting" as s_0_system_0_active_0_waiting
+        s_0_system_0_active_0_processing --> [*] : <U+002F>FatalError
+        s_0_system_0_active_0_waiting --> [*] : <U+002F>FatalError
+        [*] --> s_0_system_0_active_0_processing
+        s_0_system_0_active_0_processing --> s_0_system_0_active_0_waiting : Processing<U+002E>Pause
+        s_0_system_0_active_0_waiting --> s_0_system_0_active_0_processing : Waiting<U+002E>Resume
     }
-    state "Error" as system__error
-    system__idle --> system__error : FatalError
-    system__active --> system__error : FatalError
-    system__error --> system__error : FatalError
-    [*] --> system__idle
-    system__idle --> system__active : Idle.Start
-    system__active --> system__idle : Active.Stop
+    state "Error" as s_0_system_0_error
+    s_0_system_0_idle --> s_0_system_0_error : FatalError
+    s_0_system_0_active --> s_0_system_0_error : FatalError
+    s_0_system_0_error --> s_0_system_0_error : FatalError
+    [*] --> s_0_system_0_idle
+    s_0_system_0_idle --> s_0_system_0_active : Idle<U+002E>Start
+    s_0_system_0_active --> s_0_system_0_idle : Active<U+002E>Stop
     note on link
     effect {
-        counter = 0;
+        <U+0063>ounter <U+003D> 0<U+003B>
     }
     end note
-    system__active --> system__error : counter > 100
-    system__error --> system__idle : error_count < 3
+    s_0_system_0_active --> s_0_system_0_error : counter <U+003E> 100
+    s_0_system_0_error --> s_0_system_0_idle : error<U+005F>count <U+003C> 3
 }
-[*] --> system
-system --> [*]
+[*] --> s_0_system
+s_0_system --> [*]
 @enduml

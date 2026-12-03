@@ -1051,7 +1051,7 @@ regions, an aspect on the owner and on a region, a guard that calls
 use inside a region), :download:`region_single.fcstm <region_single.fcstm>` (one region),
 :download:`controller.fcstm </_models/controller.fcstm>` (the tutorial controller, a forced
 transition on the owner) and :download:`region_case_alias.fcstm.txt <region_case_alias.fcstm.txt>`
-(a counterexample). Download them into an empty directory to run the commands.
+(names that differ only in letter case). Download them into an empty directory to run the commands.
 
 .. literalinclude:: region_pipeline.fcstm
    :language: fcstm
@@ -1109,41 +1109,41 @@ not discuss.
 
    $ pyfcstm plantuml -i region_pipeline.fcstm
    ...
-   state "Line" as line <<composite>> {
-       state "Idle" as line__idle
-       state "Work" as line__work <<composite>> {
-           note as line__work__intake
-               **region 1: Intake**
+   state "Line" as s_0_line <<composite>> {
+       state "Idle" as s_0_line_0_idle
+       state "Work" as s_0_line_0_work <<composite>> {
+           note as n_0_line_0_work_0_intake
+               **region 1<U+003A> Intake**
            end note
-           state "Wait" as line__work__intake__wait
-           state "Full" as line__work__intake__full
-           [*] --> line__work__intake__wait
-           line__work__intake__wait --> line__work__intake__full : Fill
-           line__work__intake__full --> [*]
+           state "Wait" as s_0_line_0_work_0_intake_0_wait
+           state "Full" as s_0_line_0_work_0_intake_0_full
+           [*] --> s_0_line_0_work_0_intake_0_wait
+           s_0_line_0_work_0_intake_0_wait --> s_0_line_0_work_0_intake_0_full : Fill
+           s_0_line_0_work_0_intake_0_full --> [*]
            --
-           note as line__work__pack
-               **region 2: Pack**
+           note as n_0_line_0_work_0_pack
+               **region 2<U+003A> Pack**
            end note
-           state "Hold" as line__work__pack__hold
-           state "Boxed" as line__work__pack__boxed
-           [*] --> line__work__pack__hold
-           line__work__pack__hold --> line__work__pack__boxed : active("Line.Work.Intake.Full") && ready == 1
+           state "Hold" as s_0_line_0_work_0_pack_0_hold
+           state "Boxed" as s_0_line_0_work_0_pack_0_boxed
+           [*] --> s_0_line_0_work_0_pack_0_hold
+           s_0_line_0_work_0_pack_0_hold --> s_0_line_0_work_0_pack_0_boxed : active<U+0028><U+0022>Line<U+002E>Work<U+002E>Intake<U+002E>Full<U+0022><U+0029> <U+0026><U+0026> ready <U+003D><U+003D> 1
        }
-       [*] --> line__idle
-       line__idle --> line__work : Go
+       [*] --> s_0_line_0_idle
+       s_0_line_0_idle --> s_0_line_0_work : Go
    }
-   [*] --> line
-   line --> [*]
+   [*] --> s_0_line
+   s_0_line --> [*]
    @enduml
    $ pyfcstm plantuml -i region_pipeline.fcstm -l full
    ...
-               **region 1: Intake**
-               >> during after {
-                   ready = 1;
-               }
+               **region 1<U+003A> Intake**
+               <U+003E><U+003E> during after <U+007B>
+                   <U+0072>eady <U+003D> 1<U+003B>
+               <U+007D>
            end note
    ...
-       line__work : >> during before {\n    stage = stage + 1;\n}
+       s_0_line_0_work : <U+003E><U+003E> during before <U+007B>\n    stage <U+003D> stage <U+002B> 1<U+003B>\n<U+007D>
    ...
 
 Reading the output: the two ``**region N: ...**`` notes carry the writing
@@ -1161,43 +1161,43 @@ shows both region notes but collapses what they hold, ``3`` shows everything.
 
    $ pyfcstm plantuml -i region_pipeline.fcstm -c max_depth=1
    ...
-       state "Work" as line__work <<composite>> {
-           state "..." as line__work___collapsed_
+       state "Work" as s_0_line_0_work <<composite>> {
+           state "<U+002E><U+002E><U+002E>" as c_0_line_0_work
        }
    ...
    $ pyfcstm plantuml -i region_pipeline.fcstm -c max_depth=2
    ...
-       state "Work" as line__work <<composite>> {
-           note as line__work__intake
-               **region 1: Intake**
+       state "Work" as s_0_line_0_work <<composite>> {
+           note as n_0_line_0_work_0_intake
+               **region 1<U+003A> Intake**
            end note
-           state "..." as line__work__intake___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_line_0_work_0_intake
            --
-           note as line__work__pack
-               **region 2: Pack**
+           note as n_0_line_0_work_0_pack
+               **region 2<U+003A> Pack**
            end note
-           state "..." as line__work__pack___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_line_0_work_0_pack
        }
    ...
    $ pyfcstm plantuml -i region_pipeline.fcstm -c max_depth=3
    ...
-       state "Work" as line__work <<composite>> {
-           note as line__work__intake
-               **region 1: Intake**
+       state "Work" as s_0_line_0_work <<composite>> {
+           note as n_0_line_0_work_0_intake
+               **region 1<U+003A> Intake**
            end note
-           state "Wait" as line__work__intake__wait
-           state "Full" as line__work__intake__full
-           [*] --> line__work__intake__wait
-           line__work__intake__wait --> line__work__intake__full : Fill
-           line__work__intake__full --> [*]
+           state "Wait" as s_0_line_0_work_0_intake_0_wait
+           state "Full" as s_0_line_0_work_0_intake_0_full
+           [*] --> s_0_line_0_work_0_intake_0_wait
+           s_0_line_0_work_0_intake_0_wait --> s_0_line_0_work_0_intake_0_full : Fill
+           s_0_line_0_work_0_intake_0_full --> [*]
            --
-           note as line__work__pack
-               **region 2: Pack**
+           note as n_0_line_0_work_0_pack
+               **region 2<U+003A> Pack**
            end note
-           state "Hold" as line__work__pack__hold
-           state "Boxed" as line__work__pack__boxed
-           [*] --> line__work__pack__hold
-           line__work__pack__hold --> line__work__pack__boxed : active("Line.Work.Intake.Full") && ready == 1
+           state "Hold" as s_0_line_0_work_0_pack_0_hold
+           state "Boxed" as s_0_line_0_work_0_pack_0_boxed
+           [*] --> s_0_line_0_work_0_pack_0_hold
+           s_0_line_0_work_0_pack_0_hold --> s_0_line_0_work_0_pack_0_boxed : active<U+0028><U+0022>Line<U+002E>Work<U+002E>Intake<U+002E>Full<U+0022><U+0029> <U+0026><U+0026> ready <U+003D><U+003D> 1
        }
    ...
 
@@ -1212,8 +1212,8 @@ legend shows the path through the region:
    legend right
    **Event Scoping**
    ----
-   <color:#000000>■</color> **Merge** (1 transitions)
-     <size:10><color:gray>/Cell.Left.Merge</color></size>
+   <color:#000000><U+25A0></color> **Merge** (1 transitions)
+     <size:10><color:gray>/Cell<U+002E>Left<U+002E>Merge</color></size>
    endlegend
    ...
    $ pyfcstm plantuml -i region_pipeline.fcstm -c event_visualization_mode=legend
@@ -1221,10 +1221,10 @@ legend shows the path through the region:
    legend right
    **Event Scoping**
    ----
-   <color:#000000>■</color> **Go** (1 transitions)
+   <color:#000000><U+25A0></color> **Go** (1 transitions)
      <size:10><color:gray>/Go</color></size>
-   <color:#000000>■</color> **Fill** (1 transitions)
-     <size:10><color:gray>/Work.Intake.Fill</color></size>
+   <color:#000000><U+25A0></color> **Fill** (1 transitions)
+     <size:10><color:gray>/Work<U+002E>Intake<U+002E>Fill</color></size>
    endlegend
    ...
 
@@ -1235,53 +1235,53 @@ One region, and nested regions (the inner owner ``Pair`` is itself a section of
 
    $ pyfcstm plantuml -i region_single.fcstm
    ...
-   state "Solo" as solo <<composite>> {
-       state "Only" as solo__only <<composite>> {
-           note as solo__only__lane
-               **region 1: Lane**
+   state "Solo" as s_0_solo <<composite>> {
+       state "Only" as s_0_solo_0_only <<composite>> {
+           note as n_0_solo_0_only_0_lane
+               **region 1<U+003A> Lane**
            end note
-           state "Run" as solo__only__lane__run
-           [*] --> solo__only__lane__run
+           state "Run" as s_0_solo_0_only_0_lane_0_run
+           [*] --> s_0_solo_0_only_0_lane_0_run
        }
-       [*] --> solo__only
+       [*] --> s_0_solo_0_only
    }
-   [*] --> solo
-   solo --> [*]
+   [*] --> s_0_solo
+   s_0_solo --> [*]
    @enduml
    $ pyfcstm plantuml -i region_nested.fcstm
    ...
-   state "Plant" as plant <<composite>> {
-       state "Cell" as plant__cell <<composite>> {
-           note as plant__cell__left
-               **region 1: Left**
+   state "Plant" as s_0_plant <<composite>> {
+       state "Cell" as s_0_plant_0_cell <<composite>> {
+           note as n_0_plant_0_cell_0_left
+               **region 1<U+003A> Left**
            end note
-           state "Idle" as plant__cell__left__idle
-           state "Pair" as plant__cell__left__pair <<composite>> {
-               note as plant__cell__left__pair__inner
-                   **region 1: Inner**
+           state "Idle" as s_0_plant_0_cell_0_left_0_idle
+           state "Pair" as s_0_plant_0_cell_0_left_0_pair <<composite>> {
+               note as n_0_plant_0_cell_0_left_0_pair_0_inner
+                   **region 1<U+003A> Inner**
                end note
-               state "A" as plant__cell__left__pair__inner__a
-               [*] --> plant__cell__left__pair__inner__a
+               state "A" as s_0_plant_0_cell_0_left_0_pair_0_inner_0_a
+               [*] --> s_0_plant_0_cell_0_left_0_pair_0_inner_0_a
                --
-               note as plant__cell__left__pair__outer
-                   **region 2: Outer**
+               note as n_0_plant_0_cell_0_left_0_pair_0_outer
+                   **region 2<U+003A> Outer**
                end note
-               state "B" as plant__cell__left__pair__outer__b
-               [*] --> plant__cell__left__pair__outer__b
+               state "B" as s_0_plant_0_cell_0_left_0_pair_0_outer_0_b
+               [*] --> s_0_plant_0_cell_0_left_0_pair_0_outer_0_b
            }
-           [*] --> plant__cell__left__idle
-           plant__cell__left__idle --> plant__cell__left__pair : Merge
+           [*] --> s_0_plant_0_cell_0_left_0_idle
+           s_0_plant_0_cell_0_left_0_idle --> s_0_plant_0_cell_0_left_0_pair : Merge
            --
-           note as plant__cell__right
-               **region 2: Right**
+           note as n_0_plant_0_cell_0_right
+               **region 2<U+003A> Right**
            end note
-           state "Idle" as plant__cell__right__idle
-           [*] --> plant__cell__right__idle
+           state "Idle" as s_0_plant_0_cell_0_right_0_idle
+           [*] --> s_0_plant_0_cell_0_right_0_idle
        }
-       [*] --> plant__cell
+       [*] --> s_0_plant_0_cell
    }
-   [*] --> plant
-   plant --> [*]
+   [*] --> s_0_plant
+   s_0_plant --> [*]
    @enduml
 
 A forced transition on the owner is drawn once and the hidden variable does
@@ -1294,40 +1294,40 @@ variables and no ``__forced_0``; the model is ``controller.fcstm``):
    ...
    legend top left
    |= Variable |= Type |= Initial Value |= Role |
-   | fault | int | N/A | input |
-   | requested | int | N/A | input |
+   | fault | int | N<U+002F>A | input |
+   | requested | int | N<U+002F>A | input |
    | permit | int | 0 | control |
    | motor | int | 0 | output |
    endlegend
 
-   state "Controller" as controller <<composite>> {
-       state "Idle" as controller__idle
-       controller__idle : during {\n    motor = 0;\n}
-       state "Running" as controller__running <<composite>> {
-           note as controller__running__safety
-               **region 1: Safety**
+   state "Controller" as s_0_controller <<composite>> {
+       state "Idle" as s_0_controller_0_idle
+       s_0_controller_0_idle : during <U+007B>\n    motor <U+003D> 0<U+003B>\n<U+007D>
+       state "Running" as s_0_controller_0_running <<composite>> {
+           note as n_0_controller_0_running_0_safety
+               **region 1<U+003A> Safety**
            end note
-           state "Watching" as controller__running__safety__watching
-           controller__running__safety__watching : during {\n    if [fault != 0] {\n        permit = 0;\n    } else {\n        permit = 1;\n    }\n}
-           [*] --> controller__running__safety__watching
+           state "Watching" as s_0_controller_0_running_0_safety_0_watching
+           s_0_controller_0_running_0_safety_0_watching : during <U+007B>\n    if <U+005B>fault <U+0021><U+003D> 0<U+005D> <U+007B>\n        permit <U+003D> 0<U+003B>\n    <U+007D> else <U+007B>\n        permit <U+003D> 1<U+003B>\n    <U+007D>\n<U+007D>
+           [*] --> s_0_controller_0_running_0_safety_0_watching
            --
-           note as controller__running__motion
-               **region 2: Motion**
+           note as n_0_controller_0_running_0_motion
+               **region 2<U+003A> Motion**
            end note
-           state "Off" as controller__running__motion__off
-           controller__running__motion__off : during {\n    motor = 0;\n}
-           state "On" as controller__running__motion__on
-           controller__running__motion__on : during {\n    motor = 1;\n}
-           [*] --> controller__running__motion__off
-           controller__running__motion__off --> controller__running__motion__on : permit != 0 && requested != 0
-           controller__running__motion__on --> controller__running__motion__off : permit == 0 || requested == 0
+           state "Off" as s_0_controller_0_running_0_motion_0_off
+           s_0_controller_0_running_0_motion_0_off : during <U+007B>\n    motor <U+003D> 0<U+003B>\n<U+007D>
+           state "On" as s_0_controller_0_running_0_motion_0_on
+           s_0_controller_0_running_0_motion_0_on : during <U+007B>\n    motor <U+003D> 1<U+003B>\n<U+007D>
+           [*] --> s_0_controller_0_running_0_motion_0_off
+           s_0_controller_0_running_0_motion_0_off --> s_0_controller_0_running_0_motion_0_on : permit <U+0021><U+003D> 0 <U+0026><U+0026> requested <U+0021><U+003D> 0
+           s_0_controller_0_running_0_motion_0_on --> s_0_controller_0_running_0_motion_0_off : permit <U+003D><U+003D> 0 <U+007C><U+007C> requested <U+003D><U+003D> 0
        }
-       controller__running --> controller__idle : Stop
-       [*] --> controller__idle
-       controller__idle --> controller__running : Start
+       s_0_controller_0_running --> s_0_controller_0_idle : Stop
+       [*] --> s_0_controller_0_idle
+       s_0_controller_0_idle --> s_0_controller_0_running : Start
    }
-   [*] --> controller
-   controller --> [*]
+   [*] --> s_0_controller
+   s_0_controller --> [*]
    @enduml
 
 .. list-table:: PlantUML counterexamples and limits for regions
@@ -1337,7 +1337,7 @@ variables and no ``__forced_0``; the model is ``controller.fcstm``):
    * - Case
      - What happens
    * - Two regions or states whose names differ only in letter case (``Alpha`` and ``alpha``)
-     - The model is accepted, but the PlantUML alias is built from the lower-cased path, so both get the same alias (``p__alpha``, ``p__alpha__x`` below). The text is written with exit status ``0`` and the duplicate aliases are for PlantUML to resolve. Do not rely on a picture of such a model; rename one of them. This is the current behavior; it is not rejected by the exporter.
+     - Both are drawn. Every element gets an alias that is an injective encoding of its kind and path, written in lower case only (``n_0_p_0_alpha`` and ``n_0_p_0alpha`` below), so the two never share one. The same holds for names that differ only in underscores, and for names with characters outside ``[A-Za-z0-9_]``.
    * - Forcing PlantUML's built-in Smetana layout
      - Smetana does not support concurrent sections and draws only the first region. ``pyfcstm`` never emits a layout directive, so only a user who forces it (for example with a ``!pragma layout`` line added by hand) meets this. Use the default Graphviz layout. This is a limitation of PlantUML, recorded here from its behavior; pyfcstm does not test it.
 
@@ -1345,24 +1345,24 @@ variables and no ``__forced_0``; the model is ``controller.fcstm``):
 
    $ pyfcstm plantuml -i region_case_alias.fcstm.txt
    ...
-   state "P" as p <<composite>> {
-       note as p__alpha
-           **region 1: Alpha**
+   state "P" as s_0_p <<composite>> {
+       note as n_0_p_0_alpha
+           **region 1<U+003A> Alpha**
        end note
-       state "X" as p__alpha__x
-       [*] --> p__alpha__x
+       state "X" as s_0_p_0_alpha_0_x
+       [*] --> s_0_p_0_alpha_0_x
        --
-       note as p__alpha
-           **region 2: alpha**
+       note as n_0_p_0alpha
+           **region 2<U+003A> alpha**
        end note
-       state "X" as p__alpha__x
-       [*] --> p__alpha__x
+       state "X" as s_0_p_0alpha_0_x
+       [*] --> s_0_p_0alpha_0_x
    }
-   [*] --> p
-   p --> [*]
+   [*] --> s_0_p
+   s_0_p --> [*]
    @enduml
 
-The command above exits with status ``0``. Do not copy this model.
+The command above exits with status ``0``, and the two regions keep separate aliases. Display text is written as ASCII built from letters, digits, spaces and ``<U+XXXX>`` code point escapes, which PlantUML turns back into the character when it draws; that is why ``:`` shows as ``<U+003A>`` in the text and as ``:`` in the picture. The text is meant for PlantUML, not for reading. The guarantee is that every model that loads is exported as valid PlantUML; it was checked by rendering the exported text of the repository's model corpus with PlantUML 1.2023.13, 1.2024.7 and 1.2025.4 and reading the drawn SVG rather than the exit status.
 
 Diagram snapshot, JSON and viewer
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1461,7 +1461,7 @@ Where the four places meet:
      - Limits
    * - ``pyfcstm plantuml`` / ``visualize``
      - ``--`` sections, ``region N: Name`` notes; options as in the tables above (``detail_level``, ``max_depth``, ``event_visualization_mode``).
-     - Layout belongs to PlantUML: Graphviz yes, Smetana no. Alias collision for names that differ only in case.
+     - Layout belongs to PlantUML: Graphviz yes, Smetana no. Aliases never collide, whatever the names are.
    * - ``StateMachine.diagram()`` / ``to_dict()`` / ``to_json()``
      - ``region`` and ``ordinal`` keys on region nodes.
      - Data only; drawing is left to the consumer. Needs no optional runtime.

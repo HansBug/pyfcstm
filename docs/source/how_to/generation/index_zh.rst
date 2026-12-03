@@ -543,7 +543,7 @@ The ``--clear`` 会在渲染前删除输出目录旧内容。它适合可重复�
      pyfcstm generate -i controller.fcstm --template c -o refused_out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test ! -e refused_out && echo "no output directory was written"
    no output directory was written
    $ pyfcstm generate -i controller.fcstm --template python -o refused_out --clear

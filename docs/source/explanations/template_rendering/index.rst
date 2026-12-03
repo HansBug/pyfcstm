@@ -404,7 +404,7 @@ declare it:
      pyfcstm generate -i controller.fcstm --template c -o out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out || echo "output directory not created"
    output directory not created
    $ pyfcstm generate -i controller.fcstm -t region_declared_template -o declared_out

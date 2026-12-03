@@ -403,7 +403,7 @@ in ``controller.fcstm``.
      pyfcstm generate -i controller.fcstm --template c -o out_undeclared
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_undeclared || echo "nothing was written"
    nothing was written
    $ pyfcstm generate -i controller.fcstm -t empty_list -o out_empty_list

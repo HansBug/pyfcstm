@@ -347,7 +347,7 @@ C 家族辅助函数由 C 家族模板通过 ``type: import`` 显式注册。它
      pyfcstm generate -i controller.fcstm --template c -o out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out || echo "output directory not created"
    output directory not created
    $ pyfcstm generate -i controller.fcstm -t region_declared_template -o declared_out

@@ -407,7 +407,7 @@ C 家族模板会显式导入 ``to_c_identifier``、``to_c_path_identifier``、`
      pyfcstm generate -i controller.fcstm --template c -o undeclared_out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
 
 退出状态是 1。工具打印的是模板目录的绝对路径，这里用 ``...`` 省略。
 

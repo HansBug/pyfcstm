@@ -643,7 +643,7 @@ example.
      pyfcstm generate -i controller.fcstm --template c -o refused_out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test ! -e refused_out && echo "no output directory was written"
    no output directory was written
    $ pyfcstm generate -i controller.fcstm --template python -o refused_out --clear

@@ -277,7 +277,7 @@ CI 风格检查要显式并且有边界。这条命令什么也不打印，只�
     5 |     Idle -> Absent :: Stop;
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i two_errors.fcstm --collect-errors --color never
    ...
      diagnostics: 2 errors / 0 warnings / 0 infos
@@ -318,7 +318,7 @@ CI 风格检查要显式并且有边界。这条命令什么也不打印，只�
     4 | }
       |
    $ echo $?
-   1
+   2
 
 从内置模板生成代码
 ------------------
@@ -591,7 +591,7 @@ CI 或无图形界面环境中渲染时不要启动查看器：
    $ pyfcstm visualize -i traffic_light.fcstm -o traffic_light.svg -t png --no-open
    Error: Output file suffix '.svg' does not match render type 'png'.
    $ echo $?
-   1
+   2
    $ pyfcstm simulate -i traffic_light.fcstm -e "rewind"
    ...
    >>> rewind

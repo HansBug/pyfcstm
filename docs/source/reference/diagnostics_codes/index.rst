@@ -144,7 +144,7 @@ The catalog below describes each code. This section runs the region-related code
     3 | }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_history_boundary.fcstm.txt
    Invalid state machine model in region_diag_history_boundary.fcstm.txt: Invalid region structure at Root.P (history_boundary). (line 2)
    $ echo $?
@@ -202,7 +202,7 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
     5 | }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_owner_transition.fcstm.txt
    Failed to parse input DSL file region_diag_owner_transition.fcstm.txt: Found 1 errors during parsing:
    Error 1: Syntax error at line 3, column 4, near '[*]': Unexpected token '[*]'
@@ -225,7 +225,7 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
     4 | }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_same_name_two_owners.fcstm
    ...
      regions: 3
@@ -263,7 +263,7 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
     3 |     [*] -> A;
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_invalid_path.fcstm.txt
    Invalid state machine model in region_diag_active_invalid_path.fcstm.txt: Invalid active query 'Other.A' (invalid_path). (line 2)
    $ echo $?
@@ -313,7 +313,7 @@ The reason ``initializer`` is also unreachable from text: a persistent variable 
     2 | state Root { state A; [*] -> A; }
       |
    $ echo $?
-   1
+   2
 
 A structured diagnostic carries the span of the offending construct and the ``refs`` payload of its code. Model construction collects them when it is asked to collect instead of raising. For the duplicate region, ``refs`` also holds ``previous_span``, the position of the first declaration.
 
@@ -378,7 +378,7 @@ A structured diagnostic carries the span of the offending construct and the ``re
      pyfcstm generate -i region_two_regions.fcstm --template c -o out_plain
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_plain || echo "output directory was not created"
    output directory was not created
    $ pyfcstm generate -i region_two_regions.fcstm --template python -o out_python

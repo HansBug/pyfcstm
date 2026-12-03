@@ -98,7 +98,7 @@
    $ pyfcstm inspect -i does-not-exist.fcstm
    Error: Input DSL file not found: does-not-exist.fcstm
    $ echo $?
-   1
+   2
 
 当诊断码参考页把示例标为 ``cli_error`` 时，应预期同样的非零命令边界，并断言错误输出和退出状态，而不是 ``diagnostics[]``。
 

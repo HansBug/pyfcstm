@@ -435,7 +435,7 @@
    $ pyfcstm bmc -i joint.fcstm -q start_all_done.fbmcq
    Error: Failed to compile BMC query start_all_done.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Root.Job'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
 
 诊断码是 ``invalid_start_position``\ ，退出码为 1，不写出 JSON 结果。不是模型中位置的配置文本（例如 ``Root.Job{A: Nope}``\ ）也用同一个诊断码拒绝，而指向不存在状态的普通路径用 ``unknown_state`` 拒绝。
 
@@ -605,7 +605,7 @@
    Error: Failed to compile BMC query spin.fbmcq: state 'Root.Spin' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
    Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
 
 另有三个上限与它无关。
 
@@ -710,7 +710,7 @@
    This is a bounded result over at most 2 macro-steps; it does not establish behavior beyond that bound.
    Use --json for the complete witness, replay trace, and stable machine-readable diagnostics.
    $ echo $?
-   1
+   4
 
 默认情况下两个模型都报告 ``RUNTIME ERROR REACHABLE WITHIN BOUND``\ ，退出码为 5，并给出失败的操作和运行时复现了该错误的确认。使用 ``--no-runtime-safety`` 时这项检查被跳过，\ ``dead_end.fcstm`` 上的命令以仿真器自己的 ``SimulationRuntimeExpressionError`` 结束而不是给出结论：它打印意外错误横幅，退出码是 1 而不是 5。省略的回溯帧从命令的见证回放进入仿真器；页面没有显示见证本身。只有在确认模型不会除以零或越界时才关闭这项检查；之后的结果依赖这个假设。
 

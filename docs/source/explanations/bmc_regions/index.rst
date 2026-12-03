@@ -636,7 +636,7 @@ refused on purpose.
    $ pyfcstm bmc -i joint.fcstm -q start_all_done.fbmcq
    Error: Failed to compile BMC query start_all_done.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Root.Job'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
 
 The diagnostic code is ``invalid_start_position`` and the exit status is 1; no
 JSON result is written.  A configuration text that is not a position of the model
@@ -885,7 +885,7 @@ negative example; do not copy the model.
    Error: Failed to compile BMC query spin.fbmcq: state 'Root.Spin' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
    Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
 
 Three more limits are separate from this one.
 
@@ -1017,7 +1017,7 @@ The two queries are one line each.
    This is a bounded result over at most 2 macro-steps; it does not establish behavior beyond that bound.
    Use --json for the complete witness, replay trace, and stable machine-readable diagnostics.
    $ echo $?
-   1
+   4
 
 With the default, both models report ``RUNTIME ERROR REACHABLE WITHIN BOUND`` with
 exit status 5, the failing operation, and the confirmation that the runtime

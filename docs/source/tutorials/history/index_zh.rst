@@ -303,7 +303,7 @@
     38 |     Fault -> Session.[H] :: ManualReset;  // resume Charging, then precharge again
        |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i forgot_deep.fcstm --collect-errors --format human --color never
    [ERROR] FCSTM Inspect Report: forgot_deep.fcstm
    ...

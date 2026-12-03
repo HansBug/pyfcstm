@@ -297,7 +297,7 @@ is cut down to its error count and the two errors:
     5 |     Idle -> Absent :: Stop;
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i two_errors.fcstm --collect-errors --color never
    ...
      diagnostics: 2 errors / 0 warnings / 0 infos
@@ -343,7 +343,7 @@ model from, so a syntax error still stops the run with
     4 | }
       |
    $ echo $?
-   1
+   2
 
 Generate code from a built-in template
 --------------------------------------
@@ -633,7 +633,7 @@ The probes that do not depend on a renderer run as follows. Each failing command
    $ pyfcstm visualize -i traffic_light.fcstm -o traffic_light.svg -t png --no-open
    Error: Output file suffix '.svg' does not match render type 'png'.
    $ echo $?
-   1
+   2
    $ pyfcstm simulate -i traffic_light.fcstm -e "rewind"
    ...
    >>> rewind

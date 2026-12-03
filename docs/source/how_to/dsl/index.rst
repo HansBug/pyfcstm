@@ -120,7 +120,7 @@ comment) and inspect it. The command fails, so its exit status follows:
     10 | }
        |
    $ echo $?
-   1
+   2
 
 Verify a checked hierarchy example:
 
@@ -1080,7 +1080,7 @@ Inspecting it fails in the parser:
     8 | }
       |
    $ echo $?
-   1
+   2
 
 It fails because ordinary event syntax and ordinary guard syntax are two separate transition forms. Repair it as combo syntax:
 

@@ -200,7 +200,7 @@ Run it as a normal input file. Inspect exits with a non-zero status; the useful 
     8 | }
       |
    $ echo $?
-   1
+   2
 
 Repair it by using combo syntax when both an event term and a guard term are
 part of the same trigger:

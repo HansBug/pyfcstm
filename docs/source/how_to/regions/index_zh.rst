@@ -616,7 +616,7 @@
     6 |     }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i err_mixed_children.fcstm.txt --color never
    Failed to parse input DSL file err_mixed_children.fcstm.txt: Found 2 errors during parsing:
    Error 1: Syntax error at line 4, column 4, near 'region': Unexpected token 'region'

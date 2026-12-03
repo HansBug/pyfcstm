@@ -383,7 +383,7 @@ normal report. The first two files are written on the spot:
       |      ^
       |
    $ echo $?
-   1
+   2
    $ printf 'state A { state X; state X; [*] -> X; }\n' > dup.fcstm
    $ pyfcstm inspect -i dup.fcstm --format json
    Invalid state machine model in dup.fcstm: Duplicate state name in namespace 'A':

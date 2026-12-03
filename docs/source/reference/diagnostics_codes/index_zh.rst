@@ -132,7 +132,7 @@
     3 | }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_history_boundary.fcstm.txt
    Invalid state machine model in region_diag_history_boundary.fcstm.txt: Invalid region structure at Root.P (history_boundary). (line 2)
    $ echo $?
@@ -190,7 +190,7 @@
     5 | }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_owner_transition.fcstm.txt
    Failed to parse input DSL file region_diag_owner_transition.fcstm.txt: Found 1 errors during parsing:
    Error 1: Syntax error at line 3, column 4, near '[*]': Unexpected token '[*]'
@@ -213,7 +213,7 @@
     4 | }
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_same_name_two_owners.fcstm
    ...
      regions: 3
@@ -251,7 +251,7 @@
     3 |     [*] -> A;
       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_invalid_path.fcstm.txt
    Invalid state machine model in region_diag_active_invalid_path.fcstm.txt: Invalid active query 'Other.A' (invalid_path). (line 2)
    $ echo $?
@@ -301,7 +301,7 @@
     2 | state Root { state A; [*] -> A; }
       |
    $ echo $?
-   1
+   2
 
 结构化诊断带有出错构造的 span 和该诊断码的 ``refs`` 载荷。要求模型构建“收集”而不是抛出异常时，就能拿到它们。重复区域的 ``refs`` 里还有 ``previous_span``\ ，即第一次声明的位置。
 
@@ -366,7 +366,7 @@
      pyfcstm generate -i region_two_regions.fcstm --template c -o out_plain
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_plain || echo "output directory was not created"
    output directory was not created
    $ pyfcstm generate -i region_two_regions.fcstm --template python -o out_python

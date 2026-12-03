@@ -451,7 +451,7 @@ example:
      pyfcstm generate -i controller.fcstm --template c -o undeclared_out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
 
 The exit status is 1.  The tool prints the absolute path of the template
 directory; it is left out as ``...`` here.

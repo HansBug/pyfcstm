@@ -489,7 +489,7 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
    $ pyfcstm bmc -i bmc_tasks.fcstm -q reach_bound_2.fbmcq --max-bound 1
    Error: Failed to compile BMC query reach_bound_2.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
 
 **FBMCQ。**
 
@@ -641,7 +641,7 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq
    Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq --json -o invalid.json
    Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
@@ -1127,7 +1127,7 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
    $ pyfcstm bmc -i controller.fcstm -q region_bad_start.fbmcq
    Error: Failed to compile BMC query region_bad_start.fbmcq: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i controller.fcstm -q region_all_done.fbmcq
    Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Controller.Running'; a finished owner cannot be hot-started.
    $ echo $?
@@ -1187,7 +1187,7 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
    $ pyfcstm bmc -i controller.fcstm -q region_bad_pattern.fbmcq
    Error: Failed to compile BMC query region_bad_pattern.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
 
 模式匹配得过宽时，检查你省略了哪些区域。
 
@@ -1325,7 +1325,7 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
    BMC reach <= 1: GOAL UNREALIZABLE WITHIN BOUND; NO WITNESS
    ...
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i region_reentry_loop.fcstm -q region_reentry.fbmcq
    Error: Failed to compile BMC query region_reentry.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
    Hint: pass --max-group-reentries N to unroll deeper
@@ -1361,7 +1361,7 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
    BMC reach <= 1: GOAL UNREALIZABLE WITHIN BOUND; NO WITNESS
    ...
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i controller.fcstm -q region_cases.fbmcq
    BMC reach <= 2: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...

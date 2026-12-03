@@ -523,7 +523,7 @@ stdout, stderr, and UTF-8 rules.
    $ pyfcstm bmc -i bmc_tasks.fcstm -q reach_bound_2.fbmcq --max-bound 1
    Error: Failed to compile BMC query reach_bound_2.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
 
 **FBMCQ.**
 
@@ -693,7 +693,7 @@ fields.
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq
    Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq --json -o invalid.json
    Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
@@ -1239,7 +1239,7 @@ never a resting position.  Both commands exit with code 1:
    $ pyfcstm bmc -i controller.fcstm -q region_bad_start.fbmcq
    Error: Failed to compile BMC query region_bad_start.fbmcq: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i controller.fcstm -q region_all_done.fbmcq
    Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Controller.Running'; a finished owner cannot be hot-started.
    $ echo $?
@@ -1309,7 +1309,7 @@ in a call made while its owner is being entered.
    $ pyfcstm bmc -i controller.fcstm -q region_bad_pattern.fbmcq
    Error: Failed to compile BMC query region_bad_pattern.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
 
 If a pattern matches too much, check which regions you left out.
 
@@ -1465,7 +1465,7 @@ Compare with the CLI on the same two models:
    BMC reach <= 1: GOAL UNREALIZABLE WITHIN BOUND; NO WITNESS
    ...
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i region_reentry_loop.fcstm -q region_reentry.fbmcq
    Error: Failed to compile BMC query region_reentry.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
    Hint: pass --max-group-reentries N to unroll deeper
@@ -1520,7 +1520,7 @@ query with ``k=2``:
    BMC reach <= 1: GOAL UNREALIZABLE WITHIN BOUND; NO WITNESS
    ...
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i controller.fcstm -q region_cases.fbmcq
    BMC reach <= 2: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...

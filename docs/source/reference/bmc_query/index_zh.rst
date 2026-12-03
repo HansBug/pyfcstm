@@ -872,7 +872,7 @@ BMC 原子及上下文合法性
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
    Error: Failed to compile BMC query query.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
    $ echo 'init state("Job.Run{Nope: Wait}"); check reach <= 2: true;' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
    Failed to compile BMC query: invalid_start_position at initial.state_path: Unknown region in configuration for 'Job.Run'.
@@ -1042,7 +1042,7 @@ BMC 原子及上下文合法性
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
    Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Root.Run.Work.Nope'.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Run{Zed: a1}");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
    Failed to compile BMC query: invalid_active_pattern at property.predicate: state 'Root.Run' has no region 'Zed'.
@@ -1230,7 +1230,8 @@ BMC 原子及上下文合法性
 
    $ echo 'check cover <= 6: case("Job.Run.Prep.Wait::transition::Job.Run.Prep.Ready::0");' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Error: Failed to compile BMC query query.fbmcq: cover case label is not coverable: 'Job.Run::initial::Job.Run.Prep.Wait::0' has kind initial.
+   BMC cover <= 6: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
+   ...
    $ echo 'check cover <= 6: case("Job.Run.Work.Busy::fallback::Job.Run.Work.Busy::0");' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
    BMC cover <= 6: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
@@ -1241,7 +1242,7 @@ BMC 原子及上下文合法性
    ...
    $ echo 'check cover <= 6: case("Job.Run::initial::Job.Run.Prep.Wait::0");' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: cover case label is not coverable: 'Job.Run::initial::Job.Run.Prep.Wait::0' has kind initial.
+   Error: Failed to compile BMC query query.fbmcq: cover case label is not coverable: 'Job.Run::initial::Job.Run.Prep.Wait::0' has kind initial.
    $ echo $?
    1
    $ echo 'check cover <= 6: case("Job.Run.Prep.Wait::transition::Job.Run.Prep.Nope::0");' > query.fbmcq

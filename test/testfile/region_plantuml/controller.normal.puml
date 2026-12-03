@@ -10,37 +10,37 @@ skinparam state {
 
 legend top left
 |= Variable |= Type |= Initial Value |= Role |
-| fault | int | N/A | input |
-| requested | int | N/A | input |
+| fault | int | N<U+002F>A | input |
+| requested | int | N<U+002F>A | input |
 | permit | int | 0 | control |
 | motor | int | 0 | output |
 endlegend
 
-state "Controller" as controller <<composite>> {
-    state "Idle" as controller__idle
-    state "Running" as controller__running <<composite>> {
-        note as controller__running__safety
-            **region 1: Safety**
+state "Controller" as s_0_controller <<composite>> {
+    state "Idle" as s_0_controller_0_idle
+    state "Running" as s_0_controller_0_running <<composite>> {
+        note as n_0_controller_0_running_0_safety
+            **region 1<U+003A> Safety**
         end note
-        state "Normal" as controller__running__safety__normal
-        state "Tripped" as controller__running__safety__tripped
-        [*] --> controller__running__safety__normal
-        controller__running__safety__normal --> controller__running__safety__tripped : fault != 0
+        state "Normal" as s_0_controller_0_running_0_safety_0_normal
+        state "Tripped" as s_0_controller_0_running_0_safety_0_tripped
+        [*] --> s_0_controller_0_running_0_safety_0_normal
+        s_0_controller_0_running_0_safety_0_normal --> s_0_controller_0_running_0_safety_0_tripped : fault <U+0021><U+003D> 0
         --
-        note as controller__running__motion
-            **region 2: Motion**
+        note as n_0_controller_0_running_0_motion
+            **region 2<U+003A> Motion**
         end note
-        state "Off" as controller__running__motion__off
-        state "On" as controller__running__motion__on
-        [*] --> controller__running__motion__off
-        controller__running__motion__off --> controller__running__motion__on : permit != 0 && requested != 0
-        controller__running__motion__on --> controller__running__motion__off : active("Controller.Running.Safety.Tripped")
-        controller__running__motion__on --> controller__running__motion__off : Kick
+        state "Off" as s_0_controller_0_running_0_motion_0_off
+        state "On" as s_0_controller_0_running_0_motion_0_on
+        [*] --> s_0_controller_0_running_0_motion_0_off
+        s_0_controller_0_running_0_motion_0_off --> s_0_controller_0_running_0_motion_0_on : permit <U+0021><U+003D> 0 <U+0026><U+0026> requested <U+0021><U+003D> 0
+        s_0_controller_0_running_0_motion_0_on --> s_0_controller_0_running_0_motion_0_off : active<U+0028><U+0022>Controller<U+002E>Running<U+002E>Safety<U+002E>Tripped<U+0022><U+0029>
+        s_0_controller_0_running_0_motion_0_on --> s_0_controller_0_running_0_motion_0_off : Kick
     }
-    controller__running --> controller__idle : Stop
-    [*] --> controller__idle
-    controller__idle --> controller__running : Start
+    s_0_controller_0_running --> s_0_controller_0_idle : Stop
+    [*] --> s_0_controller_0_idle
+    s_0_controller_0_idle --> s_0_controller_0_running : Start
 }
-[*] --> controller
-controller --> [*]
+[*] --> s_0_controller
+s_0_controller --> [*]
 @enduml

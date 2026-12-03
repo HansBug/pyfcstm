@@ -6,6 +6,8 @@ import json
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.diagnostics.inspect import inspect_model
 from pyfcstm.dsl import parse_with_grammar_entry
 from pyfcstm.dsl.node import EXIT_STATE
@@ -305,9 +307,10 @@ state Root {
     Run -> Next : if [x > 0];
 }''')
     text = model.to_plantuml('full')
+    text = decode_plantuml_text(text)
     assert '__forced' not in text
-    assert text.count('root__run --> root__idle') == 1
-    assert 'root__run --> root__next : x > 0' in text
+    assert text.count('s_0_root_0_run --> s_0_root_0_idle') == 1
+    assert 's_0_root_0_run --> s_0_root_0_next : x > 0' in text
 
 
 def test_a_wildcard_declaration_keeps_the_transition_of_a_pseudo_sibling_on_its_own_level():
@@ -409,8 +412,9 @@ def test_an_event_transition_gives_way_through_a_gate_and_the_machine_exports_wh
     # Exporting what was exported gives the same text again.
     assert str(load_state_machine_from_text(exported).to_ast_node()) == exported
     drawing = model.to_plantuml('full')
+    drawing = decode_plantuml_text(drawing)
     assert '__forced' not in drawing
-    assert drawing.count('root__run --> root__next') == 1
+    assert drawing.count('s_0_root_0_run --> s_0_root_0_next') == 1
 
 
 def _region_cases():
@@ -465,7 +469,7 @@ def test_a_gate_shows_itself():
     model = load_state_machine_from_text(EVENTED_NEIGHBOURS)
     gate = next(state for state in model.root_state.substates.values() if state.is_forced_gate)
     assert str(gate.to_ast_node()) == 'pseudo state %s;' % gate.name
-    assert gate.name in gate.to_plantuml('full')
+    assert gate.name in decode_plantuml_text(gate.to_plantuml('full'))
     # The machine itself is shown without it.
     assert '__forced' not in model.to_plantuml('full')
     assert gate.name in str(model.to_ast_node())
@@ -524,10 +528,11 @@ def test_a_declaration_on_a_composite_above_an_owner_is_drawn_like_any_other_exp
     """The states outside regions keep the copies the plain expansion puts on them."""
     model = load_state_machine_from_text(COMPOSITE_OVER_OWNER)
     drawing = model.to_plantuml('full')
+    drawing = decode_plantuml_text(drawing)
     assert '__forced' not in drawing
-    for source in ('root__s__l', 'root__s__o'):
+    for source in ('s_0_root_0_s_0_l', 's_0_root_0_s_0_o'):
         assert '%s --> [*] : /Stop' % source in drawing
-    assert 'root__s --> root__idle : Stop' in drawing
+    assert 's_0_root_0_s --> s_0_root_0_idle : Stop' in drawing
     snapshot = model.diagram().to_dict()
     # The same count as the structural analysis, which judges the model as written.
     assert snapshot['summary']['transitions'] == len(inspect_model(model).transitions) == 7
@@ -576,7 +581,7 @@ def test_what_is_shown_is_built_once_and_a_machine_without_lowered_declarations_
     assert str(model.to_ast_node()) == str(model.to_ast_node())
     plain = load_state_machine_from_text('state Root { [*] -> A; state A; state B; A -> B; }')
     assert 'A -> B;' in str(plain.to_ast_node())
-    assert 'root__a --> root__b' in plain.to_plantuml('full')
+    assert 's_0_root_0_a --> s_0_root_0_b' in plain.to_plantuml('full')
 
 
 def test_event_legend_counts_only_what_is_drawn():

@@ -1257,13 +1257,13 @@ legend top left
 | flag | int | 0 |
 endlegend
 
-state "Root" as root <<composite>> {
-    state "Active" as root__active
-    root__active : during {\\n    tmp = x + 1;\\n    if [flag > 0] {\\n        tmp = tmp + 10;\\n        if [y > 5] {\\n            bonus = y + 2;\\n            z = tmp + bonus;\\n        } else {\\n            z = tmp - y;\\n        }\\n    } else if [x > 3] {\\n        tmp = tmp + 20;\\n        z = tmp;\\n    } else {\\n        z = tmp;\\n    }\\n    x = z + tmp;\\n}
-    [*] --> root__active
+state "Root" as s_0_root <<composite>> {
+    state "Active" as s_0_root_0_active
+    s_0_root_0_active : during <U+007B>\\n    tmp <U+003D> x <U+002B> 1<U+003B>\\n    if <U+005B>flag <U+003E> 0<U+005D> <U+007B>\\n        tmp <U+003D> tmp <U+002B> 10<U+003B>\\n        if <U+005B>y <U+003E> 5<U+005D> <U+007B>\\n            bonus <U+003D> y <U+002B> 2<U+003B>\\n            z <U+003D> tmp <U+002B> bonus<U+003B>\\n        <U+007D> else <U+007B>\\n            z <U+003D> tmp <U+002D> y<U+003B>\\n        <U+007D>\\n    <U+007D> else if <U+005B>x <U+003E> 3<U+005D> <U+007B>\\n        tmp <U+003D> tmp <U+002B> 20<U+003B>\\n        z <U+003D> tmp<U+003B>\\n    <U+007D> else <U+007B>\\n        z <U+003D> tmp<U+003B>\\n    <U+007D>\\n    x <U+003D> z <U+002B> tmp<U+003B>\\n<U+007D>
+    [*] --> s_0_root_0_active
 }
-[*] --> root
-root --> [*]
+[*] --> s_0_root
+s_0_root --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

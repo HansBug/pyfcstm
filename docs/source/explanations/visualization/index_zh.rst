@@ -305,43 +305,43 @@ Windows 上只是只读标志。
 
    $ pyfcstm plantuml -i controller.fcstm
    ...
-       state "Running" as controller__running <<composite>> {
-           note as controller__running__safety
-               **region 1: Safety**
+       state "Running" as s_0_controller_0_running <<composite>> {
+           note as n_0_controller_0_running_0_safety
+               **region 1<U+003A> Safety**
            end note
-           state "Watching" as controller__running__safety__watching
-           [*] --> controller__running__safety__watching
+           state "Watching" as s_0_controller_0_running_0_safety_0_watching
+           [*] --> s_0_controller_0_running_0_safety_0_watching
            --
-           note as controller__running__motion
-               **region 2: Motion**
+           note as n_0_controller_0_running_0_motion
+               **region 2<U+003A> Motion**
            end note
-           state "Off" as controller__running__motion__off
-           state "On" as controller__running__motion__on
-           [*] --> controller__running__motion__off
-           controller__running__motion__off --> controller__running__motion__on : permit != 0 && requested != 0
-           controller__running__motion__on --> controller__running__motion__off : permit == 0 || requested == 0
+           state "Off" as s_0_controller_0_running_0_motion_0_off
+           state "On" as s_0_controller_0_running_0_motion_0_on
+           [*] --> s_0_controller_0_running_0_motion_0_off
+           s_0_controller_0_running_0_motion_0_off --> s_0_controller_0_running_0_motion_0_on : permit <U+0021><U+003D> 0 <U+0026><U+0026> requested <U+0021><U+003D> 0
+           s_0_controller_0_running_0_motion_0_on --> s_0_controller_0_running_0_motion_0_off : permit <U+003D><U+003D> 0 <U+007C><U+007C> requested <U+003D><U+003D> 0
        }
    ...
    $ pyfcstm plantuml -i controller_swapped.fcstm
    ...
-               **region 1: Motion**
+               **region 1<U+003A> Motion**
    ...
            --
-           note as controller__running__safety
-               **region 2: Safety**
+           note as n_0_controller_0_running_0_safety
+               **region 2<U+003A> Safety**
    ...
    $ pyfcstm plantuml -i controller.fcstm -c max_depth=2
    ...
-       state "Running" as controller__running <<composite>> {
-           note as controller__running__safety
-               **region 1: Safety**
+       state "Running" as s_0_controller_0_running <<composite>> {
+           note as n_0_controller_0_running_0_safety
+               **region 1<U+003A> Safety**
            end note
-           state "..." as controller__running__safety___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_controller_0_running_0_safety
            --
-           note as controller__running__motion
-               **region 2: Motion**
+           note as n_0_controller_0_running_0_motion
+               **region 2<U+003A> Motion**
            end note
-           state "..." as controller__running__motion___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_controller_0_running_0_motion
        }
    ...
 

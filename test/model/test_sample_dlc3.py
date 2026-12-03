@@ -2555,29 +2555,29 @@ legend top left
 | Event | int | 0 |
 endlegend
 
-state "LX" as lx <<composite>> {
-    state "LX2" as lx__lx2 <<composite>> {
-        state "start" as lx__lx2__start <<composite>> {
-            state "LX4" as lx__lx2__start__lx4 <<composite>> {
-                state "LX5" as lx__lx2__start__lx4__lx5
-                lx__lx2__start__lx4__lx5 --> [*] : /E1
-                [*] --> lx__lx2__start__lx4__lx5
+state "LX" as s_0_l_x <<composite>> {
+    state "LX2" as s_0_l_x_0_l_x2 <<composite>> {
+        state "start" as s_0_l_x_0_l_x2_0start <<composite>> {
+            state "LX4" as s_0_l_x_0_l_x2_0start_0_l_x4 <<composite>> {
+                state "LX5" as s_0_l_x_0_l_x2_0start_0_l_x4_0_l_x5
+                s_0_l_x_0_l_x2_0start_0_l_x4_0_l_x5 --> [*] : <U+002F>E1
+                [*] --> s_0_l_x_0_l_x2_0start_0_l_x4_0_l_x5
             }
-            lx__lx2__start__lx4 --> [*] : /E1
-            [*] --> lx__lx2__start__lx4
+            s_0_l_x_0_l_x2_0start_0_l_x4 --> [*] : <U+002F>E1
+            [*] --> s_0_l_x_0_l_x2_0start_0_l_x4
         }
-        lx__lx2__start --> [*] : /E1
-        [*] --> lx__lx2__start
+        s_0_l_x_0_l_x2_0start --> [*] : <U+002F>E1
+        [*] --> s_0_l_x_0_l_x2_0start
     }
-    state "ERROR" as lx__error
-    lx__lx2 --> lx__error : E1
-    lx__error --> lx__error : E1
-    [*] --> lx__lx2
-    lx__error --> [*]
+    state "ERROR" as s_0_l_x_0_e_r_r_o_r
+    s_0_l_x_0_l_x2 --> s_0_l_x_0_e_r_r_o_r : E1
+    s_0_l_x_0_e_r_r_o_r --> s_0_l_x_0_e_r_r_o_r : E1
+    [*] --> s_0_l_x_0_l_x2
+    s_0_l_x_0_e_r_r_o_r --> [*]
 }
-lx : enter {\\n}\\nenter abstract act1;
-[*] --> lx
-lx --> [*]
+s_0_l_x : enter <U+007B>\\n<U+007D>\\nenter abstract act1<U+003B>
+[*] --> s_0_l_x
+s_0_l_x --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

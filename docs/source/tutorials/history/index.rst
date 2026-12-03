@@ -656,15 +656,15 @@ Use the output to check what the earlier steps observed:
   split in two there, so that it waits while one of the variables is 1.
 
 .. figure:: charger.fcstm.puml.svg
-   :alt: The charger as written, with its history entries marked [H] and [H*]
+   :alt: The charger as written, with a history node H and a history node H* inside Session
    :align: center
    :width: 100%
 
    The charger as ``pyfcstm plantuml -i charger.fcstm`` draws it. A drawing
-   shows the model as written, not what conversion produced: a transition that
-   enters a history names it as ``Session[H]`` or ``Session[H*]``, and the
-   default of each history is the ``[H]`` or ``[H*]`` line in the description
-   of the owner. Each forced
+   shows the model as written, not what conversion produced: each history
+   is a node of its own inside ``Session``, labelled ``H`` or ``H*``, with one
+   arrow to its default target; a transition that enters a history points at that
+   node. Each forced
    transition is one arrow per phase. The variables, guarded initial transitions
    and relays above are not drawn.
    The labels are code identifiers only, so one figure serves both languages.

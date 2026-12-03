@@ -4,6 +4,8 @@ import re
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.dsl import parse_with_grammar_entry
 from pyfcstm.model import load_state_machine_from_text, parse_dsl_node_to_state_machine
 from pyfcstm.simulate import SimulationRuntime
@@ -300,21 +302,27 @@ def test_history_diagnostics_match_the_code_registry(text):
 
 @pytest.mark.unittest
 @pytest.mark.parametrize("mode", ["legend", "note"])
-def test_plantuml_draws_history_as_written_and_escapes_names_with_underscores(mode):
+def test_plantuml_draws_history_as_written_and_shows_names_with_underscores_literally(mode):
     from pyfcstm.model import PlantUMLOptions
 
     options = PlantUMLOptions(detail_level="full", variable_display_mode=mode)
     source = load_state_machine_from_text(WASHER).to_plantuml(options)
+    source = decode_plantuml_text(source)
     # The drawing shows the history of the model, not what it was lowered into.
     assert "__hist" not in source
-    assert "washer__program : [H] -> Idle" in source
-    assert "washer__program : [H*] -> Wash.Fill" in source
-    assert "washer__program[H]" in source and "washer__program[H*]" in source
-    # Creole treats ``__`` as underline markup, so notes, legends and state
-    # descriptions escape every name that contains it; link labels are not Creole.
+    # Each history marker is its own node inside the owner, with its default as
+    # an arrow, and the transitions that restore it point at that node.
+    assert 'state "H" as h_0_washer_0_program <<history>>' in source
+    assert 'state "H*" as d_0_washer_0_program <<history*>>' in source
+    assert "h_0_washer_0_program --> s_0_washer_0_program_0_idle" in source
+    assert "d_0_washer_0_program --> s_0_washer_0_program_0_wash_0_fill" in source
+    assert "s_0_washer_0_paused --> h_0_washer_0_program : Paused.Shallow" in source
+    assert "s_0_washer_0_paused --> d_0_washer_0_program : Paused.Deep" in source
+    # Names that hold ``__`` are shown as written: display text is code point
+    # escaped, so PlantUML never reads the underscores as underline markup.
     tricky = load_state_machine_from_text(
         "def int __a = 0; state R { state A { enter { __a = __a + 1; } } [*] -> A; }"
     ).to_plantuml(options)
-    assert "~__a" in tricky
-    plain = load_state_machine_from_text("def int a = 0; state R { state A; [*] -> A; }")
-    assert "~" not in plain.to_plantuml(options)
+    tricky = decode_plantuml_text(tricky)
+    assert "__a = __a + 1;" in tricky
+    assert "~" not in tricky

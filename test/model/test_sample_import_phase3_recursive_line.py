@@ -2419,42 +2419,42 @@ skinparam state {
 
 legend top left
 |= Variable |= Type |= Initial Value |
-| host_ticks | int | 0 |
-| host_load | int | 0 |
+| host<U+005F>ticks | int | 0 |
+| host<U+005F>load | int | 0 |
 endlegend
 
-state "Factory" as factory <<composite>> {
-    state "Assembly Line" as factory__line <<composite>> {
-        state "Conveyor" as factory__line__conveyor <<composite>> {
-            state "Feeding" as factory__line__conveyor__feeding
-            [*] --> factory__line__conveyor__feeding
-            factory__line__conveyor__feeding --> factory__line__conveyor__feeding : host_ticks < 2
+state "Factory" as s_0_factory <<composite>> {
+    state "Assembly Line" as s_0_factory_0_line <<composite>> {
+        state "Conveyor" as s_0_factory_0_line_0_conveyor <<composite>> {
+            state "Feeding" as s_0_factory_0_line_0_conveyor_0_feeding
+            [*] --> s_0_factory_0_line_0_conveyor_0_feeding
+            s_0_factory_0_line_0_conveyor_0_feeding --> s_0_factory_0_line_0_conveyor_0_feeding : host<U+005F>ticks <U+003C> 2
             note on link
             effect {
-                host_ticks = host_ticks + 1;
-                host_load = host_load + 1;
+                <U+0068>ost<U+005F>ticks <U+003D> host<U+005F>ticks <U+002B> 1<U+003B>
+                <U+0068>ost<U+005F>load <U+003D> host<U+005F>load <U+002B> 1<U+003B>
             }
             end note
         }
-        state "Robot" as factory__line__robot <<composite>> {
-            state "Picking" as factory__line__robot__picking
-            [*] --> factory__line__robot__picking
-            factory__line__robot__picking --> factory__line__robot__picking : host_load < 4
+        state "Robot" as s_0_factory_0_line_0_robot <<composite>> {
+            state "Picking" as s_0_factory_0_line_0_robot_0_picking
+            [*] --> s_0_factory_0_line_0_robot_0_picking
+            s_0_factory_0_line_0_robot_0_picking --> s_0_factory_0_line_0_robot_0_picking : host<U+005F>load <U+003C> 4
             note on link
             effect {
-                host_ticks = host_ticks + 1;
-                host_load = host_load + 1;
+                <U+0068>ost<U+005F>ticks <U+003D> host<U+005F>ticks <U+002B> 1<U+003B>
+                <U+0068>ost<U+005F>load <U+003D> host<U+005F>load <U+002B> 1<U+003B>
             }
             end note
         }
-        [*] --> factory__line__conveyor
-        factory__line__conveyor --> factory__line__robot : host_ticks >= 2
-        factory__line__robot --> factory__line__conveyor : host_load >= 4
+        [*] --> s_0_factory_0_line_0_conveyor
+        s_0_factory_0_line_0_conveyor --> s_0_factory_0_line_0_robot : host<U+005F>ticks <U+003E><U+003D> 2
+        s_0_factory_0_line_0_robot --> s_0_factory_0_line_0_conveyor : host<U+005F>load <U+003E><U+003D> 4
     }
-    [*] --> factory__line
+    [*] --> s_0_factory_0_line
 }
-[*] --> factory
-factory --> [*]
+[*] --> s_0_factory
+s_0_factory --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

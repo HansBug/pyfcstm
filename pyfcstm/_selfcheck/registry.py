@@ -58,6 +58,8 @@ _PROCESS_KILL_GRACE = 1.0
 _PLANTUML_JAR_ENV = "PLANTUML_JAR"
 _PLANTUML_HOST_ENV = "PLANTUML_HOST"
 _OFFICIAL_PLANTUML_HOST = "http://www.plantuml.com/plantuml"
+# The transition Idle -> Done of the probe model as the PlantUML export aliases it.
+_PLANTUML_IDLE_TO_DONE = "s_0_root_0_idle --> s_0_root_0_done"
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -1305,7 +1307,7 @@ def _core_model_roundtrip() -> CheckOutcome:
             rebuilt_paths != expected_paths
             or "Idle -> Done :: Go" not in canonical_dsl
             or "@startuml" not in plantuml
-            or "root__idle --> root__done" not in plantuml
+            or _PLANTUML_IDLE_TO_DONE not in plantuml
         ):
             return _fail(
                 "model roundtrip lost DSL or PlantUML structure",
@@ -1314,7 +1316,7 @@ def _core_model_roundtrip() -> CheckOutcome:
                 observed="paths={} dsl_transition={} plantuml_transition={}".format(
                     rebuilt_paths,
                     "Idle -> Done :: Go" in canonical_dsl,
-                    "root__idle --> root__done" in plantuml,
+                    _PLANTUML_IDLE_TO_DONE in plantuml,
                 ),
             )
     except ImportError as err:
@@ -1818,7 +1820,7 @@ def _cli_plantuml() -> CheckOutcome:
             result = CliRunner().invoke(cli, arguments)
             if result.exit_code != 0:
                 return _click_failure(arguments, result)
-            required = ("@startuml", "root__idle --> root__done", "counter")
+            required = ("@startuml", _PLANTUML_IDLE_TO_DONE, "counter")
             missing = [fragment for fragment in required if fragment not in result.output]
             if missing:
                 return _fail(

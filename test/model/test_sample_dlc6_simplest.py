@@ -2078,21 +2078,21 @@ legend top left
 | a | int | 0 |
 endlegend
 
-state "L1" as l1 <<composite>> {
-    state "L2" as l1__l2 <<composite>> {
-        state "L21" as l1__l2__l21 <<pseudo>> #line.dotted
-        state "L22" as l1__l2__l22
-        [*] --> l1__l2__l21
-        l1__l2__l21 --> l1__l2__l22 : L21.E1
-        l1__l2__l22 --> [*] : L22.E1
+state "L1" as s_0_l1 <<composite>> {
+    state "L2" as s_0_l1_0_l2 <<composite>> {
+        state "L21" as s_0_l1_0_l2_0_l21 <<pseudo>> #line.dotted
+        state "L22" as s_0_l1_0_l2_0_l22
+        [*] --> s_0_l1_0_l2_0_l21
+        s_0_l1_0_l2_0_l21 --> s_0_l1_0_l2_0_l22 : L21<U+002E>E1
+        s_0_l1_0_l2_0_l22 --> [*] : L22<U+002E>E1
     }
-    l1__l2 : exit inner_mock ref /mock;\\n>> during before abstract user_B;\\n>> during before abstract user_A;
-    [*] --> l1__l2
-    l1__l2 --> [*]
+    s_0_l1_0_l2 : exit inner<U+005F>mock ref <U+002F>mock<U+003B>\\n<U+003E><U+003E> during before abstract user<U+005F>B<U+003B>\\n<U+003E><U+003E> during before abstract user<U+005F>A<U+003B>
+    [*] --> s_0_l1_0_l2
+    s_0_l1_0_l2 --> [*]
 }
-l1 : enter ref L2.user_B;\\nduring before {\\n    a = 1;\\n}\\nduring before abstract mock;\\n>> during before abstract user_B;\\n>> during before abstract user_A;
-[*] --> l1
-l1 --> [*]
+s_0_l1 : enter ref L2<U+002E>user<U+005F>B<U+003B>\\nduring before <U+007B>\\n    a <U+003D> 1<U+003B>\\n<U+007D>\\nduring before abstract mock<U+003B>\\n<U+003E><U+003E> during before abstract user<U+005F>B<U+003B>\\n<U+003E><U+003E> during before abstract user<U+005F>A<U+003B>
+[*] --> s_0_l1
+s_0_l1 --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

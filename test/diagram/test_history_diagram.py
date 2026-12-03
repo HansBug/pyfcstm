@@ -90,7 +90,10 @@ def test_a_model_with_history_and_no_forced_declaration_is_drawn_as_written():
     assert not model.forced_transitions
     drawing = model.to_plantuml("full")
     assert "__hist" not in drawing
-    assert "root__work : [H] -> A" in drawing and "root__work[H]" in drawing
+    # The history is its own node with a default arrow, and Resume points at it.
+    assert 'state "H" as h_0_root_0_work <<history>>' in drawing
+    assert "h_0_root_0_work --> s_0_root_0_work_0_a" in drawing
+    assert "s_0_root_0_paused --> h_0_root_0_work : Paused<U+002E>Resume" in drawing
     data = model.diagram().to_dict()
     assert "__hist" not in json.dumps(data) and data["variables"] == []
     assert any(

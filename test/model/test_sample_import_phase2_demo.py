@@ -1844,22 +1844,22 @@ skinparam state {
   FontStyle<<pseudo>> italic
 }
 
-state "System" as system <<composite>> {
-    state "Left Motor" as system__left_motor <<composite>> {
-        state "Idle" as system__left_motor__idle
-        state "Running" as system__left_motor__running <<composite>> {
-            state "Spin" as system__left_motor__running__spin
-            [*] --> system__left_motor__running__spin
+state "System" as s_0_system <<composite>> {
+    state "Left Motor" as s_0_system_0_left_motor <<composite>> {
+        state "Idle" as s_0_system_0_left_motor_0_idle
+        state "Running" as s_0_system_0_left_motor_0_running <<composite>> {
+            state "Spin" as s_0_system_0_left_motor_0_running_0_spin
+            [*] --> s_0_system_0_left_motor_0_running_0_spin
         }
-        [*] --> system__left_motor__idle
-        system__left_motor__idle --> system__left_motor__running : Idle.Start
-        system__left_motor__running --> system__left_motor__idle : Reset
+        [*] --> s_0_system_0_left_motor_0_idle
+        s_0_system_0_left_motor_0_idle --> s_0_system_0_left_motor_0_running : Idle<U+002E>Start
+        s_0_system_0_left_motor_0_running --> s_0_system_0_left_motor_0_idle : Reset
     }
-    system__left_motor : enter abstract InitMotor;
-    [*] --> system__left_motor
+    s_0_system_0_left_motor : enter abstract InitMotor<U+003B>
+    [*] --> s_0_system_0_left_motor
 }
-[*] --> system
-system --> [*]
+[*] --> s_0_system
+s_0_system --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

@@ -10,56 +10,56 @@ skinparam state {
 
 legend top left
 |= Variable |= Type |= Initial Value |= Role |
-| proceed | int | N/A | input |
+| proceed | int | N<U+002F>A | input |
 endlegend
 
-state "Workflow" as workflow <<composite>> {
-    state "Job" as workflow__job <<composite>> {
-        note as workflow__job__a
-            **region 1: A**
+state "Workflow" as s_0_workflow <<composite>> {
+    state "Job" as s_0_workflow_0_job <<composite>> {
+        note as n_0_workflow_0_job_0_a
+            **region 1<U+003A> A**
         end note
-        state "Q" as workflow__job__a__q <<composite>> {
-            note as workflow__job__a__q__a1
-                **region 1: A1**
+        state "Q" as s_0_workflow_0_job_0_a_0_q <<composite>> {
+            note as n_0_workflow_0_job_0_a_0_q_0_a1
+                **region 1<U+003A> A1**
             end note
-            state "Working" as workflow__job__a__q__a1__working
-            [*] --> workflow__job__a__q__a1__working
-            workflow__job__a__q__a1__working --> [*] : /A1Done
+            state "Working" as s_0_workflow_0_job_0_a_0_q_0_a1_0_working
+            [*] --> s_0_workflow_0_job_0_a_0_q_0_a1_0_working
+            s_0_workflow_0_job_0_a_0_q_0_a1_0_working --> [*] : <U+002F>A1Done
             --
-            note as workflow__job__a__q__a2
-                **region 2: A2**
+            note as n_0_workflow_0_job_0_a_0_q_0_a2
+                **region 2<U+003A> A2**
             end note
-            state "Working" as workflow__job__a__q__a2__working
-            [*] --> workflow__job__a__q__a2__working
-            workflow__job__a__q__a2__working --> [*] : /A2Done
+            state "Working" as s_0_workflow_0_job_0_a_0_q_0_a2_0_working
+            [*] --> s_0_workflow_0_job_0_a_0_q_0_a2_0_working
+            s_0_workflow_0_job_0_a_0_q_0_a2_0_working --> [*] : <U+002F>A2Done
         }
-        state "Packing" as workflow__job__a__packing
-        [*] --> workflow__job__a__q
-        workflow__job__a__q --> workflow__job__a__packing
-        workflow__job__a__packing --> [*] : /ADone
+        state "Packing" as s_0_workflow_0_job_0_a_0_packing
+        [*] --> s_0_workflow_0_job_0_a_0_q
+        s_0_workflow_0_job_0_a_0_q --> s_0_workflow_0_job_0_a_0_packing
+        s_0_workflow_0_job_0_a_0_packing --> [*] : <U+002F>ADone
         --
-        note as workflow__job__b
-            **region 2: B**
+        note as n_0_workflow_0_job_0_b
+            **region 2<U+003A> B**
         end note
-        state "Working" as workflow__job__b__working
-        [*] --> workflow__job__b__working
-        workflow__job__b__working --> [*] : /BDone
+        state "Working" as s_0_workflow_0_job_0_b_0_working
+        [*] --> s_0_workflow_0_job_0_b_0_working
+        s_0_workflow_0_job_0_b_0_working --> [*] : <U+002F>BDone
         --
-        note as workflow__job__c
-            **region 3: C**
+        note as n_0_workflow_0_job_0_c
+            **region 3<U+003A> C**
         end note
-        state "Working" as workflow__job__c__working
-        [*] --> workflow__job__c__working
-        workflow__job__c__working --> [*] : /CDone
+        state "Working" as s_0_workflow_0_job_0_c_0_working
+        [*] --> s_0_workflow_0_job_0_c_0_working
+        s_0_workflow_0_job_0_c_0_working --> [*] : <U+002F>CDone
     }
-    state "AwaitPermission" as workflow__await_permission
-    state "Ready" as workflow__ready
-    state "Idle" as workflow__idle
-    workflow__job --> workflow__idle : Cancel
-    [*] --> workflow__job
-    workflow__job --> workflow__await_permission
-    workflow__await_permission --> workflow__ready : proceed != 0
+    state "AwaitPermission" as s_0_workflow_0_await_permission
+    state "Ready" as s_0_workflow_0_ready
+    state "Idle" as s_0_workflow_0_idle
+    s_0_workflow_0_job --> s_0_workflow_0_idle : Cancel
+    [*] --> s_0_workflow_0_job
+    s_0_workflow_0_job --> s_0_workflow_0_await_permission
+    s_0_workflow_0_await_permission --> s_0_workflow_0_ready : proceed <U+0021><U+003D> 0
 }
-[*] --> workflow
-workflow --> [*]
+[*] --> s_0_workflow
+s_0_workflow --> [*]
 @enduml

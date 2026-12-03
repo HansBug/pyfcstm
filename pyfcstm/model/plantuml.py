@@ -18,6 +18,9 @@ The main public components are:
 * :class:`PlantUMLOptions` - Configuration class for PlantUML generation
 * :func:`format_state_name` - Format state names according to configuration
 * :func:`format_event_name` - Format event names according to configuration
+* :func:`plantuml_alias` - Build the unique PlantUML alias of a model element
+* :func:`plantuml_text` - Write display text so that PlantUML shows it literally
+* :func:`plantuml_block_lines` - Write the lines of a multi-line PlantUML block
 
 Example::
 
@@ -32,8 +35,9 @@ Example::
 
 """
 
+import re
 from dataclasses import dataclass
-from typing import Optional, Tuple, TYPE_CHECKING, Union, Dict, List
+from typing import Iterable, Optional, Tuple, TYPE_CHECKING, Union, Dict, List
 
 
 try:
@@ -51,6 +55,10 @@ __all__ = [
     'format_state_name',
     'format_event_name',
     'escape_plantuml_table_cell',
+    'PLANTUML_ALIAS_KINDS',
+    'plantuml_alias',
+    'plantuml_text',
+    'plantuml_block_lines',
     'should_show_action',
     'format_action_text',
     'collect_event_transitions',
@@ -234,6 +242,160 @@ def escape_plantuml_creole(text: str) -> str:
     return text.replace('__', '~__')
 
 
+#: The kinds of PlantUML element that get an alias: a state, the note of a
+#: region, the collapsed marker of a state, the collapsed marker of a region,
+#: the shallow history of a state and the deep history of a state.
+PLANTUML_ALIAS_KINDS = ('s', 'n', 'c', 'k', 'h', 'd')
+
+
+def plantuml_alias(kind: str, path: Iterable[str]) -> str:
+    """
+    Build the PlantUML alias of a model element from its kind and path.
+
+    The alias is an injective encoding of ``(kind, path)``: two different
+    elements never share an alias, and the result only uses lower-case letters,
+    digits and underscores, so PlantUML cannot tell two aliases apart by
+    letter case either. Every path segment is introduced by ``_0``; inside a
+    segment a lower-case letter or digit stands for itself, an upper-case
+    letter is written as ``_`` and its lower-case form, an underscore is
+    written ``__``, and any other character is written ``_1`` followed by its
+    code point in hexadecimal and a closing ``_``. The text is meant for
+    PlantUML, not for reading.
+
+    :param kind: One of :data:`PLANTUML_ALIAS_KINDS`.
+    :type kind: str
+    :param path: Path segments of the element.
+    :type path: Iterable[str]
+    :return: The alias.
+    :rtype: str
+    :raises ValueError: If ``kind`` is not one of :data:`PLANTUML_ALIAS_KINDS`.
+
+    Example::
+
+        >>> plantuml_alias('s', ['Root', 'A_b'])
+        's_0_root_0_a__b'
+        >>> plantuml_alias('s', ['Alpha']) == plantuml_alias('s', ['alpha'])
+        False
+    """
+    if kind not in PLANTUML_ALIAS_KINDS:
+        raise ValueError(f"Unknown PlantUML alias kind {kind!r}, expected one of {PLANTUML_ALIAS_KINDS!r}.")
+    parts = [kind]
+    for segment in path:
+        parts.append('_0')
+        for char in segment:
+            if 'a' <= char <= 'z' or '0' <= char <= '9':
+                parts.append(char)
+            elif 'A' <= char <= 'Z':
+                parts.append('_' + char.lower())
+            elif char == '_':
+                parts.append('__')
+            else:
+                parts.append('_1%x_' % ord(char))
+    return ''.join(parts)
+
+
+def _is_unshowable(code: int) -> bool:
+    """
+    Tell whether a code point is written as visible text instead of itself.
+
+    Controls (other than tab and line feed), surrogates, the Unicode line and paragraph
+    separators and the noncharacters cannot be drawn reliably. These classes
+    never change between Unicode versions, so the encoding does not depend on
+    the Python version.
+    """
+    return (
+            (code < 0x20 and code not in (0x09, 0x0A))
+            or 0x7F <= code <= 0x9F
+            or 0xD800 <= code <= 0xDFFF
+            or code in (0x2028, 0x2029)
+            or 0xFDD0 <= code <= 0xFDEF
+            or (code & 0xFFFE) == 0xFFFE
+    )
+
+
+def _plantuml_characters(text: str):
+    """Yield the characters of ``text`` after unshowable ones became visible escapes."""
+    for char in text:
+        code = ord(char)
+        if _is_unshowable(code):
+            yield from ('\\x%02x' % code if code < 0x100 else '\\u%04x' % code)
+        else:
+            yield char
+
+
+def _plantuml_character(char: str) -> str:
+    if char == ' ' or 'a' <= char <= 'z' or 'A' <= char <= 'Z' or '0' <= char <= '9':
+        return char
+    return '<U+%04X>' % ord(char)
+
+
+def plantuml_text(text: str) -> str:
+    """
+    Write display text as one PlantUML line that PlantUML shows literally.
+
+    Letters, digits and spaces stay as they are. Every other character is
+    written as a ``<U+XXXX>`` escape, which PlantUML only decodes when it
+    draws the text, so no character of the model can act as PlantUML syntax,
+    as a Creole marker, as a quote or as an escape. A line break becomes the
+    two-character ``\\n`` that PlantUML draws as a line break. A character that
+    cannot be drawn reliably (a control character, a surrogate, a line or
+    paragraph separator, a noncharacter) is shown as its own escape text, such
+    as ``\\x01``. The result is ASCII.
+
+    :param text: Text from the model or from an option.
+    :type text: str
+    :return: ASCII text for a quoted name, a link label or a description line.
+    :rtype: str
+
+    Example::
+
+        >>> plantuml_text('say "hi"')
+        'say <U+0022>hi<U+0022>'
+        >>> plantuml_text('x ** 2')
+        'x <U+002A><U+002A> 2'
+        >>> plantuml_text('line 1\\nline 2')
+        'line 1\\\\nline 2'
+    """
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    return ''.join(
+        '\\n' if char == '\n' else _plantuml_character(char)
+        for char in _plantuml_characters(text)
+    )
+
+
+def plantuml_block_lines(text: str) -> List[str]:
+    """
+    Write text as the lines of a multi-line PlantUML block such as a note.
+
+    Each line is written like :func:`plantuml_text`, except that a line break
+    starts a new line, and that the first visible character of a line is always
+    written as an escape. PlantUML recognises ``end note``, ``@enduml`` and
+    similar lines by their raw text, so a line of the model can never end the
+    block or start a directive. Leading spaces stay in front of the line.
+
+    :param text: Text from the model.
+    :type text: str
+    :return: One string per line, without line terminators.
+    :rtype: List[str]
+
+    Example::
+
+        >>> plantuml_block_lines('end note')
+        ['<U+0065>nd note']
+        >>> plantuml_block_lines('if [x] {\\n    x = 1;\\n}')
+        ['<U+0069>f <U+005B>x<U+005D> <U+007B>', '    <U+0078> <U+003D> 1<U+003B>', '<U+007D>']
+    """
+    lines = []
+    for line in ''.join(_plantuml_characters(text.replace('\r\n', '\n').replace('\r', '\n'))).split('\n'):
+        body = line.lstrip(' ')
+        if body:
+            lines.append(line[:len(line) - len(body)] + '<U+%04X>' % ord(body[0])
+                         + ''.join(_plantuml_character(char) for char in body[1:]))
+        else:
+            lines.append(line)
+    return lines
+
+
 def should_show_action(action: 'Union[OnStage, OnAspect]', config: 'PlantUMLOptions') -> bool:
     """
     Determine if an action should be shown based on abstract/concrete filtering.
@@ -341,6 +503,26 @@ def format_action_text(action: 'Union[OnStage, OnAspect]', config: 'PlantUMLOpti
 
 
 DetailLevelLiteral = Literal['minimal', 'normal', 'full']
+
+_LEGEND_POSITIONS = (
+    'top left', 'top center', 'top right',
+    'bottom left', 'bottom center', 'bottom right',
+    'left', 'right', 'center',
+)
+_STATE_NAME_ELEMENTS = ('name', 'extra_name', 'path')
+_EVENT_NAME_ELEMENTS = ('name', 'extra_name', 'path', 'relpath')
+#: The vocabulary of every option whose value is written into PlantUML text as it is.
+_OPTION_CHOICES = {
+    'detail_level': ('minimal', 'normal', 'full'),
+    'variable_display_mode': ('note', 'legend', 'hide'),
+    'variable_legend_position': _LEGEND_POSITIONS,
+    'event_legend_position': _LEGEND_POSITIONS,
+    'abstract_action_marker': ('text', 'symbol', 'none'),
+    'transition_effect_mode': ('note', 'inline', 'hide'),
+    'event_visualization_mode': ('none', 'color', 'legend', 'both', 'dependency_view'),
+}
+#: The colors PlantUML takes without a lookup: ``#RGB`` and ``#RRGGBB``.
+_HEX_COLOR = re.compile(r'#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})')
 PlantUMLOptionsInput = Union['PlantUMLOptions', DetailLevelLiteral, None]
 
 
@@ -913,12 +1095,43 @@ class PlantUMLOptions:
         """
         Validate configuration after initialization.
 
-        :raises ValueError: If name format tuples are empty
+        Every value that ends up in the PlantUML text is checked here, so an
+        option can never make the export write text PlantUML cannot draw.
+
+        :raises ValueError: If a name format is empty or holds an unknown element,
+            a choice option holds a value outside its vocabulary, or
+            ``custom_colors`` is not a mapping from text to a hexadecimal color
+        :raises TypeError: If ``collapsed_state_marker`` is not text
         """
         if not self.state_name_format:
             raise ValueError("state_name_format must contain at least one element")
         if not self.event_name_format:
             raise ValueError("event_name_format must contain at least one element")
+        for name, vocabulary in _OPTION_CHOICES.items():
+            value = getattr(self, name)
+            if value not in vocabulary:
+                raise ValueError(f"{name} must be one of {vocabulary!r}, got {value!r}")
+        for name, vocabulary in (
+                ('state_name_format', _STATE_NAME_ELEMENTS),
+                ('event_name_format', _EVENT_NAME_ELEMENTS),
+        ):
+            for element in getattr(self, name):
+                if element not in vocabulary:
+                    raise ValueError(f"{name} holds {element!r}, expected elements of {vocabulary!r}")
+        if not isinstance(self.collapsed_state_marker, str):
+            raise TypeError(
+                f"collapsed_state_marker must be text, got {type(self.collapsed_state_marker).__name__}"
+            )
+        if self.custom_colors is not None:
+            valid = isinstance(self.custom_colors, dict) and all(
+                isinstance(key, str) and isinstance(color, str) and _HEX_COLOR.fullmatch(color)
+                for key, color in self.custom_colors.items()
+            )
+            if not valid:
+                raise ValueError(
+                    "custom_colors must map event paths to hexadecimal colors such as '#FF0000' or '#F00', "
+                    f"got {self.custom_colors!r}"
+                )
 
     @classmethod
     def from_value(cls, value: PlantUMLOptionsInput) -> 'PlantUMLOptions':

@@ -17,6 +17,8 @@ import re
 from dataclasses import replace
 
 import pytest
+
+from test.testings.plantuml_grammar import decode_plantuml_text
 from click.testing import CliRunner
 
 from pyfcstm.entry import pyfcstmcli
@@ -109,7 +111,8 @@ def test_plantuml_draws_every_region_at_its_written_position(case, model_path):
     """The PlantUML text numbers each region by its written position, with ``--`` between them."""
     result = _invoke("plantuml", "-i", model_path)
     assert result.exit_code == 0, result.output
-    notes = re.findall(r"\*\*region (\d+): ([^*]+)\*\*", result.output)
+    drawing = decode_plantuml_text(result.output)
+    notes = re.findall(r"\*\*region (\d+): ([^*]+)\*\*", drawing)
     expected = [
         (str(index), name)
         for names in _regions_by_owner(case).values()
@@ -121,8 +124,8 @@ def test_plantuml_draws_every_region_at_its_written_position(case, model_path):
         len(names) - 1 for names in _regions_by_owner(case).values()
     )
     # The drawing shows the model as written, not the hidden variables of its expansion.
-    assert "__forced_" not in result.output
-    assert "__active_" not in result.output
+    assert "__forced_" not in drawing
+    assert "__active_" not in drawing
 
 
 def test_diagram_snapshot_and_command_give_the_same_regions(case, model_path):

@@ -1,6 +1,8 @@
 """Documented CLI commands fail clearly on parsed but unsupported features."""
 
 import pytest
+
+from test.testings.plantuml_grammar import decode_plantuml_text
 from hbutils.testing import simulate_entry
 
 from pyfcstm.entry import pyfcstmcli
@@ -140,7 +142,7 @@ def test_plantuml_command_exports_region_and_active_models(tmp_path, source, exp
     path.write_text(source, encoding='utf-8')
     result = simulate_entry(pyfcstmcli, ['pyfcstm', 'plantuml', '-i', str(path)])
     assert result.exitcode == 0
-    assert expected in result.stdout
+    assert expected in decode_plantuml_text(result.stdout)
     assert '__active_' not in result.stdout
 
 

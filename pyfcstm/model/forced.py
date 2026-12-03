@@ -443,7 +443,7 @@ class ForcedExpansion:
     included::
 
         >>> [line.strip() for line in model.to_plantuml().splitlines() if 'Stop' in line]
-        ['root__run__a --> [*] : /Stop', 'root__run__gate --> [*] : /Stop', 'root__run --> root__idle : Stop']
+        ['s_0_root_0_run_0_a --> [*] : <U+002F>Stop', 's_0_root_0_run_0_gate --> [*] : <U+002F>Stop', 's_0_root_0_run --> s_0_root_0_idle : Stop']
 
     A declaration that names a state that does not exist is reported::
 

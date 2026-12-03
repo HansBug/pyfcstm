@@ -2353,56 +2353,56 @@ skinparam state {
 
 legend top left
 |= Variable |= Type |= Initial Value |
-| shared_counter | int | 100 |
-| shared_ready | int | 1 |
-| left_limit | int | 5 |
-| right_limit | int | 6 |
-| left_result | int | 0 |
-| right_result | int | 0 |
+| shared<U+005F>counter | int | 100 |
+| shared<U+005F>ready | int | 1 |
+| left<U+005F>limit | int | 5 |
+| right<U+005F>limit | int | 6 |
+| left<U+005F>result | int | 0 |
+| right<U+005F>result | int | 0 |
 endlegend
 
-state "Plant" as plant <<composite>> {
-    state "Left Unit" as plant__left_unit <<composite>> {
-        state "Idle" as plant__left_unit__idle
-        state "Busy" as plant__left_unit__busy
-        [*] --> plant__left_unit__idle
-        plant__left_unit__idle --> plant__left_unit__busy : shared_ready > 0
+state "Plant" as s_0_plant <<composite>> {
+    state "Left Unit" as s_0_plant_0_left_unit <<composite>> {
+        state "Idle" as s_0_plant_0_left_unit_0_idle
+        state "Busy" as s_0_plant_0_left_unit_0_busy
+        [*] --> s_0_plant_0_left_unit_0_idle
+        s_0_plant_0_left_unit_0_idle --> s_0_plant_0_left_unit_0_busy : shared<U+005F>ready <U+003E> 0
         note on link
         effect {
-            left_result = shared_counter + left_limit;
+            <U+006C>eft<U+005F>result <U+003D> shared<U+005F>counter <U+002B> left<U+005F>limit<U+003B>
         }
         end note
-        plant__left_unit__busy --> plant__left_unit__idle : shared_counter < left_limit
+        s_0_plant_0_left_unit_0_busy --> s_0_plant_0_left_unit_0_idle : shared<U+005F>counter <U+003C> left<U+005F>limit
         note on link
         effect {
-            shared_counter = shared_counter + 1;
-            left_result = shared_counter;
-        }
-        end note
-    }
-    state "Right Unit" as plant__right_unit <<composite>> {
-        state "Idle" as plant__right_unit__idle
-        state "Busy" as plant__right_unit__busy
-        [*] --> plant__right_unit__idle
-        plant__right_unit__idle --> plant__right_unit__busy : shared_ready > 0
-        note on link
-        effect {
-            right_result = shared_counter + right_limit;
-        }
-        end note
-        plant__right_unit__busy --> plant__right_unit__idle : shared_counter >= right_limit
-        note on link
-        effect {
-            shared_counter = shared_counter + 1;
-            right_result = shared_counter;
+            <U+0073>hared<U+005F>counter <U+003D> shared<U+005F>counter <U+002B> 1<U+003B>
+            <U+006C>eft<U+005F>result <U+003D> shared<U+005F>counter<U+003B>
         }
         end note
     }
-    [*] --> plant__left_unit
-    plant__left_unit --> plant__right_unit
+    state "Right Unit" as s_0_plant_0_right_unit <<composite>> {
+        state "Idle" as s_0_plant_0_right_unit_0_idle
+        state "Busy" as s_0_plant_0_right_unit_0_busy
+        [*] --> s_0_plant_0_right_unit_0_idle
+        s_0_plant_0_right_unit_0_idle --> s_0_plant_0_right_unit_0_busy : shared<U+005F>ready <U+003E> 0
+        note on link
+        effect {
+            <U+0072>ight<U+005F>result <U+003D> shared<U+005F>counter <U+002B> right<U+005F>limit<U+003B>
+        }
+        end note
+        s_0_plant_0_right_unit_0_busy --> s_0_plant_0_right_unit_0_idle : shared<U+005F>counter <U+003E><U+003D> right<U+005F>limit
+        note on link
+        effect {
+            <U+0073>hared<U+005F>counter <U+003D> shared<U+005F>counter <U+002B> 1<U+003B>
+            <U+0072>ight<U+005F>result <U+003D> shared<U+005F>counter<U+003B>
+        }
+        end note
+    }
+    [*] --> s_0_plant_0_left_unit
+    s_0_plant_0_left_unit --> s_0_plant_0_right_unit
 }
-[*] --> plant
-plant --> [*]
+[*] --> s_0_plant
+s_0_plant --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

@@ -55,15 +55,15 @@ Use ``-l`` for the built-in detail presets:
    $ diff output_minimal.puml output_normal.puml
    $ diff output_normal.puml output_full.puml
    18a19
-   >     system__idle : enter {\n    counter = 0;\n}
+   >     s_0_system_0_idle : enter <U+007B>\n    counter <U+003D> 0<U+003B>\n<U+007D>
    20a22
-   >         system__active__processing : during {\n    counter = counter + 10;\n}
+   >         s_0_system_0_active_0_processing : during <U+007B>\n    counter <U+003D> counter <U+002B> 10<U+003B>\n<U+007D>
    27a30
-   >     system__active : during before {\n    counter = counter + 1;\n}
+   >     s_0_system_0_active : during before <U+007B>\n    counter <U+003D> counter <U+002B> 1<U+003B>\n<U+007D>
    28a32
-   >     system__error : enter {\n    error_count = error_count + 1;\n}
+   >     s_0_system_0_error : enter <U+007B>\n    error<U+005F>count <U+003D> error<U+005F>count <U+002B> 1<U+003B>\n<U+007D>
    42a47
-   > system : >> during before abstract GlobalMonitor;
+   > s_0_system : <U+003E><U+003E> during before abstract GlobalMonitor<U+003B>
    $ echo $?
    1
 

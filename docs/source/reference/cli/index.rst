@@ -956,15 +956,15 @@ The last record of the sequence prints the PlantUML text:
 
    $ pyfcstm plantuml -i controller.fcstm
    ...
-       state "Running" as controller__running <<composite>> {
-           note as controller__running__safety
-               **region 1: Safety**
+       state "Running" as s_0_controller_0_running <<composite>> {
+           note as n_0_controller_0_running_0_safety
+               **region 1<U+003A> Safety**
            end note
-           state "Watching" as controller__running__safety__watching
-           [*] --> controller__running__safety__watching
+           state "Watching" as s_0_controller_0_running_0_safety_0_watching
+           [*] --> s_0_controller_0_running_0_safety_0_watching
            --
-           note as controller__running__motion
-               **region 2: Motion**
+           note as n_0_controller_0_running_0_motion
+               **region 2<U+003A> Motion**
            end note
    ...
 

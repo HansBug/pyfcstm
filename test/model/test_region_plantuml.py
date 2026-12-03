@@ -4,6 +4,8 @@ import pathlib
 import re
 
 import pytest
+
+from test.testings.plantuml_grammar import decode_plantuml_text
 from hbutils.testing import simulate_entry
 
 from pyfcstm.entry import pyfcstmcli
@@ -39,9 +41,11 @@ def test_cli_prints_the_same_text(example, level):
 
 def test_regions_keep_declaration_order_with_separator_between_them():
     text = load_state_machine_from_file(str(FIXTURES / 'controller.fcstm')).to_plantuml('full')
+    text = decode_plantuml_text(text)
     assert text.index('**region 1: Safety**') < text.index('**region 2: Motion**')
     assert len(re.findall(r'^\s*--$', text, re.M)) == 1
     nested = load_state_machine_from_file(str(FIXTURES / 'nested.fcstm')).to_plantuml('full')
+    nested = decode_plantuml_text(nested)
     assert len(re.findall(r'^\s*--$', nested, re.M)) == 3
     for name in ('A', 'B', 'C', 'A1', 'A2'):
         assert ': %s**' % name in nested
@@ -51,8 +55,10 @@ def test_active_queries_are_shown_as_written_without_generated_flags():
     model = load_state_machine_from_file(str(FIXTURES / 'controller.fcstm'))
     for level in LEVELS:
         text = model.to_plantuml(level)
+        text = decode_plantuml_text(text)
         assert '__active_' not in text
     full = model.to_plantuml('full')
+    full = decode_plantuml_text(full)
     assert 'active("Controller.Running.Safety.Tripped")' in full
     # Once as a link label and once inside a state description; neither keeps a
     # JSON escape, because PlantUML would draw the backslash.
@@ -66,6 +72,7 @@ def test_active_only_model_exports_without_hidden_variable():
         'def int x = 0; state Root { state A; state B; [*] -> A;'
         ' A -> B : if [active("Root.B") || x > 1]; }')
     text = model.to_plantuml('full')
+    text = decode_plantuml_text(text)
     assert 'active("Root.B")' in text
     assert '__active_' not in text
     assert '| x | int | 0 |' in text
@@ -83,6 +90,7 @@ def test_user_variable_with_generated_looking_prefix_is_kept():
         'def int __active_mine = 0; state Root { state A; state B; [*] -> A;'
         ' A -> B : if [active("Root.B") && __active_mine != 0]; }')
     text = model.to_plantuml('full')
+    text = decode_plantuml_text(text)
     assert '__active_mine' in text.replace('~', '')
     assert 'active("Root.B")' in text
 
@@ -91,18 +99,19 @@ def test_user_variable_with_generated_looking_prefix_is_kept():
 def test_max_depth_counts_a_region_as_one_level(depth, expected_marker):
     model = load_state_machine_from_file(str(FIXTURES / 'controller.fcstm'))
     text = model.to_plantuml(PlantUMLOptions(max_depth=depth, collapsed_state_marker='...'))
+    text = decode_plantuml_text(text)
     assert text.count('"..."') == expected_marker
     assert ('**region 1: Safety**' in text) == (depth >= 2)
     # A collapsed region must not draw links to child states it did not declare.
-    assert ('controller__running__safety__normal' in text) == (depth >= 3)
+    assert ('s_0_controller_0_running_0_safety_0_normal' in text) == (depth >= 3)
 
 
 def test_region_aspects_follow_aspect_options():
     model = load_state_machine_from_file(str(FIXTURES / 'controller.fcstm'))
-    assert '>> during before' in model.to_plantuml('full')
-    assert '>> during before' not in model.to_plantuml(
-        PlantUMLOptions(detail_level='full', show_aspect_actions=False))
-    assert '>> during before' not in model.to_plantuml('normal')
+    assert '>> during before' in decode_plantuml_text(model.to_plantuml('full'))
+    assert '>> during before' not in decode_plantuml_text(model.to_plantuml(
+        PlantUMLOptions(detail_level='full', show_aspect_actions=False)))
+    assert '>> during before' not in decode_plantuml_text(model.to_plantuml('normal'))
 
 
 def test_event_colours_cover_region_events():
@@ -126,14 +135,16 @@ def test_collapse_empty_states_ignores_generated_flag_writes():
         'state Root { state A; state B { enter abstract Init; } [*] -> A;'
         ' A -> B : if [active("Root.A")]; }')
     text = model.to_plantuml(PlantUMLOptions(detail_level='full', collapse_empty_states=True))
-    assert 'root__a :' not in text
-    assert 'root__b :' in text
+    text = decode_plantuml_text(text)
+    assert 's_0_root_0_a :' not in text
+    assert 's_0_root_0_b :' in text
 
 
 def test_state_export_of_a_parallel_owner_is_self_contained():
     model = load_state_machine_from_file(str(FIXTURES / 'job.fcstm'))
     text = model.root_state.substates['Job'].to_plantuml('minimal')
-    assert text.startswith('state "Job" as workflow__job <<composite>>')
+    text = decode_plantuml_text(text)
+    assert text.startswith('state "Job" as s_0_workflow_0_job <<composite>>')
     assert '**region 1: A**' in text and '**region 2: B**' in text
 
 
@@ -154,6 +165,7 @@ state Root {
 def test_region_transition_effects_follow_effect_mode(mode, expected):
     model = load_state_machine_from_text(REGION_WITH_EFFECT)
     text = model.to_plantuml(PlantUMLOptions(detail_level='full', transition_effect_mode=mode))
+    text = decode_plantuml_text(text)
     if expected is None:
         assert 'x = 2' not in text
     else:
@@ -165,7 +177,7 @@ def test_region_without_visible_actions_has_no_description_line():
     model = load_state_machine_from_text(REGION_WITH_EFFECT)
     text = model.to_plantuml(PlantUMLOptions(
         detail_level='full', show_concrete_actions=False, show_abstract_actions=False))
-    assert 'root__a__p :' not in text
+    assert 's_0_root_0_a_0_p :' not in text
 
 
 def test_variable_table_can_be_hidden_for_a_region_model():
@@ -177,20 +189,23 @@ def test_variable_table_can_be_hidden_for_a_region_model():
 def test_region_fragment_can_be_exported_on_its_own():
     model = load_state_machine_from_text(REGION_WITH_EFFECT)
     region = model.root_state.regions['A']
-    assert region.to_plantuml('minimal').startswith('note as root__a\n    **region 1: A**\nend note')
+    text = decode_plantuml_text(region.to_plantuml('minimal'))
+    assert text.startswith('note as n_0_root_0_a\n    **region 1: A**\nend note')
 
 
 def test_region_note_carries_name_and_aspects_and_no_state_box():
     model = load_state_machine_from_file(str(FIXTURES / 'controller.fcstm'))
     full = model.to_plantuml('full')
-    assert ('note as controller__running__safety\n'
+    full = decode_plantuml_text(full)
+    assert ('note as n_0_controller_0_running_0_safety\n'
             '            **region 1: Safety**\n'
             '            >> during before {\n'
             '                permit = 1;\n'
             '            }\n'
             '        end note') in full
     assert 'state "region' not in full and '#line.dashed' not in full
-    assert 'note as controller__running__motion\n            **region 2: Motion**\n        end note' in full
+    assert 'note as n_0_controller_0_running_0_motion\n            **region 2: Motion**\n        end note' in full
     # aspects follow the aspect options; the name note stays
     hidden = model.to_plantuml(PlantUMLOptions(detail_level='full', show_aspect_actions=False))
+    hidden = decode_plantuml_text(hidden)
     assert '>> during before' not in hidden and '**region 1: Safety**' in hidden

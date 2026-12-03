@@ -2,6 +2,8 @@
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.dsl import parse_with_grammar_entry
 from pyfcstm.dsl import node as ast
 from pyfcstm.dsl.error import GrammarParseError
@@ -230,6 +232,7 @@ def test_output_writes_in_multiple_actions_are_valid_and_plantuml_preserves_role
         "state Root { enter { command = sensor; } during { command = limit; } }"
     )
     plantuml = model.to_plantuml(PlantUMLOptions(variable_display_mode="note"))
+    plantuml = decode_plantuml_text(plantuml)
     assert "input int sensor;" in plantuml
     assert "param int limit = 2;" in plantuml
     assert "output int command = 0;" in plantuml
@@ -247,6 +250,7 @@ def test_plantuml_legend_exposes_roles_for_external_interfaces():
         "def int count = 0; state Root;"
     )
     legend = model.to_plantuml()
+    legend = decode_plantuml_text(legend)
     assert "|= Variable |= Type |= Initial Value |= Role |" in legend
     assert "| sensor | int | N/A | input |" in legend
     assert "| limit | int | 2 | param |" in legend

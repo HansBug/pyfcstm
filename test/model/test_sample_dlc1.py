@@ -4905,54 +4905,54 @@ skinparam state {
 legend top left
 |= Variable |= Type |= Initial Value |
 | a | int | 0 |
-| b | int | 0 * 0 |
-| round_count | int | 0 |
+| b | int | 0 <U+002A> 0 |
+| round<U+005F>count | int | 0 |
 endlegend
 
-state "TrafficLight" as traffic_light <<composite>> {
-    state "InService" as traffic_light__in_service <<composite>> {
-        state "Red" as traffic_light__in_service__red
-        traffic_light__in_service__red : during {\\n    a = 1 << 2;\\n}
-        state "Yellow" as traffic_light__in_service__yellow
-        state "Green" as traffic_light__in_service__green
-        [*] --> traffic_light__in_service__red : Start
+state "TrafficLight" as s_0_traffic_light <<composite>> {
+    state "InService" as s_0_traffic_light_0_in_service <<composite>> {
+        state "Red" as s_0_traffic_light_0_in_service_0_red
+        s_0_traffic_light_0_in_service_0_red : during <U+007B>\\n    a <U+003D> 1 <U+003C><U+003C> 2<U+003B>\\n<U+007D>
+        state "Yellow" as s_0_traffic_light_0_in_service_0_yellow
+        state "Green" as s_0_traffic_light_0_in_service_0_green
+        [*] --> s_0_traffic_light_0_in_service_0_red : Start
         note on link
         effect {
-            b = 1;
+            <U+0062> <U+003D> 1<U+003B>
         }
         end note
-        traffic_light__in_service__red --> traffic_light__in_service__green
+        s_0_traffic_light_0_in_service_0_red --> s_0_traffic_light_0_in_service_0_green
         note on link
         effect {
-            b = 3;
+            <U+0062> <U+003D> 3<U+003B>
         }
         end note
-        traffic_light__in_service__green --> traffic_light__in_service__yellow
+        s_0_traffic_light_0_in_service_0_green --> s_0_traffic_light_0_in_service_0_yellow
         note on link
         effect {
-            b = 2;
+            <U+0062> <U+003D> 2<U+003B>
         }
         end note
-        traffic_light__in_service__yellow --> traffic_light__in_service__red : a >= 10
+        s_0_traffic_light_0_in_service_0_yellow --> s_0_traffic_light_0_in_service_0_red : a <U+003E><U+003D> 10
         note on link
         effect {
-            b = 1;
-            round_count = round_count + 1;
+            <U+0062> <U+003D> 1<U+003B>
+            <U+0072>ound<U+005F>count <U+003D> round<U+005F>count <U+002B> 1<U+003B>
         }
         end note
-        traffic_light__in_service__green --> traffic_light__in_service__yellow : /Idle.E2
-        traffic_light__in_service__yellow --> traffic_light__in_service__yellow : /E2
+        s_0_traffic_light_0_in_service_0_green --> s_0_traffic_light_0_in_service_0_yellow : <U+002F>Idle<U+002E>E2
+        s_0_traffic_light_0_in_service_0_yellow --> s_0_traffic_light_0_in_service_0_yellow : <U+002F>E2
     }
-    traffic_light__in_service : enter {\\n    a = 0;\\n    b = 0;\\n    round_count = 0;\\n}\\nenter abstract InServiceAbstractEnter;\\nduring before abstract InServiceBeforeEnterChild;\\nduring after abstract InServiceAfterEnterChild;\\nexit abstract InServiceAbstractExit;
-    state "Idle" as traffic_light__idle
-    [*] --> traffic_light__in_service
-    traffic_light__in_service --> traffic_light__idle : InService.Maintain
-    traffic_light__idle --> traffic_light__idle : Idle.E2
-    traffic_light__idle --> [*]
+    s_0_traffic_light_0_in_service : enter <U+007B>\\n    a <U+003D> 0<U+003B>\\n    b <U+003D> 0<U+003B>\\n    round<U+005F>count <U+003D> 0<U+003B>\\n<U+007D>\\nenter abstract InServiceAbstractEnter<U+003B>\\nduring before abstract InServiceBeforeEnterChild<U+003B>\\nduring after abstract InServiceAfterEnterChild<U+003B>\\nexit abstract InServiceAbstractExit<U+003B>
+    state "Idle" as s_0_traffic_light_0_idle
+    [*] --> s_0_traffic_light_0_in_service
+    s_0_traffic_light_0_in_service --> s_0_traffic_light_0_idle : InService<U+002E>Maintain
+    s_0_traffic_light_0_idle --> s_0_traffic_light_0_idle : Idle<U+002E>E2
+    s_0_traffic_light_0_idle --> [*]
 }
-traffic_light : >> during before {\\n    a = 0;\\n}\\n>> during before abstract FFT;\\n>> during before abstract TTT;\\n>> during after {\\n    a = 255;\\n    b = 1;\\n}
-[*] --> traffic_light
-traffic_light --> [*]
+s_0_traffic_light : <U+003E><U+003E> during before <U+007B>\\n    a <U+003D> 0<U+003B>\\n<U+007D>\\n<U+003E><U+003E> during before abstract FFT<U+003B>\\n<U+003E><U+003E> during before abstract TTT<U+003B>\\n<U+003E><U+003E> during after <U+007B>\\n    a <U+003D> 255<U+003B>\\n    b <U+003D> 1<U+003B>\\n<U+007D>
+[*] --> s_0_traffic_light
+s_0_traffic_light --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

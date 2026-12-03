@@ -27,6 +27,7 @@ The module contains:
 * :class:`InvalidBmcEncoding` - Invalid symbolic encoding construction error.
 * :class:`InvalidBmcDomain` - Invalid BMC model-domain construction error.
 * :class:`BmcBuildError` - General BMC build or preparation error.
+* :class:`BmcBuildLimitError` - A build limit the user can raise was reached.
 
 Example::
 
@@ -143,6 +144,47 @@ class BmcBuildError(BmcError):
     """
 
 
+class BmcBuildLimitError(BmcBuildError):
+    """Raised when building the relation reaches a limit of :class:`pyfcstm.bmc.engine.BmcOptions`.
+
+    A limit is a property of the options, not a defect of the model or of the
+    checker: the same model builds once the named option is raised, or the model
+    is genuinely too deep or too loop-heavy to unroll. Callers that want to tell
+    the user what to change read :attr:`option` instead of parsing the message.
+
+    :param summary: What was exceeded, without advice.
+    :type summary: str
+    :param option: Name of the :class:`~pyfcstm.bmc.engine.BmcOptions` field
+        whose value was exceeded.
+    :type option: str
+    :param advice: How to proceed through the Python API, defaults to ``None``.
+    :type advice: str, optional
+
+    :ivar summary: What was exceeded, without advice.
+    :vartype summary: str
+    :ivar option: Name of the option whose limit was reached.
+    :vartype option: str
+    :ivar advice: Advice appended to the message, or ``None``.
+    :vartype advice: Optional[str]
+
+    Example::
+
+        >>> err = BmcBuildLimitError("too deep", "max_stack_depth", advice="raise it")
+        >>> str(err)
+        'too deep; raise it'
+        >>> err.option
+        'max_stack_depth'
+        >>> isinstance(err, BmcBuildError)
+        True
+    """
+
+    def __init__(self, summary, option, advice=None):
+        self.summary = summary
+        self.option = option
+        self.advice = advice
+        super().__init__("%s; %s" % (summary, advice) if advice else summary)
+
+
 __all__ = [
     "BmcError",
     "BmcQueryParseError",
@@ -151,4 +193,5 @@ __all__ = [
     "InvalidBmcEncoding",
     "InvalidBmcDomain",
     "BmcBuildError",
+    "BmcBuildLimitError",
 ]

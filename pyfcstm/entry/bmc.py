@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 import click
 
 from .base import CONTEXT_SETTINGS, ClickErrorException, command_wrap
+from .errors import load_model_or_fail
 
 if TYPE_CHECKING:  # pragma: no cover - static imports are never executed.
     from ..bmc import (
@@ -71,9 +72,8 @@ if TYPE_CHECKING:  # pragma: no cover - static imports are never executed.
         BmcSolveResult,
         BmcWitnessTrace,
     )
-from ..dsl import GrammarParseError
-from ..model import StateMachine, load_state_machine_from_file
-from ..utils import ModelValidationError, auto_decode
+from ..model import StateMachine
+from ..utils import auto_decode
 
 
 class _BmcCliInternalError(RuntimeError):
@@ -167,54 +167,15 @@ def _read_query_file(query_file: str) -> str:
     except UnicodeDecodeError as err:
         # auto_decode raises UnicodeDecodeError when no supported decoding can
         # decode the query bytes.
-        raise ClickErrorException("Failed to decode BMC query file: %s" % err)
+        raise ClickErrorException(
+            "Failed to decode BMC query file %s: %s" % (query_file, err)
+        )
     except OSError as err:
         # Path.read_bytes raises other OSError subclasses for permission and
         # filesystem failures.
-        raise ClickErrorException("Failed to read BMC query file: %s" % err)
-
-
-def _load_model(input_code_file: str) -> StateMachine:
-    """
-    Load the FCSTM model for ``pyfcstm bmc``, reporting input failures as CLI errors.
-
-    The model is read with
-    :func:`pyfcstm.model.load.load_state_machine_from_file`, which also follows
-    ``import`` statements.  Every expected user-input failure is converted to a
-    :class:`pyfcstm.entry.base.ClickErrorException` whose message names the
-    failure kind; any other exception propagates.
-
-    :param input_code_file: Path to the input FCSTM file.
-    :type input_code_file: str
-    :return: The loaded state machine.
-    :rtype: pyfcstm.model.model.StateMachine
-    :raises pyfcstm.entry.base.ClickErrorException: If the file is missing
-        (``Input DSL file not found``), cannot be decoded (``Failed to decode``),
-        has a syntax error (``Failed to parse``), fails model validation
-        (``Invalid FCSTM model``), or cannot be read for another filesystem
-        reason (``Failed to read``).
-    """
-    try:
-        return load_state_machine_from_file(input_code_file)
-    except FileNotFoundError:
-        # load_state_machine_from_file raises FileNotFoundError for a missing
-        # primary FCSTM input.
-        raise ClickErrorException("Input DSL file not found: %s" % input_code_file)
-    except UnicodeDecodeError as err:
-        # The import-aware loader raises UnicodeDecodeError for undecodable
-        # primary or imported model files.
-        raise ClickErrorException("Failed to decode FCSTM model: %s" % err)
-    except GrammarParseError as err:
-        # The FCSTM parser raises GrammarParseError for source syntax errors.
-        raise ClickErrorException("Failed to parse FCSTM model: %s" % err)
-    except ModelValidationError as err:
-        # Model construction raises ModelValidationError for semantic model
-        # errors after parsing.
-        raise ClickErrorException("Invalid FCSTM model: %s" % err)
-    except OSError as err:
-        # The loader raises OSError subclasses for primary/imported file access
-        # failures other than a missing primary input.
-        raise ClickErrorException("Failed to read FCSTM model: %s" % err)
+        raise ClickErrorException(
+            "Failed to read BMC query file %s: %s" % (query_file, err)
+        )
 
 
 def _compile_query(
@@ -223,8 +184,10 @@ def _compile_query(
     max_bound: Optional[int],
     query_source_path: Optional[str] = None,
     cone_slicing: bool = False,
+    max_group_reentries: Optional[int] = None,
 ) -> BmcPropertyFormula:
     from ..bmc import (
+        BmcBuildLimitError,
         BmcError,
         BmcOptions,
         BmcQueryParseError,
@@ -232,21 +195,26 @@ def _compile_query(
         UnsupportedBmcQuery,
     )
 
-    options = (
-        BmcOptions(max_bound=max_bound, cone_slicing=cone_slicing)
-        if max_bound is not None or cone_slicing
-        else None
-    )
+    option_values = {}
+    if max_bound is not None:
+        option_values["max_bound"] = max_bound
+    if cone_slicing:
+        option_values["cone_slicing"] = cone_slicing
+    if max_group_reentries is not None:
+        option_values["max_group_reentries"] = max_group_reentries
+    options = BmcOptions(**option_values) if option_values else None
+    where = query_source_path if query_source_path is not None else "<query>"
     try:
         query = _parse_bmc_query(query_text, source_path=query_source_path)
     except (BmcQueryParseError, InvalidBmcQuery) as err:
         # BmcQueryParseError: parse_bmc_query rejects malformed FBMCQ text;
         # InvalidBmcQuery: parsed query objects reject invalid source structure.
-        raise ClickErrorException("Failed to compile BMC query: %s" % err)
+        raise ClickErrorException("Failed to compile BMC query %s: %s" % (where, err))
     if max_bound is not None and query.property.bound > max_bound:
         raise ClickErrorException(
-            "Failed to compile BMC query: max_bound policy rejected "
-            "query_bound=%d with max_bound=%d." % (query.property.bound, max_bound)
+            "Failed to compile BMC query %s: max_bound policy rejected "
+            "query_bound=%d with max_bound=%d."
+            % (where, query.property.bound, max_bound)
         )
     try:
         # Compile from the original text so BmcPreparedContext retains the
@@ -262,7 +230,17 @@ def _compile_query(
         # BmcQueryParseError: a delegated parser rejects source text;
         # InvalidBmcQuery: model-aware binding rejects user query references;
         # UnsupportedBmcQuery: lowering rejects a valid unsupported construct.
-        raise ClickErrorException("Failed to compile BMC query: %s" % err)
+        raise ClickErrorException("Failed to compile BMC query %s: %s" % (where, err))
+    except BmcBuildLimitError as err:
+        # BmcBuildLimitError: the model needs more unrolling than a limit of
+        # BmcOptions allows; the limits are properties of the options, not of
+        # the checker, so this is the user's to act on.
+        hint = None
+        if err.option == "max_group_reentries":
+            hint = "pass --max-group-reentries N to unroll deeper"
+        raise ClickErrorException(
+            "Failed to compile BMC query %s: %s" % (where, err.summary), hint=hint
+        ) from err
     except BmcError as err:
         # Remaining BmcError classes originate in domain, encoding, relation,
         # property, or other construction invariants after user validation.
@@ -279,10 +257,11 @@ def _execute_bmc(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> _BmcExecution:
     from ..bmc import BmcBuildError
 
-    model = _load_model(input_code_file)
+    model = load_model_or_fail(input_code_file)
     query_text = _read_query_file(query_file)
     formula = _compile_query(
         model,
@@ -290,6 +269,7 @@ def _execute_bmc(
         max_bound,
         query_source_path=query_file,
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     try:
         options = {}
@@ -803,6 +783,7 @@ def build_bmc_output(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> Tuple[str, int]:
     """Run one bounded query and build its complete CLI report.
 
@@ -838,6 +819,10 @@ def build_bmc_output(
         the options and the Z3 version; ``shared`` solves in the context the
         formula was built in, defaults to ``'fresh'``.
     :type solver_context: str, optional
+    :param max_group_reentries: For a model with regions: how many times one
+        state may re-enter its own group inside one cycle before the relation
+        is refused as unbounded; ``None`` keeps the engine default (16).
+    :type max_group_reentries: int, optional
     :return: Completed report text and matching process exit status.
     :rtype: Tuple[str, int]
     :raises pyfcstm.entry.base.ClickErrorException: If model/query input is
@@ -863,6 +848,7 @@ def build_bmc_output(
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
         **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
         **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     return text, exit_code
 
@@ -879,11 +865,13 @@ def _build_bmc_report(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> Tuple[str, int, str]:
     """Build one report and retain presentation severity for terminal color."""
     for option_name, option_value in (
         ("timeout_ms", timeout_ms),
         ("max_bound", max_bound),
+        ("max_group_reentries", max_group_reentries),
     ):
         if option_value is not None and (
             isinstance(option_value, bool)
@@ -930,6 +918,7 @@ def _build_bmc_report(
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
         **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
         **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     if json_output:
         return (
@@ -1120,6 +1109,7 @@ def _run_bmc_command(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> int:
     """Build and publish one report behind the CLI exception boundary."""
     text, exit_code, severity = _build_bmc_report(
@@ -1133,6 +1123,7 @@ def _run_bmc_command(
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
         **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
         **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     if output_file is None:
         color_enabled = _resolve_bmc_color_enabled(
@@ -1219,6 +1210,16 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
         help="Reject queries whose bound exceeds this value.",
     )
     @click.option(
+        "--max-group-reentries",
+        type=click.IntRange(min=1),
+        default=None,
+        help=(
+            "For models with regions: how many times one state may re-enter "
+            "its own group inside one cycle before the query is refused as "
+            "unbounded; default 16."
+        ),
+    )
+    @click.option(
         "--cone-slicing",
         is_flag=True,
         help="Conservatively slice unobserved writes; default is off.",
@@ -1284,6 +1285,7 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
         cone_slicing: bool,
         runtime_safety: bool,
         solver_context: str,
+        max_group_reentries: Optional[int],
     ) -> None:
         """Run a bounded model checking query.
 
@@ -1318,6 +1320,9 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
         :param solver_context: ``fresh`` or ``shared``; where linear-arithmetic
             formulas are solved.
         :type solver_context: str
+        :param max_group_reentries: Re-entry limit of one state's group inside
+            one cycle; ``None`` keeps the default.
+        :type max_group_reentries: int, optional
         :return: ``None``.
         :rtype: None
 
@@ -1341,6 +1346,7 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
             **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
             **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
             **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+            **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
         )
         ctx.exit(exit_code)
 

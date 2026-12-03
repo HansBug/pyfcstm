@@ -32,7 +32,12 @@ from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union, cast
 
 from .domain import STATE_TERMINATE_ID, BmcDomain, model_state_index
-from .errors import BmcBuildError, InvalidBmcDomain, InvalidBmcEncoding
+from .errors import (
+    BmcBuildError,
+    BmcBuildLimitError,
+    InvalidBmcDomain,
+    InvalidBmcEncoding,
+)
 from .macro import (
     ActionBlock,
     BoolTemplate,
@@ -383,12 +388,14 @@ class _MacroExpander:
         seen on the path); otherwise the frontier with this position recorded.
         """
         if frontier.depth >= self.options.max_micro_steps:
-            raise BmcBuildError(
-                "macro-step expansion exceeded the micro-step safety limit."
+            raise BmcBuildLimitError(
+                "macro-step expansion exceeded the micro-step safety limit",
+                "max_micro_steps",
             )
         if len(frontier.stack) > self.options.max_stack_depth:
-            raise BmcBuildError(
-                "macro-step expansion exceeded the stack-depth safety limit."
+            raise BmcBuildLimitError(
+                "macro-step expansion exceeded the stack-depth safety limit",
+                "max_stack_depth",
             )
         if frontier.condition.kind == "false":
             return _Expansion((), (), ())

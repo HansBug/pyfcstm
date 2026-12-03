@@ -120,12 +120,13 @@ def _json_result(model_path: Path, query_path: Path, *args: str):
 def test_bmc_cli_compile_preserves_query_source_path(bmc_files) -> None:
     """The file-based entry pipeline preserves FBMCQ provenance metadata."""
     import pyfcstm.entry.bmc as bmc_entry
+    from pyfcstm.entry.errors import load_model_or_fail
 
     model_path, query = bmc_files
     query_path = query(
         'init state("Root") where true;\ncheck reach <= 1: active("Root");'
     )
-    model = bmc_entry._load_model(str(model_path))
+    model = load_model_or_fail(str(model_path))
 
     formula = bmc_entry._compile_query(
         model,
@@ -151,10 +152,11 @@ def test_bmc_cli_compile_preserves_query_source_path(bmc_files) -> None:
 def test_entry_witness_decoder_wrapper_uses_real_public_decoder(bmc_files) -> None:
     """The lazy witness wrapper decodes a real SAT model without substitution."""
     import pyfcstm.entry.bmc as bmc_entry
+    from pyfcstm.entry.errors import load_model_or_fail
 
     model_path, query = bmc_files
     query_path = query('check reach <= 1: active("Root");')
-    model = bmc_entry._load_model(str(model_path))
+    model = load_model_or_fail(str(model_path))
     formula = bmc_entry._compile_query(
         model,
         query_path.read_text(encoding="utf-8"),
@@ -827,7 +829,7 @@ def test_bmc_input_error_does_not_modify_output(bmc_files) -> None:
         str(output_path),
     )
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     _assert_stderr_only(result, "Query file not found")
     assert output_path.read_text(encoding="utf-8") == "keep"
 
@@ -946,8 +948,8 @@ def test_bmc_internal_witness_error_keeps_traceback(
     monkeypatch.setattr(bmc_entry, "_decode_bmc_result_trace", fail_decode)
     result = _run("-i", str(model_path), "-q", str(query_path), "--json")
 
-    assert result.exit_code == 1
-    _assert_stderr_only(result, "Unexpected error found when running pyfcstm!")
+    assert result.exit_code == 70
+    _assert_stderr_only(result, "internal error in pyfcstm")
     assert "internal BMC witness consistency error" in _stderr_text(result)
 
 
@@ -968,8 +970,8 @@ def test_bmc_unexpected_witness_pipeline_error_keeps_traceback(
     monkeypatch.setattr(bmc_entry, target, fail_pipeline)
     result = _run("-i", str(model_path), "-q", str(query_path), "--json")
 
-    assert result.exit_code == 1
-    _assert_stderr_only(result, "Unexpected error found when running pyfcstm!")
+    assert result.exit_code == 70
+    _assert_stderr_only(result, "internal error in pyfcstm")
     assert "ValueError: forged %s failure" % stage in _stderr_text(result)
 
 
@@ -1024,8 +1026,8 @@ def test_bmc_incomplete_suffix_internal_error_keeps_traceback(
     monkeypatch.setattr(bmc_entry, "_decode_bmc_result_trace", fail_suffix_decode)
     result = _run("-i", str(model_path), "-q", str(query_path), "--json")
 
-    assert result.exit_code == 1
-    _assert_stderr_only(result, "Unexpected error found when running pyfcstm!")
+    assert result.exit_code == 70
+    _assert_stderr_only(result, "internal error in pyfcstm")
     assert "forged incomplete suffix consistency failure" in _stderr_text(result)
 
 
@@ -1563,7 +1565,7 @@ def test_bmc_max_bound_is_a_controlled_compile_error(bmc_files) -> None:
         "1",
     )
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     _assert_stderr_only(
         result, "max_bound policy rejected query_bound=2 with max_bound=1"
     )
@@ -1585,9 +1587,9 @@ def test_bmc_query_parse_and_binding_errors_are_controlled(
 
     result = _run("-i", str(model_path), "-q", str(query_path))
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     _assert_stderr_only(result, message)
-    assert "Unexpected error found" not in _stderr_text(result)
+    assert "internal error" not in _stderr_text(result)
 
 
 def test_bmc_missing_output_parent_is_controlled(bmc_files) -> None:
@@ -1606,7 +1608,7 @@ def test_bmc_missing_output_parent_is_controlled(bmc_files) -> None:
         str(output_path),
     )
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     _assert_stderr_only(result, "Failed to write BMC output file")
     assert not output_path.parent.exists()
 
@@ -1638,32 +1640,6 @@ def test_bmc_query_read_errors_are_controlled(
         bmc_entry._read_query_file(str(query_path))
 
 
-@pytest.mark.parametrize(
-    ("error", "message"),
-    [
-        (FileNotFoundError("missing"), "Input DSL file not found"),
-        (UnicodeDecodeError("utf-8", b"x", 0, 1, "bad"), "decode FCSTM model"),
-        (GrammarParseError([]), "parse FCSTM model"),
-        (ModelValidationError(message="bad model"), "Invalid FCSTM model"),
-        (PermissionError("denied"), "read FCSTM model"),
-    ],
-)
-def test_bmc_model_load_errors_are_controlled(
-    monkeypatch: pytest.MonkeyPatch,
-    error: Exception,
-    message: str,
-) -> None:
-    """Import-aware loader failures retain a precise user-facing category."""
-    import pyfcstm.entry.bmc as bmc_entry
-
-    def fail_load(path):
-        raise error
-
-    monkeypatch.setattr(bmc_entry, "load_state_machine_from_file", fail_load)
-    with pytest.raises(ClickErrorException, match=message):
-        bmc_entry._load_model("machine.fcstm")
-
-
 def test_bmc_internal_compile_and_solve_errors_keep_internal_identity(
     bmc_files, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1678,9 +1654,9 @@ def test_bmc_internal_compile_and_solve_errors_keep_internal_identity(
 
     monkeypatch.setattr(bmc_entry, "_compile_bmc_query", fail_compile)
     result = _run("-i", str(model_path), "-q", str(query_path))
-    assert result.exit_code == 1
+    assert result.exit_code == 70
     assert "forged compile invariant failure" in _stderr_text(result)
-    assert "Unexpected error found when running pyfcstm!" in _stderr_text(result)
+    assert "internal error in pyfcstm" in _stderr_text(result)
 
     monkeypatch.undo()
 
@@ -1689,7 +1665,7 @@ def test_bmc_internal_compile_and_solve_errors_keep_internal_identity(
 
     monkeypatch.setattr(bmc_entry, "_solve_bmc_property", fail_solve)
     result = _run("-i", str(model_path), "-q", str(query_path))
-    assert result.exit_code == 1
+    assert result.exit_code == 70
     assert "solver bundle is inconsistent" in _stderr_text(result)
 
 
@@ -3536,7 +3512,7 @@ def test_bmc_cli_rejects_unobservable_input_references(tmp_path, query):
     query_path = tmp_path / "query.fbmcq"
     query_path.write_text(query, encoding="utf-8")
     result = _run("-i", str(model), "-q", str(query_path), "--json")
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     _assert_stderr_only(result, "Failed to compile BMC query")
 
 

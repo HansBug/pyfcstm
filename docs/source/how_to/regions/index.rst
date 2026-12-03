@@ -672,8 +672,17 @@ command exits with code 1:
 .. code-block:: console
 
    $ pyfcstm inspect -i err_cross_region.fcstm.txt --color never
-   Invalid state machine model in err_cross_region.fcstm.txt: Unknown to state 'Y' of transition:
-   X -> Y; (line 5)
+   Error: Invalid state machine model in err_cross_region.fcstm.txt
+   [ERROR] E_DANGLING_TRANSITION
+     Unknown to state 'Y' of transition:
+   X -> Y;
+     --> err_cross_region.fcstm.txt:5:9
+      |
+    4 |         state X;
+    5 |         X -> Y;
+      |         ^^^^^^^
+    6 |     }
+      |
    $ echo $?
    1
    $ pyfcstm inspect -i err_mixed_children.fcstm.txt --color never

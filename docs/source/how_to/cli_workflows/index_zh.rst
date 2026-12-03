@@ -265,8 +265,17 @@ CI 风格检查要显式并且有边界。这条命令什么也不打印，只�
      '    Idle -> Absent :: Stop;' \
      '}' > two_errors.fcstm
    $ pyfcstm inspect -i two_errors.fcstm
-   Invalid state machine model in two_errors.fcstm: Unknown to state 'Missing' of transition:
-   Idle -> Missing :: Go; (line 4)
+   Error: Invalid state machine model in two_errors.fcstm
+   [ERROR] E_DANGLING_TRANSITION
+     Unknown to state 'Missing' of transition:
+   Idle -> Missing :: Go;
+     --> two_errors.fcstm:4:5
+      |
+    3 |     state Idle;
+    4 |     Idle -> Missing :: Go;
+      |     ^^^^^^^^^^^^^^^^^^^^^^
+    5 |     Idle -> Absent :: Stop;
+      |
    $ echo $?
    1
    $ pyfcstm inspect -i two_errors.fcstm --collect-errors --color never
@@ -298,8 +307,16 @@ CI 风格检查要显式并且有边界。这条命令什么也不打印，只�
      '    A -> B if [x];' \
      '}' > bad_syntax.fcstm
    $ pyfcstm inspect -i bad_syntax.fcstm --collect-errors
-   Failed to parse input DSL file bad_syntax.fcstm: Found 1 errors during parsing:
-   Error 1: Syntax error at line 3, column 11, near 'if': Unexpected token 'if'
+   Error: Failed to parse input DSL file bad_syntax.fcstm
+   [ERROR] syntax error
+     Unexpected token 'if'
+     --> bad_syntax.fcstm:3:12
+      |
+    2 |     state A;
+    3 |     A -> B if [x];
+      |            ^
+    4 | }
+      |
    $ echo $?
    1
 
@@ -572,7 +589,7 @@ CI 或无图形界面环境中渲染时不要启动查看器：
    $ echo $?
    2
    $ pyfcstm visualize -i traffic_light.fcstm -o traffic_light.svg -t png --no-open
-   Output file suffix '.svg' does not match render type 'png'.
+   Error: Output file suffix '.svg' does not match render type 'png'.
    $ echo $?
    1
    $ pyfcstm simulate -i traffic_light.fcstm -e "rewind"

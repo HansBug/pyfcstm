@@ -2070,13 +2070,13 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
    $ cp result.json before.json
    $ pyfcstm bmc -i region_plain.fcstm -q large.fbmcq --max-bound 1 \
        --json -o result.json
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query large.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
    $ cmp result.json before.json && echo "result.json is unchanged"
    result.json is unchanged
 
-命令退出 ``1``，不输出 JSON，并保持旧 ``result.json`` 不变。``-o`` 的父目录不存在时
+命令退出 ``2``，不输出 JSON，并保持旧 ``result.json`` 不变。``-o`` 的父目录不存在时
 同样失败，不会自动创建目录。
 
 模式下载与消费方检查

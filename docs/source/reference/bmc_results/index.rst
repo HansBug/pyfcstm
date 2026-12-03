@@ -2380,13 +2380,13 @@ verdict.  Increase the bound if a definitive horizon is required.
    $ cp result.json before.json
    $ pyfcstm bmc -i region_plain.fcstm -q large.fbmcq --max-bound 1 \
        --json -o result.json
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query large.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
    $ cmp result.json before.json && echo "result.json is unchanged"
    result.json is unchanged
 
-The command exits ``1``; it emits no JSON and leaves the old ``result.json``
+The command exits ``2``; it emits no JSON and leaves the old ``result.json``
 unchanged.  A missing parent directory for ``-o`` similarly fails instead of
 being created.
 

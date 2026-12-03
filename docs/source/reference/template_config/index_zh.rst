@@ -364,9 +364,19 @@
    $ cat out_declared/names.txt
    name: Controller
    $ pyfcstm generate -i controller.fcstm -t undeclared -o out_undeclared
-   generate with template directory '...undeclared' does not support region models yet. (line 12)
+   Error: Template directory undeclared cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'undeclared' does not support region models yet.
+     --> controller.fcstm:12:9
+       |
+    11 |     state Running {
+    12 |         region Safety {
+       |         ^
+    13 |             [*] -> Watching;
+       |
+
    The model declares 2 regions, the first is 'Controller.Running.Safety'.
-   If you write this template: its config.yaml does not list `region` under `features`. ...
+   If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
    If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
      pyfcstm generate -i controller.fcstm --template c -o out_undeclared
    Or take the regions out of the model.

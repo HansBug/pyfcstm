@@ -108,8 +108,17 @@ comment) and inspect it. The command fails, so its exit status follows:
      '    Outside -> ChildB;' \
      '}' > nested_target_invalid.fcstm
    $ pyfcstm inspect -i nested_target_invalid.fcstm --format human --color never
-   Invalid state machine model in nested_target_invalid.fcstm: Unknown to state 'ChildB' of transition:
-   Outside -> ChildB; (line 9)
+   Error: Invalid state machine model in nested_target_invalid.fcstm
+   [ERROR] E_DANGLING_TRANSITION
+     Unknown to state 'ChildB' of transition:
+   Outside -> ChildB;
+     --> nested_target_invalid.fcstm:9:5
+       |
+     8 |     }
+     9 |     Outside -> ChildB;
+       |     ^^^^^^^^^^^^^^^^^^
+    10 | }
+       |
    $ echo $?
    1
 
@@ -1060,8 +1069,16 @@ Inspecting it fails in the parser:
 .. code-block:: console
 
    $ pyfcstm inspect -i docs/source/tutorials/dsl/event_guard_mixed_invalid.fcstm.txt
-   Failed to parse input DSL file docs/source/tutorials/dsl/event_guard_mixed_invalid.fcstm.txt: Found 1 errors during parsing:
-   Error 1: Syntax error at line 7, column 17, near 'if': Unexpected token 'if'
+   Error: Failed to parse input DSL file docs/source/tutorials/dsl/event_guard_mixed_invalid.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'if'
+     --> docs/source/tutorials/dsl/event_guard_mixed_invalid.fcstm.txt:7:18
+      |
+    6 |     [*] -> A;
+    7 |     A -> B :: Go if [ready > 0];
+      |                  ^
+    8 | }
+      |
    $ echo $?
    1
 

@@ -487,7 +487,7 @@ matrix and stable JSON schema.
      "exit_code": 0,
    ...
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invariant.fbmcq --json -o missing/result.json
-   Failed to write BMC output file missing/result.json: [Errno 2] No such file or directory: '...missing/.result.json...tmp'
+   Error: Failed to write BMC output file missing/result.json: [Errno 2] No such file or directory: '.../missing/.result.json.030n1xps.tmp'
    $ echo $?
    1
 
@@ -521,7 +521,7 @@ stdout, stderr, and UTF-8 rules.
 .. code-block:: console
 
    $ pyfcstm bmc -i bmc_tasks.fcstm -q reach_bound_2.fbmcq --max-bound 1
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query reach_bound_2.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
    1
 
@@ -691,7 +691,7 @@ fields.
 .. code-block:: console
 
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq
-   Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
+   Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
    1
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq --json -o invalid.json
@@ -1237,7 +1237,7 @@ never a resting position.  Both commands exit with code 1:
 .. code-block:: console
 
    $ pyfcstm bmc -i controller.fcstm -q region_bad_start.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
+   Error: Failed to compile BMC query region_bad_start.fbmcq: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
    $ echo $?
    1
    $ pyfcstm bmc -i controller.fcstm -q region_all_done.fbmcq
@@ -1307,7 +1307,7 @@ in a call made while its owner is being entered.
 .. code-block:: console
 
    $ pyfcstm bmc -i controller.fcstm -q region_bad_pattern.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
+   Error: Failed to compile BMC query region_bad_pattern.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
    $ echo $?
    1
 
@@ -1467,10 +1467,8 @@ Compare with the CLI on the same two models:
    $ echo $?
    1
    $ pyfcstm bmc -i region_reentry_loop.fcstm -q region_reentry.fbmcq
-   ...
-   Traceback (most recent call last):
-   ...
-   _BmcCliInternalError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query region_reentry.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
    1
 
@@ -1527,7 +1525,7 @@ query with ``k=2``:
    BMC reach <= 2: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...
    $ pyfcstm bmc -i controller.fcstm -q region_cases.fbmcq --max-bound 1
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query region_cases.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
    1
 

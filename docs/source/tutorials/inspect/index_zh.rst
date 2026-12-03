@@ -96,7 +96,7 @@
 .. code-block:: console
 
    $ pyfcstm inspect -i does-not-exist.fcstm
-   Input DSL file not found: does-not-exist.fcstm
+   Error: Input DSL file not found: does-not-exist.fcstm
    $ echo $?
    1
 

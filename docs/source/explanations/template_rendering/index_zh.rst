@@ -330,11 +330,21 @@ C 家族辅助函数由 C 家族模板通过 ``type: import`` 显式注册。它
 .. code-block:: console
 
    $ pyfcstm generate -i controller.fcstm -t region_plain_template -o out
-   generate with template directory '...region_plain_template' does not support region models yet. (line 12)
+   Error: Template directory region_plain_template cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'region_plain_template' does not support region models yet.
+     --> controller.fcstm:12:9
+       |
+    11 |     state Running {
+    12 |         region Safety {
+       |         ^
+    13 |             [*] -> Watching;
+       |
+
    The model declares 2 regions, the first is 'Controller.Running.Safety'.
    If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
    If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
-     pyfcstm generate -i ...controller.fcstm --template c -o out
+     pyfcstm generate -i controller.fcstm --template c -o out
    Or take the regions out of the model.
    $ echo $?
    1

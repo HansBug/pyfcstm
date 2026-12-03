@@ -634,7 +634,7 @@ refused on purpose.
 .. code-block:: console
 
    $ pyfcstm bmc -i joint.fcstm -q start_all_done.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Root.Job'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query start_all_done.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Root.Job'; a finished owner cannot be hot-started.
    $ echo $?
    1
 
@@ -882,10 +882,8 @@ negative example; do not copy the model.
 .. code-block:: console
 
    $ pyfcstm bmc -i spin.fcstm -q spin.fbmcq
-   Unexpected error found when running pyfcstm!
-   Traceback (most recent call last):
-   ...
-   _BmcCliInternalError: state 'Root.Spin' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query spin.fbmcq: state 'Root.Spin' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
    1
 
@@ -992,10 +990,32 @@ The two queries are one line each.
    $ echo $?
    5
    $ pyfcstm bmc -i dead_end.fcstm -q dead_end.fbmcq --color never --no-runtime-safety
-   Unexpected error found when running pyfcstm!
-   Traceback (most recent call last):
-   ...
-   SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: integer ...modulo by zero
+   BMC reach <= 2: EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED
+   Scenario: FEASIBLE
+   Property verdict: INCONCLUSIVE (EVIDENCE/REPLAY MISMATCH)
+   Semantic interpretation: The solver evidence could not be reproduced by the runtime; no property conclusion is trusted.
+   Primary search: WITNESS = SAT
+   Conclusion: The solver evidence could not be reproduced by the runtime; treat this as an implementation defect.
+   Evidence:
+     Model role: PRIMARY WITNESS
+     Model evidence: SAT model available.
+     Replay: FAILED (1 mismatch).
+     Mismatch steps[1]: the simulator refused this macro-step: SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: integer ...modulo by zero
+
+   Solver: SAT in ... ms
+   Feasibility: kernel=sat, initialization=sat, assumptions=sat
+
+   Trace
+     0: init
+          -> Root.Run{R: A} [initial]
+          [start] -> Root.Run [initial]
+          Run: [start] -> R.A [initial]
+     1: Root.Run{R: A}
+          -> Root.Run{R: A} [fallback]
+          R: A -> A [fallback]
+
+   This is a bounded result over at most 2 macro-steps; it does not establish behavior beyond that bound.
+   Use --json for the complete witness, replay trace, and stable machine-readable diagnostics.
    $ echo $?
    1
 

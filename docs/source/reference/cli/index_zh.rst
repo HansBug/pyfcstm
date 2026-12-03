@@ -197,9 +197,8 @@
    $ pyfcstm plantuml -i broken.fcstm
    Error: Failed to parse input DSL file broken.fcstm
    [ERROR] syntax error
-   ...
+     Missing closing brace - check for unclosed state definitions or action blocks
      --> broken.fcstm:2:1
-   ...
    $ echo $?
    2
 

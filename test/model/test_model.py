@@ -2,6 +2,8 @@ import textwrap
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.dsl import node as dsl_nodes
 from pyfcstm.dsl import parse_with_grammar_entry
 from pyfcstm.model.expr import *
@@ -198,78 +200,78 @@ skinparam state {
 legend top left
 |= Variable |= Type |= Initial Value |
 | a | int | 0 |
-| b | int | 2 \\| 5 |
+| b | int | 2 <U+007C> 5 |
 endlegend
 
-state "LX" as lx <<composite>> {
-    state "LX1" as lx__lx1 <<composite>> {
-        state "LX11" as lx__lx1__lx11
-        lx__lx1__lx11 : enter abstract LX11Enter;\\nenter abstract;\\nduring abstract LX11During;\\nduring {\\n    b = 2 << 3;\\n    b = b + -1;\\n}\\nexit abstract LX11Exit;
-        state "LX12" as lx__lx1__lx12
-        state "LX13" as lx__lx1__lx13
-        state "LX14" as lx__lx1__lx14
-        [*] --> lx__lx1__lx11
-        lx__lx1__lx11 --> lx__lx1__lx12 : LX11.E1
-        lx__lx1__lx12 --> lx__lx1__lx13 : LX12.E1
-        lx__lx1__lx12 --> lx__lx1__lx14 : LX12.E2
-        lx__lx1__lx13 --> [*] : LX13.E1
+state "LX" as s_0_l_x <<composite>> {
+    state "LX1" as s_0_l_x_0_l_x1 <<composite>> {
+        state "LX11" as s_0_l_x_0_l_x1_0_l_x11
+        s_0_l_x_0_l_x1_0_l_x11 : enter abstract LX11Enter<U+003B>\\nenter abstract<U+003B>\\nduring abstract LX11During<U+003B>\\nduring <U+007B>\\n    b <U+003D> 2 <U+003C><U+003C> 3<U+003B>\\n    b <U+003D> b <U+002B> <U+002D>1<U+003B>\\n<U+007D>\\nexit abstract LX11Exit<U+003B>
+        state "LX12" as s_0_l_x_0_l_x1_0_l_x12
+        state "LX13" as s_0_l_x_0_l_x1_0_l_x13
+        state "LX14" as s_0_l_x_0_l_x1_0_l_x14
+        [*] --> s_0_l_x_0_l_x1_0_l_x11
+        s_0_l_x_0_l_x1_0_l_x11 --> s_0_l_x_0_l_x1_0_l_x12 : LX11<U+002E>E1
+        s_0_l_x_0_l_x1_0_l_x12 --> s_0_l_x_0_l_x1_0_l_x13 : LX12<U+002E>E1
+        s_0_l_x_0_l_x1_0_l_x12 --> s_0_l_x_0_l_x1_0_l_x14 : LX12<U+002E>E2
+        s_0_l_x_0_l_x1_0_l_x13 --> [*] : LX13<U+002E>E1
         note on link
         effect {
-            a = 2;
+            <U+0061> <U+003D> 2<U+003B>
         }
         end note
-        lx__lx1__lx13 --> [*] : LX13.E2
+        s_0_l_x_0_l_x1_0_l_x13 --> [*] : LX13<U+002E>E2
         note on link
         effect {
-            a = 3;
+            <U+0061> <U+003D> 3<U+003B>
         }
         end note
-        lx__lx1__lx13 --> lx__lx1__lx14 : LX13.E3
-        lx__lx1__lx13 --> lx__lx1__lx14 : LX13.E4
-        lx__lx1__lx14 --> lx__lx1__lx12 : LX14.E1
-        lx__lx1__lx14 --> [*] : LX14.E2
+        s_0_l_x_0_l_x1_0_l_x13 --> s_0_l_x_0_l_x1_0_l_x14 : LX13<U+002E>E3
+        s_0_l_x_0_l_x1_0_l_x13 --> s_0_l_x_0_l_x1_0_l_x14 : LX13<U+002E>E4
+        s_0_l_x_0_l_x1_0_l_x14 --> s_0_l_x_0_l_x1_0_l_x12 : LX14<U+002E>E1
+        s_0_l_x_0_l_x1_0_l_x14 --> [*] : LX14<U+002E>E2
         note on link
         effect {
-            a = 1;
+            <U+0061> <U+003D> 1<U+003B>
         }
         end note
     }
-    lx__lx1 : during before abstract BeforeLX1Enter;\\nduring after abstract AfterLX1Enter;\\nduring before {\\n    b = 1 + 2;\\n}\\nduring after {\\n    b = 3 - 2;\\n    b = 3 + 2 + a;\\n}
-    state "LX2" as lx__lx2 <<composite>> {
-        state "LX21" as lx__lx2__lx21 <<composite>> {
-            state "LX211" as lx__lx2__lx21__lx211
-            state "LX212" as lx__lx2__lx21__lx212
-            [*] --> lx__lx2__lx21__lx211 : a == 2
-            [*] --> lx__lx2__lx21__lx212 : a == 3
-            lx__lx2__lx21__lx211 --> [*] : LX211.E1
+    s_0_l_x_0_l_x1 : during before abstract BeforeLX1Enter<U+003B>\\nduring after abstract AfterLX1Enter<U+003B>\\nduring before <U+007B>\\n    b <U+003D> 1 <U+002B> 2<U+003B>\\n<U+007D>\\nduring after <U+007B>\\n    b <U+003D> 3 <U+002D> 2<U+003B>\\n    b <U+003D> 3 <U+002B> 2 <U+002B> a<U+003B>\\n<U+007D>
+    state "LX2" as s_0_l_x_0_l_x2 <<composite>> {
+        state "LX21" as s_0_l_x_0_l_x2_0_l_x21 <<composite>> {
+            state "LX211" as s_0_l_x_0_l_x2_0_l_x21_0_l_x211
+            state "LX212" as s_0_l_x_0_l_x2_0_l_x21_0_l_x212
+            [*] --> s_0_l_x_0_l_x2_0_l_x21_0_l_x211 : a <U+003D><U+003D> 2
+            [*] --> s_0_l_x_0_l_x2_0_l_x21_0_l_x212 : a <U+003D><U+003D> 3
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x211 --> [*] : LX211<U+002E>E1
             note on link
             effect {
-                a = 1;
+                <U+0061> <U+003D> 1<U+003B>
             }
             end note
-            lx__lx2__lx21__lx211 --> lx__lx2__lx21__lx212 : LX211.E2
-            lx__lx2__lx21__lx212 --> [*] : LX212.E1
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x211 --> s_0_l_x_0_l_x2_0_l_x21_0_l_x212 : LX211<U+002E>E2
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x212 --> [*] : LX212<U+002E>E1
             note on link
             effect {
-                a = 1;
+                <U+0061> <U+003D> 1<U+003B>
             }
             end note
-            lx__lx2__lx21__lx212 --> lx__lx2__lx21__lx211 : E2
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x212 --> s_0_l_x_0_l_x2_0_l_x21_0_l_x211 : E2
         }
-        [*] --> lx__lx2__lx21
-        lx__lx2__lx21 --> [*] : a == 1
+        [*] --> s_0_l_x_0_l_x2_0_l_x21
+        s_0_l_x_0_l_x2_0_l_x21 --> [*] : a <U+003D><U+003D> 1
     }
-    [*] --> lx__lx1
-    [*] --> lx__lx2 : EEE
-    lx__lx1 --> lx__lx2 : a == 2 || a == 3
-    lx__lx1 --> lx__lx1 : a == 1
-    lx__lx2 --> lx__lx1 : a == 1
+    [*] --> s_0_l_x_0_l_x1
+    [*] --> s_0_l_x_0_l_x2 : EEE
+    s_0_l_x_0_l_x1 --> s_0_l_x_0_l_x2 : a <U+003D><U+003D> 2 <U+007C><U+007C> a <U+003D><U+003D> 3
+    s_0_l_x_0_l_x1 --> s_0_l_x_0_l_x1 : a <U+003D><U+003D> 1
+    s_0_l_x_0_l_x2 --> s_0_l_x_0_l_x1 : a <U+003D><U+003D> 1
 }
-lx : enter {\\n    b = 0 + b;\\n    b = 3 + a * (2 + b);\\n}\\nexit {\\n    b = 0;\\n    b = a << 2;\\n}
-[*] --> lx
-lx --> [*]
+s_0_l_x : enter <U+007B>\\n    b <U+003D> 0 <U+002B> b<U+003B>\\n    b <U+003D> 3 <U+002B> a <U+002A> <U+0028>2 <U+002B> b<U+0029><U+003B>\\n<U+007D>\\nexit <U+007B>\\n    b <U+003D> 0<U+003B>\\n    b <U+003D> a <U+003C><U+003C> 2<U+003B>\\n<U+007D>
+[*] --> s_0_l_x
+s_0_l_x --> [*]
 @enduml
-    """).strip()
+""").strip()
 
 
 @pytest.mark.unittest

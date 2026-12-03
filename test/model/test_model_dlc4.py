@@ -2,6 +2,8 @@ import pathlib
 
 import pytest
 
+from test.testings.plantuml_grammar import decode_plantuml_text
+
 from pyfcstm.dsl import parse_with_grammar_entry
 from pyfcstm.model.model import *
 from test.testings import get_testfile

@@ -1109,18 +1109,18 @@ skinparam state {
   FontStyle<<pseudo>> italic
 }
 
-state "Root" as root <<composite>> {
-    state "state1" as root__state1
-    state "state2" as root__state2
-    state "state3" as root__state3 <<pseudo>> #line.dotted
-    state "state4" as root__state4
-    [*] --> root__state1 : 事件1 (E1)
-    root__state1 --> root__state2 : S1 -> 事件1 (state1.E1)
-    root__state2 --> root__state3 : 事件1 (E1)
-    root__state3 --> root__state4 : S3 -> 事件2 (state3.E2)
+state "Root" as s_0_root <<composite>> {
+    state "state1" as s_0_root_0state1
+    state "state2" as s_0_root_0state2
+    state "state3" as s_0_root_0state3 <<pseudo>> #line.dotted
+    state "state4" as s_0_root_0state4
+    [*] --> s_0_root_0state1 : <U+4E8B><U+4EF6>1 <U+0028>E1<U+0029>
+    s_0_root_0state1 --> s_0_root_0state2 : S1 <U+002D><U+003E> <U+4E8B><U+4EF6>1 <U+0028>state1<U+002E>E1<U+0029>
+    s_0_root_0state2 --> s_0_root_0state3 : <U+4E8B><U+4EF6>1 <U+0028>E1<U+0029>
+    s_0_root_0state3 --> s_0_root_0state4 : S3 <U+002D><U+003E> <U+4E8B><U+4EF6>2 <U+0028>state3<U+002E>E2<U+0029>
 }
-[*] --> root
-root --> [*]
+[*] --> s_0_root
+s_0_root --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

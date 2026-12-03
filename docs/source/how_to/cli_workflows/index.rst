@@ -139,7 +139,7 @@ a remote service):
    $ cat traffic.puml
    @startuml
    ...
-   state "TrafficLight" as traffic_light <<composite>> {
+   state "TrafficLight" as s_0_traffic_light <<composite>> {
    ...
    @enduml
 
@@ -575,7 +575,7 @@ and the parts of the output that the success signals do not mention:
    ...
    }
    ...
-   state "TrafficLight" as traffic_light <<composite>> {
+   state "TrafficLight" as s_0_traffic_light <<composite>> {
    ...
    @enduml
 
@@ -772,12 +772,12 @@ acceptance signal, and ``...`` leaves out the rest:
    $ cat machine.puml
    @startuml
    ...
-           note as controller__running__safety
-               **region 1: Safety**
+           note as n_0_controller_0_running_0_safety
+               **region 1<U+003A> Safety**
    ...
            --
-           note as controller__running__motion
-               **region 2: Motion**
+           note as n_0_controller_0_running_0_motion
+               **region 2<U+003A> Motion**
    ...
    $ pyfcstm diagram -i controller.fcstm -o machine.json
    machine.json

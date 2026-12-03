@@ -507,36 +507,36 @@ and the rest is left out as ``...``:
 
    $ pyfcstm plantuml -i controller.fcstm
    ...
-               **region 1: Safety**
+               **region 1<U+003A> Safety**
    ...
            --
    ...
-               **region 2: Motion**
+               **region 2<U+003A> Motion**
    ...
    $ pyfcstm plantuml -i controller.fcstm -c max_depth=2
    ...
-               **region 1: Safety**
+               **region 1<U+003A> Safety**
    ...
-           state "..." as controller__running__safety___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_controller_0_running_0_safety
            --
    ...
-               **region 2: Motion**
+               **region 2<U+003A> Motion**
    ...
-           state "..." as controller__running__motion___collapsed_
+           state "<U+002E><U+002E><U+002E>" as k_0_controller_0_running_0_motion
    ...
    $ pyfcstm plantuml -i controller.fcstm -c max_depth=1
    ...
-           state "..." as controller__running___collapsed_
+           state "<U+002E><U+002E><U+002E>" as c_0_controller_0_running
    ...
    $ pyfcstm plantuml -i region_events.fcstm -c show_events=true -c event_visualization_mode=legend
    ...
    legend right
    **Event Scoping**
    ----
-   <color:#000000>■</color> **Ping** (1 transitions)
-     <size:10><color:gray>/Left.Ping</color></size>
-   <color:#000000>■</color> **Ping** (1 transitions)
-     <size:10><color:gray>/Right.Ping</color></size>
+   <color:#000000><U+25A0></color> **Ping** (1 transitions)
+     <size:10><color:gray>/Left<U+002E>Ping</color></size>
+   <color:#000000><U+25A0></color> **Ping** (1 transitions)
+     <size:10><color:gray>/Right<U+002E>Ping</color></size>
    endlegend
    ...
 

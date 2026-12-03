@@ -3,6 +3,8 @@ import pathlib
 import textwrap
 
 import pytest
+
+from test.testings.plantuml_grammar import decode_plantuml_text
 from hbutils.system import TemporaryDirectory
 from hbutils.testing import simulate_entry, isolated_directory
 
@@ -128,73 +130,73 @@ skinparam state {
 legend top left
 |= Variable |= Type |= Initial Value |
 | a | int | 0 |
-| b | int | 2 \\| 5 |
+| b | int | 2 <U+007C> 5 |
 endlegend
 
-state "LX" as lx <<composite>> {
-    state "LX1" as lx__lx1 <<composite>> {
-        state "LX11" as lx__lx1__lx11
-        state "LX12" as lx__lx1__lx12
-        state "LX13" as lx__lx1__lx13
-        state "LX14" as lx__lx1__lx14
-        [*] --> lx__lx1__lx11
-        lx__lx1__lx11 --> lx__lx1__lx12 : LX11.E1
-        lx__lx1__lx12 --> lx__lx1__lx13 : LX12.E1
-        lx__lx1__lx12 --> lx__lx1__lx14 : LX12.E2
-        lx__lx1__lx13 --> [*] : LX13.E1
+state "LX" as s_0_l_x <<composite>> {
+    state "LX1" as s_0_l_x_0_l_x1 <<composite>> {
+        state "LX11" as s_0_l_x_0_l_x1_0_l_x11
+        state "LX12" as s_0_l_x_0_l_x1_0_l_x12
+        state "LX13" as s_0_l_x_0_l_x1_0_l_x13
+        state "LX14" as s_0_l_x_0_l_x1_0_l_x14
+        [*] --> s_0_l_x_0_l_x1_0_l_x11
+        s_0_l_x_0_l_x1_0_l_x11 --> s_0_l_x_0_l_x1_0_l_x12 : LX11<U+002E>E1
+        s_0_l_x_0_l_x1_0_l_x12 --> s_0_l_x_0_l_x1_0_l_x13 : LX12<U+002E>E1
+        s_0_l_x_0_l_x1_0_l_x12 --> s_0_l_x_0_l_x1_0_l_x14 : LX12<U+002E>E2
+        s_0_l_x_0_l_x1_0_l_x13 --> [*] : LX13<U+002E>E1
         note on link
         effect {
-            a = 2;
+            <U+0061> <U+003D> 2<U+003B>
         }
         end note
-        lx__lx1__lx13 --> [*] : LX13.E2
+        s_0_l_x_0_l_x1_0_l_x13 --> [*] : LX13<U+002E>E2
         note on link
         effect {
-            a = 3;
+            <U+0061> <U+003D> 3<U+003B>
         }
         end note
-        lx__lx1__lx13 --> lx__lx1__lx14 : LX13.E3
-        lx__lx1__lx13 --> lx__lx1__lx14 : LX13.E4
-        lx__lx1__lx14 --> lx__lx1__lx12 : LX14.E1
-        lx__lx1__lx14 --> [*] : LX14.E2
+        s_0_l_x_0_l_x1_0_l_x13 --> s_0_l_x_0_l_x1_0_l_x14 : LX13<U+002E>E3
+        s_0_l_x_0_l_x1_0_l_x13 --> s_0_l_x_0_l_x1_0_l_x14 : LX13<U+002E>E4
+        s_0_l_x_0_l_x1_0_l_x14 --> s_0_l_x_0_l_x1_0_l_x12 : LX14<U+002E>E1
+        s_0_l_x_0_l_x1_0_l_x14 --> [*] : LX14<U+002E>E2
         note on link
         effect {
-            a = 1;
+            <U+0061> <U+003D> 1<U+003B>
         }
         end note
     }
-    state "LX2" as lx__lx2 <<composite>> {
-        state "LX21" as lx__lx2__lx21 <<composite>> {
-            state "LX211" as lx__lx2__lx21__lx211
-            state "LX212" as lx__lx2__lx21__lx212
-            [*] --> lx__lx2__lx21__lx211 : a == 2
-            [*] --> lx__lx2__lx21__lx212 : a == 3
-            lx__lx2__lx21__lx211 --> [*] : LX211.E1
+    state "LX2" as s_0_l_x_0_l_x2 <<composite>> {
+        state "LX21" as s_0_l_x_0_l_x2_0_l_x21 <<composite>> {
+            state "LX211" as s_0_l_x_0_l_x2_0_l_x21_0_l_x211
+            state "LX212" as s_0_l_x_0_l_x2_0_l_x21_0_l_x212
+            [*] --> s_0_l_x_0_l_x2_0_l_x21_0_l_x211 : a <U+003D><U+003D> 2
+            [*] --> s_0_l_x_0_l_x2_0_l_x21_0_l_x212 : a <U+003D><U+003D> 3
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x211 --> [*] : LX211<U+002E>E1
             note on link
             effect {
-                a = 1;
+                <U+0061> <U+003D> 1<U+003B>
             }
             end note
-            lx__lx2__lx21__lx211 --> lx__lx2__lx21__lx212 : LX211.E2
-            lx__lx2__lx21__lx212 --> [*] : LX212.E1
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x211 --> s_0_l_x_0_l_x2_0_l_x21_0_l_x212 : LX211<U+002E>E2
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x212 --> [*] : LX212<U+002E>E1
             note on link
             effect {
-                a = 1;
+                <U+0061> <U+003D> 1<U+003B>
             }
             end note
-            lx__lx2__lx21__lx212 --> lx__lx2__lx21__lx211 : E2
+            s_0_l_x_0_l_x2_0_l_x21_0_l_x212 --> s_0_l_x_0_l_x2_0_l_x21_0_l_x211 : E2
         }
-        [*] --> lx__lx2__lx21
-        lx__lx2__lx21 --> [*] : a == 1
+        [*] --> s_0_l_x_0_l_x2_0_l_x21
+        s_0_l_x_0_l_x2_0_l_x21 --> [*] : a <U+003D><U+003D> 1
     }
-    [*] --> lx__lx1
-    [*] --> lx__lx2 : EEE
-    lx__lx1 --> lx__lx2 : a == 2 || a == 3
-    lx__lx1 --> lx__lx1 : a == 1
-    lx__lx2 --> lx__lx1 : a == 1
+    [*] --> s_0_l_x_0_l_x1
+    [*] --> s_0_l_x_0_l_x2 : EEE
+    s_0_l_x_0_l_x1 --> s_0_l_x_0_l_x2 : a <U+003D><U+003D> 2 <U+007C><U+007C> a <U+003D><U+003D> 3
+    s_0_l_x_0_l_x1 --> s_0_l_x_0_l_x1 : a <U+003D><U+003D> 1
+    s_0_l_x_0_l_x2 --> s_0_l_x_0_l_x1 : a <U+003D><U+003D> 1
 }
-[*] --> lx
-lx --> [*]
+[*] --> s_0_l_x
+s_0_l_x --> [*]
 @enduml
     """).strip()
 
@@ -644,17 +646,17 @@ class TestEntryPlantuml:
               FontStyle<<pseudo>> italic
             }
 
-            state "Root" as root <<composite>> {
-                state "Worker" as root__worker <<composite>> {
-                    state "Idle" as root__worker__idle
-                    state "Running" as root__worker__running
-                    [*] --> root__worker__idle
-                    root__worker__idle --> root__worker__running : Idle.Start
+            state "Root" as s_0_root <<composite>> {
+                state "Worker" as s_0_root_0_worker <<composite>> {
+                    state "Idle" as s_0_root_0_worker_0_idle
+                    state "Running" as s_0_root_0_worker_0_running
+                    [*] --> s_0_root_0_worker_0_idle
+                    s_0_root_0_worker_0_idle --> s_0_root_0_worker_0_running : Idle<U+002E>Start
                 }
-                [*] --> root__worker
+                [*] --> s_0_root_0_worker
             }
-            [*] --> root
-            root --> [*]
+            [*] --> s_0_root
+            s_0_root --> [*]
             @enduml
             """
         ).strip()
@@ -718,17 +720,17 @@ class TestEntryPlantuml:
               FontStyle<<pseudo>> italic
             }
 
-            state "Root" as root <<composite>> {
-                state "Worker" as root__worker <<composite>> {
-                    state "Idle" as root__worker__idle
-                    state "Running" as root__worker__running
-                    [*] --> root__worker__idle
-                    root__worker__idle --> root__worker__running : Idle.Start
+            state "Root" as s_0_root <<composite>> {
+                state "Worker" as s_0_root_0_worker <<composite>> {
+                    state "Idle" as s_0_root_0_worker_0_idle
+                    state "Running" as s_0_root_0_worker_0_running
+                    [*] --> s_0_root_0_worker_0_idle
+                    s_0_root_0_worker_0_idle --> s_0_root_0_worker_0_running : Idle<U+002E>Start
                 }
-                [*] --> root__worker
+                [*] --> s_0_root_0_worker
             }
-            [*] --> root
-            root --> [*]
+            [*] --> s_0_root
+            s_0_root --> [*]
             @enduml
             """
         ).strip()
@@ -781,18 +783,18 @@ class TestEntryPlantuml:
               FontStyle<<pseudo>> italic
             }
 
-            state "Root" as root <<composite>> {
-                state "Line" as root__line <<composite>> {
-                    state "Worker" as root__line__worker <<composite>> {
-                        state "Idle" as root__line__worker__idle
-                        [*] --> root__line__worker__idle
+            state "Root" as s_0_root <<composite>> {
+                state "Line" as s_0_root_0_line <<composite>> {
+                    state "Worker" as s_0_root_0_line_0_worker <<composite>> {
+                        state "Idle" as s_0_root_0_line_0_worker_0_idle
+                        [*] --> s_0_root_0_line_0_worker_0_idle
                     }
-                    [*] --> root__line__worker
+                    [*] --> s_0_root_0_line_0_worker
                 }
-                [*] --> root__line
+                [*] --> s_0_root_0_line
             }
-            [*] --> root
-            root --> [*]
+            [*] --> s_0_root
+            s_0_root --> [*]
             @enduml
             """
         ).strip()

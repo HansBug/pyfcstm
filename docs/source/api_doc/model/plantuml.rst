@@ -12,6 +12,12 @@ pyfcstm.model.plantuml
 .. autodata:: __all__
 
 
+PLANTUML\_ALIAS\_KINDS
+-----------------------------------------------------
+
+.. autodata:: PLANTUML_ALIAS_KINDS
+
+
 DetailLevelLiteral
 -----------------------------------------------------
 
@@ -53,6 +59,24 @@ escape\_plantuml\_creole
 -----------------------------------------------------
 
 .. autofunction:: escape_plantuml_creole
+
+
+plantuml\_alias
+-----------------------------------------------------
+
+.. autofunction:: plantuml_alias
+
+
+plantuml\_text
+-----------------------------------------------------
+
+.. autofunction:: plantuml_text
+
+
+plantuml\_block\_lines
+-----------------------------------------------------
+
+.. autofunction:: plantuml_block_lines
 
 
 should\_show\_action

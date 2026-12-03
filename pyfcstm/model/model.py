@@ -76,7 +76,9 @@ from .imports import (
 from .plantuml import (
     PlantUMLOptions,
     PlantUMLOptionsInput,
-    escape_plantuml_creole,
+    plantuml_alias,
+    plantuml_block_lines,
+    plantuml_text,
     format_state_name,
 )
 from ..diagnostics.sink import DiagnosticSink
@@ -1594,21 +1596,38 @@ def _plantuml_visible_actions(actions, active_paths: Dict[str, str]) -> list:
     ]
 
 
-#: How a drawing refers to the history of a composite state, which a
-#: transition enters and which the composite itself leads to a default state.
-_PLANTUML_HISTORY_MARKS = {"shallow": "[H]", "deep": "[H*]"}
+#: For each kind of history: the alias kind of its node, the text drawn in the
+#: node and the stereotype that makes PlantUML draw it as a history pseudo-state.
+_PLANTUML_HISTORY = {
+    "shallow": ("h", "H", "history"),
+    "deep": ("d", "H*", "history*"),
+}
+
+
+def _plantuml_quoted(text: str) -> str:
+    """
+    Write ``text`` as the quoted display name of a PlantUML element.
+
+    :param text: Text of the name, possibly empty.
+    :return: The quoted name; an empty name becomes a single space, because
+        PlantUML rejects ``""``.
+    :rtype: str
+    """
+    return '"%s"' % (plantuml_text(text) or " ")
 
 
 def _write_plantuml_transitions(
-    sf, namespace, name_safe, config, event_colors, active_paths, prefix="    "
+    sf, namespace, config, event_colors, active_paths, prefix="    "
 ) -> None:
     """
     Print the transitions owned by a state or region as PlantUML links.
 
+    A transition that enters a history points at the history node of its
+    target, whose alias comes from the target's path.
+
     :param sf: Output stream.
-    :param namespace: Owner whose ``transitions`` are written.
-    :param name_safe: Function turning a child state name (or ``None``) into
-        the PlantUML alias used in this owner's scope.
+    :param namespace: Owner whose ``transitions`` are written; the endpoints
+        are its children, so their aliases extend its path.
     :param config: Resolved :class:`PlantUMLOptions`.
     :param event_colors: Event path to colour mapping.
     :param active_paths: Mapping from :func:`_plantuml_active_paths`.
@@ -1618,81 +1637,76 @@ def _write_plantuml_transitions(
     :rtype: None
     """
     from .active import restore_active_expression, restore_active_statements
+    from .plantuml import format_event_name
+
+    def alias_of(name: str) -> str:
+        return plantuml_alias("s", (*namespace.path, name))
 
     for trans in namespace.transitions:
-        with io.StringIO() as tf:
-            print(
-                "[*]"
-                if trans.from_state is dsl_nodes.INIT_STATE
-                else name_safe(trans.from_state),
-                file=tf,
-                end="",
+        source = (
+            "[*]" if trans.from_state is dsl_nodes.INIT_STATE else alias_of(trans.from_state)
+        )
+        if trans.to_state is dsl_nodes.EXIT_STATE:
+            target = "[*]"
+        elif trans.target_history is not None:
+            target = plantuml_alias(
+                _PLANTUML_HISTORY[trans.target_history][0],
+                (*namespace.path, trans.to_state),
+            )
+        else:
+            target = alias_of(trans.to_state)
+
+        # Apply event_visualization_mode colors to arrow
+        arrow = "-->"
+        if (
+            config.event_visualization_mode in ("color", "both")
+            and trans.event is not None
+        ):
+            color = event_colors.get(".".join(trans.event.path))
+            if color is not None:
+                arrow = "-[%s]->" % color
+
+        trans_node: dsl_nodes.TransitionDefinition = trans.to_ast_node()
+        label = ""
+        if config.show_events and trans.event is not None:
+            label = format_event_name(
+                trans.event, config.event_name_format, trans_node=trans_node
+            )
+        elif config.show_transition_guards and trans.guard is not None:
+            label = str(
+                restore_active_expression(trans.guard, active_paths).to_ast_node()
             )
 
-            # Apply event_visualization_mode colors to arrow
-            arrow_str = " -->"
-            if (
-                config.event_visualization_mode in ("color", "both")
-                and trans.event is not None
-            ):
-                event_path = ".".join(trans.event.path)
-                if event_path in event_colors:
-                    color = event_colors[event_path]
-                    arrow_str = f" -[{color}]->"
-
-            print(arrow_str, file=tf, end=" ")
-            print(
-                "[*]"
-                if trans.to_state is dsl_nodes.EXIT_STATE
-                else name_safe(trans.to_state)
-                + _PLANTUML_HISTORY_MARKS.get(getattr(trans, "target_history", None), ""),
-                file=tf,
-                end="",
-            )
-
-            trans_node: dsl_nodes.TransitionDefinition = trans.to_ast_node()
-
-            # Show event if enabled
-            if config.show_events and trans.event is not None:
-                from .plantuml import format_event_name
-
-                formatted_event = format_event_name(
-                    trans.event,
-                    config.event_name_format,
-                    trans_node=trans_node,
+        note_lines = []
+        if config.show_transition_effects and len(trans.effects) > 0:
+            effects = restore_active_statements(trans.effects, active_paths)
+            if config.transition_effect_mode == "note":
+                note_lines.extend(["note on link", "effect {"])
+                for operation in effects:
+                    note_lines.extend(
+                        "    " + line
+                        for line in plantuml_block_lines(str(operation.to_ast_node()))
+                    )
+                note_lines.extend(["}", "end note"])
+            elif config.transition_effect_mode == "inline":
+                # A label is one line: every statement is joined onto it.
+                effect_text = " ".join(
+                    piece
+                    for operation in effects
+                    for piece in (
+                        line.strip()
+                        for line in str(operation.to_ast_node().without_docs()).splitlines()
+                    )
+                    if piece
                 )
-                print(f" : {formatted_event}", file=tf, end="")
-            elif config.show_transition_guards and trans.guard is not None:
-                guard = restore_active_expression(trans.guard, active_paths)
-                print(f" : {guard.to_ast_node()}", file=tf, end="")
+                label = (label + " / " if label else "/ ") + effect_text
 
-            # Show transition effects if enabled
-            if config.show_transition_effects and len(trans.effects) > 0:
-                effects = restore_active_statements(trans.effects, active_paths)
-                if config.transition_effect_mode == "note":
-                    print("", file=tf)
-                    print("note on link", file=tf)
-                    print("effect {", file=tf)
-                    for operation in effects:
-                        print(
-                            "    "
-                            + escape_plantuml_creole(str(operation.to_ast_node())),
-                            file=tf,
-                        )
-                    print("}", file=tf)
-                    print("end note", file=tf, end="")
-                elif config.transition_effect_mode == "inline":
-                    # Display effects inline on the transition arrow
-                    effect_strs = [
-                        str(operation.to_ast_node().without_docs())
-                        for operation in effects
-                    ]
-                    effect_text = "; ".join(effect_strs)
-                    # Append to existing label or create new one
-                    print(f" / {effect_text}", file=tf, end="")
-
-            trans_text = tf.getvalue()
-        print(indent(trans_text, prefix=prefix), file=sf)
+        line = "%s %s %s" % (source, arrow, target)
+        text = plantuml_text(label)
+        # PlantUML rejects a link whose label is only blanks.
+        if text.strip():
+            line += " : " + text
+        print(indent("\n".join([line, *note_lines]), prefix=prefix), file=sf)
 
 
 def _plantuml_action_text(config, action_groups, active_paths, hide_empty: bool):
@@ -1705,7 +1719,7 @@ def _plantuml_action_text(config, action_groups, active_paths, hide_empty: bool)
     :param active_paths: Mapping from :func:`_plantuml_active_paths`.
     :param hide_empty: Whether ``collapse_empty_states`` applies to an element
         with no user-written action.
-    :return: Creole-escaped, newline-separated action text; ``''`` when the
+    :return: Newline-separated action text; ``''`` when the
         options select actions but every one is filtered out; ``None`` when
         no action section should be written at all.
     :rtype: Optional[str]
@@ -1743,9 +1757,7 @@ def _plantuml_action_text(config, action_groups, active_paths, hide_empty: bool)
                     if should_show_action(item, config):
                         print(_text(item), file=tf)
 
-        return escape_plantuml_creole(
-            tf.getvalue().rstrip().replace("\r\n", "\n").replace("\r", "\n")
-        )
+        return tf.getvalue().rstrip()
 
 
 def _write_plantuml_actions(
@@ -1769,11 +1781,7 @@ def _write_plantuml_actions(
         return
     print("", file=sf)
     if action_text:  # Only show if there's actual content
-        # ``json.dumps`` turns line breaks into the ``\n`` PlantUML expects;
-        # a quote inside ``active("...")`` is plain text on a description
-        # line and must not keep its JSON escape.
-        text = json.dumps(action_text)[1:-1].replace('\\"', '"')
-        print(f"{alias} : {text}", file=sf, end="")
+        print(f"{alias} : {plantuml_text(action_text)}", file=sf, end="")
 
 
 def _region_to_plantuml(
@@ -1808,11 +1816,8 @@ def _region_to_plantuml(
     if event_colors is None:
         event_colors = {}
     active_paths = _plantuml_active_paths(region)
-    alias = sequence_safe(region.path)
+    alias = plantuml_alias("n", region.path)
     ordinal = list(region.parent.regions).index(region.name) + 1
-
-    def _name_safe(sub_state: str) -> str:
-        return sequence_safe([*region.path, sub_state])
 
     action_text = _plantuml_action_text(
         config,
@@ -1822,9 +1827,10 @@ def _region_to_plantuml(
     )
     with io.StringIO() as sf:
         print(f"note as {alias}", file=sf)
-        print(f"    **{escape_plantuml_creole('region %d: %s' % (ordinal, region.name))}**", file=sf)
-        for line in (action_text or "").splitlines():
-            print(f"    {line}", file=sf)
+        print(f"    **{plantuml_text('region %d: %s' % (ordinal, region.name))}**", file=sf)
+        if action_text:
+            for line in plantuml_block_lines(action_text):
+                print(f"    {line}", file=sf)
         print("end note", file=sf)
         expanded = config.max_depth is None or current_depth < config.max_depth
         if expanded:
@@ -1840,12 +1846,11 @@ def _region_to_plantuml(
             # A collapsed region declares no child states, so drawing its
             # transitions would invent undeclared nodes.
             _write_plantuml_transitions(
-                sf, region, _name_safe, config, event_colors, active_paths, prefix=""
+                sf, region, config, event_colors, active_paths, prefix=""
             )
         else:
-            marker_name = json.dumps(config.collapsed_state_marker, ensure_ascii=False)
             print(
-                f"state {marker_name} as {sequence_safe([*region.path, '__collapsed__'])}",
+                f"state {_plantuml_quoted(config.collapsed_state_marker)} as {plantuml_alias('k', region.path)}",
                 file=sf,
                 end="",
             )
@@ -2913,8 +2918,8 @@ class State(AstExportable, PlantUMLExportable):
             ... )
             >>> state = machine.root_state.substates['A']
             >>> state.to_plantuml('minimal')
-            'state "A" as root__a'
-            >>> 'root__a : enter' in state.to_plantuml('full')
+            'state "A" as s_0_root_0_a'
+            >>> 's_0_root_0_a : enter' in state.to_plantuml('full')
             True
             >>> state.to_plantuml('bogus')
             Traceback (most recent call last):
@@ -2926,18 +2931,18 @@ class State(AstExportable, PlantUMLExportable):
                 >>> regional = load_state_machine_from_text(
                 ...     'state Root { region A { state X; [*] -> X; } region B { state Y; [*] -> Y; } }')
                 >>> print(regional.root_state.to_plantuml('minimal'))
-                state "Root" as root <<composite>> {
-                    note as root__a
-                        **region 1: A**
+                state "Root" as s_0_root <<composite>> {
+                    note as n_0_root_0_a
+                        **region 1<U+003A> A**
                     end note
-                    state "X" as root__a__x
-                    [*] --> root__a__x
+                    state "X" as s_0_root_0_a_0_x
+                    [*] --> s_0_root_0_a_0_x
                     --
-                    note as root__b
-                        **region 2: B**
+                    note as n_0_root_0_b
+                        **region 2<U+003A> B**
                     end note
-                    state "Y" as root__b__y
-                    [*] --> root__b__y
+                    state "Y" as s_0_root_0_b_0_y
+                    [*] --> s_0_root_0_b_0_y
                 }
         """
         shown = shown_namespace(self)
@@ -2948,13 +2953,7 @@ class State(AstExportable, PlantUMLExportable):
         if event_colors is None:
             event_colors = {}
         active_paths = _plantuml_active_paths(self)
-
-        def _name_safe(sub_state: Optional[str] = None) -> str:
-            subpath = [*self.path]
-            if sub_state is not None:
-                subpath.append(sub_state)
-            return sequence_safe(subpath)
-
+        alias = plantuml_alias("s", self.path)
         on_enters = _plantuml_visible_actions(self.on_enters, active_paths)
         on_exits = _plantuml_visible_actions(self.on_exits, active_paths)
 
@@ -2989,13 +2988,24 @@ class State(AstExportable, PlantUMLExportable):
             shown_name = format_state_name(self, config.state_name_format)
 
             print(
-                f"state {json.dumps(shown_name, ensure_ascii=False)} as {_name_safe()}{stereotype_str}{state_style_mark_str}",
+                f"state {_plantuml_quoted(shown_name)} as {alias}{stereotype_str}{state_style_mark_str}",
                 file=sf,
                 end="",
             )
 
             if not self.is_leaf_state:
                 print(" {", file=sf)
+
+                # A history is a pseudo-state of its owner. Every transition that
+                # enters it points at the node, so the node is declared first, and
+                # declared even when the owner's children are collapsed.
+                history_defaults = getattr(self, "history_defaults", {})
+                for kind, (kind_letter, drawn_name, stereotype) in _PLANTUML_HISTORY.items():
+                    if kind in history_defaults:
+                        print(
+                            f"    state {_plantuml_quoted(drawn_name)} as {plantuml_alias(kind_letter, self.path)} <<{stereotype}>>",
+                            file=sf,
+                        )
 
                 # Check if we should expand substates or collapse them
                 should_expand_substates = (
@@ -3030,36 +3040,39 @@ class State(AstExportable, PlantUMLExportable):
                             ),
                             file=sf,
                         )
+                    # Where a history leads by default is an arrow out of its
+                    # node, drawn while the target itself is drawn: a default
+                    # path counts one layer per segment (a region is a layer).
+                    for kind, (kind_letter, _, _) in _PLANTUML_HISTORY.items():
+                        default = history_defaults.get(kind)
+                        if default is not None and (
+                            config.max_depth is None
+                            or current_depth + len(default) - 1 < config.max_depth
+                        ):
+                            print(
+                                "    %s --> %s"
+                                % (
+                                    plantuml_alias(kind_letter, self.path),
+                                    plantuml_alias("s", (*self.path, *default)),
+                                ),
+                                file=sf,
+                            )
+                    # The transitions of a collapsed state name children that
+                    # are not drawn, so only an expanded state writes them.
+                    _write_plantuml_transitions(
+                        sf, self, config, event_colors, active_paths
+                    )
                 else:
                     # Collapsed: show marker state
-                    marker_name = config.collapsed_state_marker
-                    marker_safe_name = sequence_safe([*self.path, "__collapsed__"])
                     print(
-                        f"    state {json.dumps(marker_name, ensure_ascii=False)} as {marker_safe_name}",
+                        f"    state {_plantuml_quoted(config.collapsed_state_marker)} as {plantuml_alias('c', self.path)}",
                         file=sf,
                     )
-
-                _write_plantuml_transitions(
-                    sf, self, _name_safe, config, event_colors, active_paths
-                )
                 print("}", file=sf, end="")
-            for kind, mark in (("shallow", "[H]"), ("deep", "[H*]")):
-                default = getattr(self, "history_defaults", {}).get(kind)
-                if default is not None:
-                    # PlantUML cannot draw an arrow out of the history of a
-                    # state that another transition enters (the deep one in
-                    # every release, the shallow one in 1.2023), so where it
-                    # leads by default is a line of the state's description.
-                    print("", file=sf)
-                    print(
-                        "%s : %s -> %s" % (_name_safe(), mark, ".".join(default)),
-                        file=sf,
-                        end="",
-                    )
 
             _write_plantuml_actions(
                 sf,
-                _name_safe(),
+                alias,
                 config,
                 (on_enters, self.on_durings, on_exits, self.on_during_aspects),
                 active_paths,
@@ -4101,7 +4114,7 @@ class StateMachine(AstExportable, PlantUMLExportable):
             >>> text = machine.to_plantuml()
             >>> text.splitlines()[0], text.splitlines()[-1]
             ('@startuml', '@enduml')
-            >>> 'root__a --> root__b : A.Go' in text
+            >>> 's_0_root_0_a --> s_0_root_0_b : A<U+002E>Go' in text
             True
             >>> machine.to_plantuml(5)
             Traceback (most recent call last):
@@ -4114,7 +4127,7 @@ class StateMachine(AstExportable, PlantUMLExportable):
                 >>> regional = load_state_machine_from_text(
                 ...     'state Root { region A { state X; [*] -> X; } region B { state Y; [*] -> Y; } }')
                 >>> text = regional.to_plantuml('minimal')
-                >>> 'region 1: A' in text and 'region 2: B' in text
+                >>> 'region 1<U+003A> A' in text and 'region 2<U+003A> B' in text
                 True
                 >>> guarded = load_state_machine_from_text(
                 ...     'state Root { state A; state B; [*] -> A; A -> B : if [active("Root.B")]; }')
@@ -4157,20 +4170,15 @@ class StateMachine(AstExportable, PlantUMLExportable):
                     for def_item in shown_defines.values():
                         # PlantUML is a semantic display and must not embed
                         # source documentation blocks.
-                        print(
-                            "    "
-                            + escape_plantuml_creole(
-                                str(def_item.to_ast_node().without_docs())
-                            ),
-                            file=sf,
-                        )
+                        for line in plantuml_block_lines(
+                            str(def_item.to_ast_node().without_docs())
+                        ):
+                            print("    " + line, file=sf)
                     print("}", file=sf)
                     print("end note", file=sf)
                     print("", file=sf)
                 elif config.variable_display_mode == "legend":
                     # Display variables as a legend
-                    from .plantuml import escape_plantuml_table_cell
-
                     # Use configured legend position
                     print(f"legend {config.variable_legend_position}", file=sf)
                     show_roles = any(
@@ -4187,11 +4195,10 @@ class StateMachine(AstExportable, PlantUMLExportable):
                         var_init = (
                             def_item.init.to_ast_node() if def_item.init else "N/A"
                         )
-                        # Escape pipe characters in the initial value
-                        var_init_escaped = escape_plantuml_table_cell(str(var_init))
-                        # All columns left-aligned
+                        # All columns left-aligned; a ``|`` inside a cell is
+                        # escaped like every other character.
                         print(
-                            f"| {escape_plantuml_creole(var_name)} | {var_type} | {var_init_escaped} |"
+                            f"| {plantuml_text(var_name)} | {var_type} | {plantuml_text(str(var_init))} |"
                             + (f" {def_item.role.value} |" if show_roles else ""),
                             file=sf,
                         )
@@ -4218,12 +4225,12 @@ class StateMachine(AstExportable, PlantUMLExportable):
                     # Show event name and count
                     event_name = event_path.split(".")[-1]
                     print(
-                        f"<color:{color}>■</color> **{event_name}** ({len(transitions)} transitions)",
+                        f"<color:{color}><U+25A0></color> **{plantuml_text(event_name)}** ({len(transitions)} transitions)",
                         file=sf,
                     )
                     # Show event path
                     print(
-                        f"  <size:10><color:gray>/{'.'.join(event_path.split('.')[1:])}</color></size>",
+                        f"  <size:10><color:gray>/{plantuml_text('.'.join(event_path.split('.')[1:]))}</color></size>",
                         file=sf,
                     )
                 print("endlegend", file=sf)
@@ -4232,8 +4239,9 @@ class StateMachine(AstExportable, PlantUMLExportable):
             print(
                 self.root_state.to_plantuml(options, event_colors=event_colors), file=sf
             )
-            print(f"[*] --> {sequence_safe(self.root_state.path)}", file=sf)
-            print(f"{sequence_safe(self.root_state.path)} --> [*]", file=sf)
+            root_alias = plantuml_alias("s", self.root_state.path)
+            print(f"[*] --> {root_alias}", file=sf)
+            print(f"{root_alias} --> [*]", file=sf)
             print("@enduml", file=sf, end="")
             return sf.getvalue()
 

@@ -3160,35 +3160,35 @@ skinparam state {
   FontStyle<<pseudo>> italic
 }
 
-state "Fleet" as fleet <<composite>> {
-    state "Left Motor" as fleet__left_motor <<composite>> {
-        state "Idle" as fleet__left_motor__idle
-        state "Running" as fleet__left_motor__running
-        state "Error" as fleet__left_motor__error
-        fleet__left_motor__idle --> fleet__left_motor__error : Fleet Alarm (/Bus.Alarm)
-        fleet__left_motor__running --> fleet__left_motor__error : Fleet Alarm (/Bus.Alarm)
-        fleet__left_motor__error --> fleet__left_motor__error : Fleet Alarm (/Bus.Alarm)
-        [*] --> fleet__left_motor__idle
-        fleet__left_motor__idle --> fleet__left_motor__running : Fleet Start (/Start)
-        fleet__left_motor__running --> fleet__left_motor__idle : /Bus.Stop
+state "Fleet" as s_0_fleet <<composite>> {
+    state "Left Motor" as s_0_fleet_0_left_motor <<composite>> {
+        state "Idle" as s_0_fleet_0_left_motor_0_idle
+        state "Running" as s_0_fleet_0_left_motor_0_running
+        state "Error" as s_0_fleet_0_left_motor_0_error
+        s_0_fleet_0_left_motor_0_idle --> s_0_fleet_0_left_motor_0_error : Fleet Alarm <U+0028><U+002F>Bus<U+002E>Alarm<U+0029>
+        s_0_fleet_0_left_motor_0_running --> s_0_fleet_0_left_motor_0_error : Fleet Alarm <U+0028><U+002F>Bus<U+002E>Alarm<U+0029>
+        s_0_fleet_0_left_motor_0_error --> s_0_fleet_0_left_motor_0_error : Fleet Alarm <U+0028><U+002F>Bus<U+002E>Alarm<U+0029>
+        [*] --> s_0_fleet_0_left_motor_0_idle
+        s_0_fleet_0_left_motor_0_idle --> s_0_fleet_0_left_motor_0_running : Fleet Start <U+0028><U+002F>Start<U+0029>
+        s_0_fleet_0_left_motor_0_running --> s_0_fleet_0_left_motor_0_idle : <U+002F>Bus<U+002E>Stop
     }
-    state "Right Motor" as fleet__right_motor <<composite>> {
-        state "Idle" as fleet__right_motor__idle
-        state "Running" as fleet__right_motor__running
-        state "Error" as fleet__right_motor__error
-        fleet__right_motor__idle --> fleet__right_motor__error : Fleet Alarm (/Bus.Alarm)
-        fleet__right_motor__running --> fleet__right_motor__error : Fleet Alarm (/Bus.Alarm)
-        fleet__right_motor__error --> fleet__right_motor__error : Fleet Alarm (/Bus.Alarm)
-        [*] --> fleet__right_motor__idle
-        fleet__right_motor__idle --> fleet__right_motor__running : Fleet Start (/Start)
-        fleet__right_motor__running --> fleet__right_motor__idle : /Bus.Stop
+    state "Right Motor" as s_0_fleet_0_right_motor <<composite>> {
+        state "Idle" as s_0_fleet_0_right_motor_0_idle
+        state "Running" as s_0_fleet_0_right_motor_0_running
+        state "Error" as s_0_fleet_0_right_motor_0_error
+        s_0_fleet_0_right_motor_0_idle --> s_0_fleet_0_right_motor_0_error : Fleet Alarm <U+0028><U+002F>Bus<U+002E>Alarm<U+0029>
+        s_0_fleet_0_right_motor_0_running --> s_0_fleet_0_right_motor_0_error : Fleet Alarm <U+0028><U+002F>Bus<U+002E>Alarm<U+0029>
+        s_0_fleet_0_right_motor_0_error --> s_0_fleet_0_right_motor_0_error : Fleet Alarm <U+0028><U+002F>Bus<U+002E>Alarm<U+0029>
+        [*] --> s_0_fleet_0_right_motor_0_idle
+        s_0_fleet_0_right_motor_0_idle --> s_0_fleet_0_right_motor_0_running : Fleet Start <U+0028><U+002F>Start<U+0029>
+        s_0_fleet_0_right_motor_0_running --> s_0_fleet_0_right_motor_0_idle : <U+002F>Bus<U+002E>Stop
     }
-    state "Bus" as fleet__bus
-    [*] --> fleet__left_motor
-    fleet__left_motor --> fleet__right_motor
+    state "Bus" as s_0_fleet_0_bus
+    [*] --> s_0_fleet_0_left_motor
+    s_0_fleet_0_left_motor --> s_0_fleet_0_right_motor
 }
-[*] --> fleet
-fleet --> [*]
+[*] --> s_0_fleet
+s_0_fleet --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

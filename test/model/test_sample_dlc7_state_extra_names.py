@@ -1038,18 +1038,18 @@ skinparam state {
   FontStyle<<pseudo>> italic
 }
 
-state "根状态" as root <<composite>> {
-    state "Zhuang Tai I" as root__state1
-    state "状態2" as root__state2
-    state "상태3" as root__state3 <<pseudo>> #line.dotted
-    state "state4" as root__state4
-    [*] --> root__state1
-    root__state1 --> root__state2
-    root__state2 --> root__state3
-    root__state3 --> root__state4
+state "<U+6839><U+72B6><U+6001>" as s_0_root <<composite>> {
+    state "Zhuang Tai I" as s_0_root_0state1
+    state "<U+72B6><U+614B>2" as s_0_root_0state2
+    state "<U+C0C1><U+D0DC>3" as s_0_root_0state3 <<pseudo>> #line.dotted
+    state "state4" as s_0_root_0state4
+    [*] --> s_0_root_0state1
+    s_0_root_0state1 --> s_0_root_0state2
+    s_0_root_0state2 --> s_0_root_0state3
+    s_0_root_0state3 --> s_0_root_0state4
 }
-[*] --> root
-root --> [*]
+[*] --> s_0_root
+s_0_root --> [*]
 @enduml
             """).strip(),
             actual=str(model.to_plantuml(options="full")),

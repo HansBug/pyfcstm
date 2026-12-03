@@ -1509,8 +1509,8 @@ class TestCLIEntry:
             '-e', 'current'
         ])
 
-        assert result.exit_code == 1
-        assert 'Failed to parse' in result.output or 'No such file' in result.output
+        assert result.exit_code == 2
+        assert 'Input DSL file not found: /nonexistent/file.fcstm' in result.output
 
     def test_simulate_no_color(self, tmp_path):
         """Test simulate command with --no-color flag."""
@@ -1675,8 +1675,8 @@ class TestCLIEntry:
                 ],
             )
 
-        assert result.exit_code == 1
-        assert "Failed to parse DSL file:" in result.output
+        assert result.exit_code == 2
+        assert "Invalid state machine model in" in result.output
         assert "Import source file not found" in result.output
         assert "missing.fcstm" in result.output
 

@@ -36,7 +36,6 @@ Example::
 """
 
 import difflib
-import pathlib
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple, Union
 
@@ -44,11 +43,9 @@ import click
 from click.core import ParameterSource
 
 from .base import CONTEXT_SETTINGS, ClickErrorException
-from ..dsl import parse_with_grammar_entry
-from ..model import parse_dsl_node_to_state_machine
-from ..utils.validate import ModelValidationError
+from .errors import load_model_or_fail, write_or_fail
 from ..model.plantuml import PlantUMLOptions
-from ..utils import auto_decode, parse_key_value_pairs
+from ..utils import parse_key_value_pairs
 
 @dataclass(frozen=True)
 class _PlantUMLOptionSpec:
@@ -460,10 +457,9 @@ def _render_plantuml_source(input_code_file: str, options: PlantUMLOptions) -> s
     :type options: PlantUMLOptions
     :return: PlantUML source text.
     :rtype: str
-    :raises pyfcstm.entry.base.ClickErrorException: If the input file cannot
-        be read.
-    :raises UnicodeDecodeError: If the input bytes cannot be decoded.
-    :raises pyfcstm.dsl.error.GrammarParseError: If the DSL is invalid.
+    :raises pyfcstm.entry.base.ClickErrorException: If the input file is
+        missing, unreadable, not decodable, has a syntax error or describes an
+        invalid model.
 
     Example::
 
@@ -471,18 +467,7 @@ def _render_plantuml_source(input_code_file: str, options: PlantUMLOptions) -> s
         >>> Path('example.fcstm').exists()
         False
     """
-    input_path = pathlib.Path(input_code_file)
-    try:
-        code = auto_decode(input_path.read_bytes())
-    except FileNotFoundError:
-        # Path.read_bytes raises this when the requested DSL file does not exist.
-        raise ClickErrorException(f'Input DSL file not found: {input_code_file}')
-    except OSError as err:
-        # Path.read_bytes raises OSError for other filesystem/read failures.
-        raise ClickErrorException(f'Failed to read input DSL file {input_code_file}: {err}')
-
-    ast_node = parse_with_grammar_entry(code, entry_name='state_machine_dsl')
-    model = parse_dsl_node_to_state_machine(ast_node, path=input_code_file)
+    model = load_model_or_fail(input_code_file)
     return model.to_plantuml(options)
 
 
@@ -508,12 +493,9 @@ def build_plantuml_output(
     :type config_options: Tuple[str, ...], optional
     :return: Rendered PlantUML text.
     :rtype: str
-    :raises pyfcstm.entry.base.ClickErrorException: If the input file cannot be
-        read or a config option is invalid.
-    :raises UnicodeDecodeError: If the input file cannot be decoded.
-    :raises pyfcstm.dsl.error.GrammarParseError: If DSL parsing fails.
-    :raises SyntaxError: If the parsed DSL contains invalid state machine
-        constructs.
+    :raises pyfcstm.entry.base.ClickErrorException: If a config option is
+        invalid, or the input file is missing, unreadable, not decodable, has a
+        syntax error or describes an invalid model.
 
     Example::
 
@@ -635,16 +617,10 @@ def _add_plantuml_subcommand(cli: click.Group) -> click.Group:
         :return: ``None``. Output is written to a file or stdout.
         :rtype: None
 
-        :raises UnicodeDecodeError: If the input file cannot be decoded by
-            :func:`pyfcstm.utils.decode.auto_decode`.
-        :raises AttributeError: If the grammar entry name does not exist in the
-            DSL parser.
-        :raises pyfcstm.dsl.error.GrammarParseError: If parsing fails for the
-            provided DSL input.
-        :raises SyntaxError: If the parsed DSL contains invalid state machine
-            constructs.
         :raises pyfcstm.entry.base.ClickErrorException: If a config option is
-            invalid or is not in key=value format.
+            invalid or is not in key=value format, if the input file is
+            missing, unreadable, not decodable, has a syntax error or describes
+            an invalid model, or if the output file cannot be written.
 
         Example::
 
@@ -671,16 +647,13 @@ def _add_plantuml_subcommand(cli: click.Group) -> click.Group:
             dedicated_detail_level=dedicated_detail_level,
         )
         _emit_plantuml_warnings(warnings)
-        try:
-            plantuml_output = _render_plantuml_source(input_code_file, options)
-        except ModelValidationError as err:
-            # Model construction rejects invalid or unsupported DSL features.
-            raise ClickErrorException(str(err)) from err
+        plantuml_output = _render_plantuml_source(input_code_file, options)
 
         # Write output
         if output_file is not None:
-            with open(output_file, 'w', encoding='utf-8') as f:
-                f.write(plantuml_output)
+            with write_or_fail('PlantUML output file', output_file):
+                with open(output_file, 'w', encoding='utf-8') as f:
+                    f.write(plantuml_output)
         else:
             click.echo(plantuml_output)
 

@@ -353,9 +353,9 @@ def test_parse_failure_has_no_json_report(tmp_path):
         "jsonl",
         source="state {",
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.stdout == ""
-    assert "Failed to parse DSL file" in result.stderr
+    assert "Failed to parse input DSL file" in result.stderr
 
 
 def test_cli_import_reports_parent_roles_and_original_location(tmp_path):

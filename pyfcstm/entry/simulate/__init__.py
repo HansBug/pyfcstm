@@ -26,6 +26,8 @@ from functools import partial
 
 import click
 
+from ..base import ClickErrorException
+from ..errors import load_model_or_fail
 from .batch import BatchProcessor, create_cross_platform_output_func
 from .repl import SimulationREPL
 from .commands import CommandProcessor
@@ -105,9 +107,9 @@ def _add_simulate_subcommand(cli: click.Group) -> click.Group:
         :rtype: None
         :raises click.UsageError: If ``--diagnostics-format jsonl`` is used
             without batch ``--execute``, or without ``--diagnostics``.
-        :raises click.ClickException: If the DSL file cannot be read or decoded,
-            fails to parse or fails model validation (the message starts with
-            ``Failed to parse DSL file``); or if a ``--param`` assignment is
+        :raises pyfcstm.entry.base.ClickErrorException: If the DSL file is
+            missing, unreadable, not decodable, fails to parse or fails model
+            validation; or if a ``--param`` assignment is
             malformed or the runtime rejects the parameters or the input source
             (``ValueError`` or ``SimulationRuntimeInputSourceError``).
         :raises click.exceptions.Exit: In batch mode, if the batch processor
@@ -121,26 +123,15 @@ def _add_simulate_subcommand(cli: click.Group) -> click.Group:
             $ pyfcstm simulate -i machine.fcstm -e "cycle; cycle Start; current"
         """
         # Import here to avoid circular dependencies
-        from ...dsl.error import GrammarParseError
-        from ...model import load_state_machine_from_file
         from ...simulate import SimulationRuntime, SimulationRuntimeInputSourceError
-        from ...utils.validate import ModelValidationError
 
         if diagnostics_format == 'jsonl' and not batch_commands:
             raise click.UsageError('JSONL diagnostics require batch --execute.')
         if diagnostics_format == 'jsonl' and not diagnostics:
             raise click.UsageError('JSONL output requires --diagnostics.')
-        # Use the existing file loader so imported models retain their origins.
-        try:
-            model = load_state_machine_from_file(input_code_file)
-        except (OSError, GrammarParseError, ModelValidationError, UnicodeDecodeError) as e:
-            # OSError: input file missing / unreadable (Path.read_bytes).
-            # GrammarParseError: DSL syntax issues from ANTLR.
-            # ModelValidationError: model construction or unsupported simulation features.
-            # UnicodeDecodeError: auto_decode could not pick a working codec.
-            # Programmer bugs (TypeError, AttributeError, KeyError, ...) and
-            # unrelated runtime errors deliberately propagate.
-            raise click.ClickException(f"Failed to parse DSL file: {e}") from e
+        # The shared loader keeps imported models' origins and reports every
+        # input failure the same way for all commands.
+        model = load_model_or_fail(input_code_file)
 
         # Create runtime
         input_source = _CommandInput(tuple(model.inputs))
@@ -150,7 +141,7 @@ def _add_simulate_subcommand(cli: click.Group) -> click.Group:
         except (ValueError, SimulationRuntimeInputSourceError) as err:
             # ValueError: malformed assignments or invalid construction parameters.
             # SimulationRuntimeInputSourceError: rejected input-source contract.
-            raise click.ClickException(str(err)) from err
+            raise ClickErrorException(str(err)) from err
 
         # Batch mode
         if batch_commands:

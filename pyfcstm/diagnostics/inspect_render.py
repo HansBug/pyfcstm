@@ -636,13 +636,43 @@ def _style_text(text: str, style: str, *, options: HumanRenderOptions) -> str:
     )
 
 
-def _render_human_diagnostic(
+def render_diagnostic_block(
     diagnostic: ModelDiagnostic,
     *,
     source_text: Optional[str],
     input_path: Optional[str],
     options: HumanRenderOptions,
 ) -> List[str]:
+    """Render one diagnostic as header, message, location and source excerpt.
+
+    This is the part of a human diagnostic that every consumer shares: the
+    ``[ERROR] CODE`` header, the message, the ``--> path:line:column`` anchor
+    and a caret-marked source window. The registry trailer (``= source`` and
+    friends) is added by the inspect report only.
+
+    :param diagnostic: Diagnostic to render.
+    :type diagnostic: pyfcstm.diagnostics.ModelDiagnostic
+    :param source_text: Source the diagnostic span points into, or ``None`` to
+        omit the excerpt.
+    :type source_text: Optional[str]
+    :param input_path: Path written in the location line, or ``None``.
+    :type input_path: Optional[str]
+    :param options: Presentation options.
+    :type options: HumanRenderOptions
+    :return: Output lines without trailing newlines.
+    :rtype: List[str]
+
+    Example::
+
+        >>> from pyfcstm.utils.validate import ModelDiagnostic, Span
+        >>> from pyfcstm.diagnostics.inspect_render import (
+        ...     HumanRenderOptions, render_diagnostic_block)
+        >>> item = ModelDiagnostic(code='E_DANGLING_TRANSITION', severity='error',
+        ...     message='bad target', span=Span(1, 1, 1, 2))
+        >>> render_diagnostic_block(item, source_text='A -> B;', input_path='m.fcstm',
+        ...     options=HumanRenderOptions())[:3]
+        ['[ERROR] E_DANGLING_TRANSITION', '  bad target', '  --> m.fcstm:1:1']
+    """
     label = _format_human_severity_label(diagnostic.severity, options=options)
     code = _style_text(diagnostic.code, _ANSI_BOLD, options=options)
     lines = [f"{label} {code}", f"  {diagnostic.message}"]
@@ -670,6 +700,22 @@ def _render_human_diagnostic(
                 )
                 lines.append(f"{gutter} {caret}")
         lines.append(gutter)
+    return lines
+
+
+def _render_human_diagnostic(
+    diagnostic: ModelDiagnostic,
+    *,
+    source_text: Optional[str],
+    input_path: Optional[str],
+    options: HumanRenderOptions,
+) -> List[str]:
+    lines = render_diagnostic_block(
+        diagnostic,
+        source_text=source_text,
+        input_path=input_path,
+        options=options,
+    )
     spec = CODE_REGISTRY.get(diagnostic.code)
     lines.append(f"   = source: {_diagnostic_source(spec, diagnostic.refs)}")
     if spec is not None and spec.for_llm is not None:

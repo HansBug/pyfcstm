@@ -27,17 +27,16 @@ Example::
 
 from __future__ import annotations
 
-import pathlib
 from tempfile import TemporaryDirectory
-from typing import List
+from typing import List, Optional, Tuple
 
 import click
+import jinja2
+import yaml
 
 from .base import CONTEXT_SETTINGS, ClickErrorException
-from ..dsl import parse_with_grammar_entry
-from ..model import parse_dsl_node_to_state_machine
+from .errors import diagnostic_detail, load_model_or_fail, write_or_fail
 from ..render import StateMachineCodeRenderer
-from ..utils import auto_decode
 from ..utils.validate import ModelValidationError
 
 
@@ -119,6 +118,7 @@ def _require_template_features(
     model,
     renderer,
     template_label: str,
+    headline_subject: str,
     builtin: bool,
     input_code_file: str,
     output_dir: str,
@@ -139,6 +139,9 @@ def _require_template_features(
     :param template_label: How the message names the template, for example
         ``"built-in template 'python'"``.
     :type template_label: str
+    :param headline_subject: How the error headline names the template, for
+        example ``"Template directory ./tpl"``.
+    :type headline_subject: str
     :param builtin: Whether the template is a built-in one.
     :type builtin: bool
     :param input_code_file: Input file of the command.
@@ -159,7 +162,104 @@ def _require_template_features(
     except ModelValidationError as err:
         # The template lacks the feature the model needs.
         guidance = _region_refusal_guidance(model, builtin, input_code_file, output_dir)
-        raise ClickErrorException("%s\n%s" % (err, guidance)) from err
+        detail = diagnostic_detail(
+            err.diagnostics,
+            source_text=getattr(model, "source_text", None),
+            input_path=input_code_file,
+        )
+        raise ClickErrorException(
+            "%s cannot render this model" % headline_subject,
+            detail="%s\n\n%s" % (detail, guidance),
+        ) from err
+
+
+def _split_first_line(text: str) -> Tuple[str, Optional[str]]:
+    """
+    Split a message into its first line and the remaining lines.
+
+    :param text: Message that may span several lines.
+    :type text: str
+    :return: The first line and the rest, or ``None`` when there is no rest.
+    :rtype: Tuple[str, Optional[str]]
+    """
+    first, _, rest = text.strip().partition("\n")
+    return first, (rest.strip("\n") or None)
+
+
+def _build_renderer(template_dir: str) -> StateMachineCodeRenderer:
+    """
+    Build the renderer for a template directory, reporting a broken template.
+
+    :param template_dir: Template directory as the user wrote it.
+    :type template_dir: str
+    :return: The renderer.
+    :rtype: pyfcstm.render.render.StateMachineCodeRenderer
+    :raises pyfcstm.entry.base.ClickErrorException: If the directory or its
+        ``config.yaml`` cannot be used.
+    """
+    try:
+        return StateMachineCodeRenderer(template_dir=template_dir)
+    except OSError as err:
+        # FileNotFoundError / NotADirectoryError: the directory or its
+        # config.yaml is not there.
+        reason = str(err)
+    except yaml.YAMLError as err:
+        # config.yaml is not valid YAML.
+        reason = "config.yaml is not valid YAML: %s" % err
+    except ValueError as err:
+        # The renderer's own validation of config.yaml (unknown key, bad
+        # feature list, malformed style table, ...).
+        reason = str(err)
+    except ImportError as err:
+        # A ``type: import`` global names a module or attribute that is missing.
+        reason = "cannot import a name declared in config.yaml: %s" % err
+    first, rest = _split_first_line(reason)
+    raise ClickErrorException(
+        "Invalid template directory %s: %s" % (template_dir, first), detail=rest
+    )
+
+
+def _render_or_fail(
+    renderer: StateMachineCodeRenderer,
+    model,
+    template_dir: str,
+    output_dir: str,
+    clear_directory: bool,
+) -> None:
+    """
+    Render a model, reporting a template that fails or an output that cannot be written.
+
+    :param renderer: Renderer of the selected template.
+    :type renderer: pyfcstm.render.render.StateMachineCodeRenderer
+    :param model: Model to render.
+    :type model: pyfcstm.model.model.StateMachine
+    :param template_dir: Template directory as the user wrote it.
+    :type template_dir: str
+    :param output_dir: Output directory as the user wrote it.
+    :type output_dir: str
+    :param clear_directory: Whether to clear the output directory first.
+    :type clear_directory: bool
+    :raises pyfcstm.entry.base.ClickErrorException: If a template fails to
+        render or the output cannot be written.
+    """
+    try:
+        with write_or_fail("generated output under", output_dir):
+            renderer.render(
+                model,
+                output_dir=output_dir,
+                clear_previous_directory=clear_directory,
+            )
+    except jinja2.TemplateError as err:
+        # TemplateSyntaxError, UndefinedError, TemplateNotFound and friends:
+        # a template of the directory is wrong, not the model.
+        where = ""
+        template_name = getattr(err, "name", None)
+        if template_name:
+            where = "%s%s: " % (template_name, ":%s" % err.lineno if getattr(err, "lineno", None) else "")
+        raise ClickErrorException(
+            "Failed to render template directory %s: %s%s"
+            % (template_dir, where, err.message or err)
+        ) from err
 
 
 def _add_generate_subcommand(cli: click.Group) -> click.Group:
@@ -308,13 +408,7 @@ def _add_generate_subcommand(cli: click.Group) -> click.Group:
                 "Exactly one of --template-dir/-t or --template must be provided."
             )
 
-        code = auto_decode(pathlib.Path(input_code_file).read_bytes())
-        ast_node = parse_with_grammar_entry(code, entry_name="state_machine_dsl")
-        try:
-            model = parse_dsl_node_to_state_machine(ast_node, path=input_code_file)
-        except ModelValidationError as err:
-            # Model construction rejects the model.
-            raise ClickErrorException(str(err)) from err
+        model = load_model_or_fail(input_code_file)
 
         if template_name:
             with TemporaryDirectory() as td:
@@ -322,34 +416,30 @@ def _add_generate_subcommand(cli: click.Group) -> click.Group:
                     template_name,
                     td,
                 )
-                renderer = StateMachineCodeRenderer(template_dir=extracted_template_dir)
+                renderer = _build_renderer(extracted_template_dir)
                 _require_template_features(
                     model,
                     renderer,
                     "built-in template '%s'" % template_name,
+                    "Built-in template '%s'" % template_name,
                     True,
                     input_code_file,
                     output_dir,
                 )
-                renderer.render(
-                    model,
-                    output_dir=output_dir,
-                    clear_previous_directory=clear_directory,
+                _render_or_fail(
+                    renderer, model, "'%s'" % template_name, output_dir, clear_directory
                 )
         else:
-            renderer = StateMachineCodeRenderer(template_dir=template_dir)
+            renderer = _build_renderer(template_dir)
             _require_template_features(
                 model,
                 renderer,
-                "template directory '%s'" % renderer.template_dir,
+                "template directory '%s'" % template_dir,
+                "Template directory %s" % template_dir,
                 False,
                 input_code_file,
                 output_dir,
             )
-            renderer.render(
-                model,
-                output_dir=output_dir,
-                clear_previous_directory=clear_directory,
-            )
+            _render_or_fail(renderer, model, template_dir, output_dir, clear_directory)
 
     return cli

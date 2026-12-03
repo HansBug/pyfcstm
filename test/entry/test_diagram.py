@@ -19,7 +19,7 @@ pytestmark = pytest.mark.unittest
 def test_diagram_cli_reports_input_changes_after_argument_validation(tmp_path, monkeypatch, replacement):
     import importlib
 
-    module = importlib.import_module('pyfcstm.entry.diagram')
+    module = importlib.import_module('pyfcstm.entry.errors')
     load = module.load_state_machine_from_file
     source = tmp_path / 'machine.fcstm'
     source.write_text('state Root;', encoding='utf-8')
@@ -155,10 +155,10 @@ def test_diagram_cli_reports_bad_input_without_a_traceback(tmp_path):
     result = runner.invoke(
         cli, ["diagram", "-i", str(unparsable), "-o", str(tmp_path / "out.json")]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "Traceback" not in result.output
     assert "Failed to parse input DSL file" in result.output
-    assert "line 2" in result.output
+    assert "broken.fcstm:2:1" in result.output
 
     invalid = tmp_path / "missing-import.fcstm"
     invalid.write_text(
@@ -167,7 +167,7 @@ def test_diagram_cli_reports_bad_input_without_a_traceback(tmp_path):
     result = runner.invoke(
         cli, ["diagram", "-i", str(invalid), "-o", str(tmp_path / "out2.json")]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "Traceback" not in result.output
     assert "Invalid state machine model in" in result.output
 
@@ -199,7 +199,7 @@ def test_diagram_cli_reports_a_bad_output_path_without_a_traceback(tmp_path):
         result = runner.invoke(
             cli, ["diagram", "-i", str(source), "-o", str(target), "--format", "json"]
         )
-        assert result.exit_code == 1, target
+        assert result.exit_code == 2, target
         assert "Traceback" not in result.output, target
         assert "Failed to write" in result.output, target
 
@@ -396,7 +396,7 @@ def test_diagram_cli_reports_a_binary_input_without_a_traceback(tmp_path):
         cli, ["diagram", "-i", str(source), "-o", str(tmp_path / "out.json")]
     )
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "Traceback" not in result.output
     assert "Failed to decode input DSL file" in result.output
     assert "not-a-machine.fcstm" in result.output

@@ -367,20 +367,19 @@ def _add_generate_subcommand(cli: click.Group) -> click.Group:
 
         :raises click.UsageError: If neither or both of ``--template-dir`` and
             ``--template`` are given; nothing is read or written in that case.
-        :raises pyfcstm.entry.base.ClickErrorException: If building the model
-            raises :class:`pyfcstm.utils.validate.ModelValidationError`, or if
-            the model declares regions and the selected template does not
-            declare the ``region`` feature; the message is the validation error
-            text and nothing is written in the second case.
-        :raises UnicodeDecodeError: If the input file cannot be decoded.
-        :raises pyfcstm.dsl.error.GrammarParseError: If DSL parsing fails.
-        :raises OSError: If reading the input file or writing output files fails.
-        :raises jinja2.exceptions.TemplateError: If template rendering fails.
+        :raises pyfcstm.entry.base.ClickErrorException: If the input file is
+            missing, unreadable, not decodable, has a syntax error or describes
+            an invalid model; if the template directory or its ``config.yaml``
+            is unusable; if the model declares regions and the selected template
+            does not declare the ``region`` feature; if a template fails to
+            render; or if the output cannot be written. Nothing is written when
+            the failure comes before rendering starts.
 
         .. note::
-           Only the first two failures are converted into Click errors.  The
-           parse, decode, file system and template errors are not caught here
-           and propagate out of the command.
+           The error is reported as ``Error: <headline>`` with exit status ``2``
+           and no traceback; see :ref:`cli-error-contract` for the shapes. Any
+           other exception is a bug and propagates to the internal-error
+           barrier of :func:`pyfcstm.entry.base.command_wrap`.
 
         Example::
 
@@ -395,7 +394,10 @@ def _add_generate_subcommand(cli: click.Group) -> click.Group:
         template the command stops before it writes anything::
 
             $ pyfcstm generate -i ./regions.fcstm -t ./old_template -o ./out
-            generate with template directory '/abs/old_template' does not support region models yet. (line 4)
+            Error: Template directory ./old_template cannot render this model
+            [ERROR] E_UNSUPPORTED_FEATURE
+              generate with template directory './old_template' does not support region models yet.
+              --> ./regions.fcstm:4:5
             The model declares 2 regions, the first is 'Root.Run.Motor'.
             If you write this template: its config.yaml does not list `region` under `features`. ...
             If you write the model: use a template that supports regions. Built-in templates that support regions: python.

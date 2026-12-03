@@ -49,3 +49,9 @@ render\_inspect\_llm\_markdown
 -----------------------------------------------------
 
 .. autofunction:: render_inspect_llm_markdown
+
+
+render\_diagnostic\_block
+-----------------------------------------------------
+
+.. autofunction:: render_diagnostic_block

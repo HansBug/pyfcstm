@@ -179,16 +179,119 @@ that may depend on external tools:
 * ``visualize`` first builds PlantUML source and then calls ``plantumlcli``.
   It may require Java and a PlantUML jar for local rendering or a reachable
   PlantUML server for remote rendering.
-* Most successful commands exit with status ``0``. BMC additionally uses
-  property-aware exit statuses ``1``, ``3``, and ``4`` for a negative bounded
-  verdict, an inconclusive result, and replay mismatch respectively. Click validation failures,
-  missing files, parse errors, model validation errors, rendering failures, and
-  policy violations exit non-zero.
+* Exit statuses follow one contract, described in
+  :ref:`cli-error-contract` below: ``0`` for success, ``1`` when the command
+  produced its result and the result is negative, ``2`` when it stopped before it
+  could produce a result, and ``70`` for an internal error. BMC additionally uses
+  ``3``, ``4`` and ``5`` for an inconclusive result, a replay mismatch and a
+  reachable runtime error.
 * User-facing progress and success messages are written to standard output;
-  Click-formatted errors are written to standard error.
+  errors are written to standard error.
 * Commands that write files create or replace only the requested output path or
   directory. ``generate --clear`` is the only command option here that
   intentionally removes existing output-directory contents before writing.
+
+.. _cli-error-contract:
+
+Error reports and exit status
+-----------------------------
+
+A failure that the user can cause and fix is reported as text, never as a Python
+traceback. Every command that reads a model, a template directory or a query, or
+writes a result, reports these failures in the same shape on standard error,
+with nothing on standard output:
+
+.. code-block:: console
+
+   $ printf 'state Root {\n' > broken.fcstm
+   $ pyfcstm plantuml -i broken.fcstm
+   Error: Failed to parse input DSL file broken.fcstm
+   [ERROR] syntax error
+   ...
+     --> broken.fcstm:2:1
+   ...
+   $ echo $?
+   2
+
+The first line is ``Error: <headline>`` and names the file as it was written on
+the command line. A diagnostic block follows when the cause has a position in a
+source file: the ``[ERROR] <code>`` header, the message, the ``-->
+path:line:column`` anchor and the marked source lines. A ``Hint:`` line, when
+present, is last and says what to change. Warnings use ``Warning:`` in the same
+way.
+
+.. list-table:: Exit status of every command
+   :header-rows: 1
+   :widths: 10 45 45
+
+   * - Exit
+     - Meaning
+     - Typical cause
+   * - ``0``
+     - The command produced its result and the result is positive.
+     - Rendered files, a report with no errors, a satisfied bounded property.
+   * - ``1``
+     - The command produced its result and the result is negative.
+     - A violated bounded property, an ``inspect --collect-errors`` report that
+       carries errors, a failed ``simulate`` batch command.
+   * - ``2``
+     - The command stopped before it could produce a result, so nothing was
+       written. This is also the status of a Click usage error.
+     - A missing, undecodable or unparsable input file, an invalid model, a
+       broken or unsupported template, a model limit of ``bmc``, an output path
+       that cannot be written.
+   * - ``3``, ``4``, ``5``
+     - ``bmc`` only: inconclusive, evidence/replay mismatch, reachable runtime
+       error.
+     - See :doc:`/reference/bmc_results/index`.
+   * - ``70``
+     - An internal error. The first line names the installed version and the
+       issue tracker, and a traceback follows.
+     - A defect in pyfcstm; please report it.
+   * - ``130``
+     - The command was interrupted with Ctrl-C.
+     - ``Warning: Interrupted.``
+
+.. list-table:: Failures reported by every command that reads a model
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Headline
+     - Cause
+   * - ``Input DSL file not found: <path>``
+     - The path does not exist.
+   * - ``Failed to read input DSL file <path>: <reason>``
+     - The path is a directory, or it is not readable.
+   * - ``Failed to decode input DSL file <path>: <reason>``
+     - No supported text encoding fits the bytes of the file.
+   * - ``Failed to parse input DSL file <path>``
+     - A syntax error; each error has its own diagnostic block with a position.
+   * - ``Invalid state machine model in <path>``
+     - The text parses but describes an invalid model, including an ``import``
+       that cannot be resolved; each problem has its own diagnostic block.
+
+``generate`` adds the failures of its template and its output:
+
+.. list-table:: Failures specific to ``generate``
+   :header-rows: 1
+   :widths: 40 60
+
+   * - Headline
+     - Cause
+   * - ``Invalid template directory <dir>: <reason>``
+     - The directory or its ``config.yaml`` is missing, is not valid YAML, fails
+       the checks of the renderer (unknown key, malformed ``features`` list,
+       malformed style table) or declares an import that cannot be resolved.
+   * - ``Template directory <dir> cannot render this model``
+     - The model declares regions and the template does not list ``region`` under
+       ``features``; the paths are the ones written on the command line.
+   * - ``Failed to render template directory <dir>: <file>:<line>: <reason>``
+     - A template of the directory has a syntax error or fails while it renders.
+   * - ``Failed to write generated output under <dir>: <reason>``
+     - The output directory cannot be created or written.
+
+``plantuml``, ``visualize``, ``inspect``, ``bmc`` and ``diagram`` report an output
+path that cannot be written as ``Failed to write ... <path>: <reason>``.
 
 Reference-grade command examples
 --------------------------------
@@ -806,7 +909,7 @@ and ``Motion``.
        ``config.yaml``.
      - Generated files as for any model. A refused run writes nothing: the
        output directory is not created.
-     - ``0``; ``1`` for the refusal below.
+     - ``0``; ``2`` for the refusal below.
    * - ``plantuml``
      - Emits PlantUML source.
      - A region is a concurrent partition: a note ``**region N: Name**`` opens
@@ -833,11 +936,13 @@ The refusal of ``generate``:
 * A custom template whose ``config.yaml`` has no ``features`` list, or a list
   without ``region``, is refused as soon as the model declares a region, before
   any file is written. The error is written to standard error with exit status
-  ``1`` and has four parts: the sentence that names the template directory, the
-  count and the first region, a paragraph for the template author (list
+  ``2`` and has four parts: the headline that names the template directory as it
+  was written on the command line, a diagnostic block that points at the first
+  region, a paragraph for the template author (list
   ``features: [region]`` only when the template really renders regions) and a
   paragraph for the model author that names the built-in templates that support
-  regions and prints a command with one of them.
+  regions and prints a command with one of them. The count of regions precedes
+  those paragraphs.
 * The same template renders a model without regions as before. Built-in
   templates are never refused.
 * Listing ``region`` is a promise made by the template author; the CLI does not
@@ -1007,10 +1112,12 @@ The commands that fail or report a negative result are in a second record:
 .. code-block:: console
 
    $ pyfcstm generate -i controller.fcstm -t plain_template -o out_plain
-   generate with template directory '...plain_template' does not support region models yet. (line 12)
+   Error: Template directory plain_template cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'plain_template' does not support region models yet.
    ...
    $ echo $?
-   1
+   2
    $ test -e out_plain || echo "out_plain was not created"
    out_plain was not created
    $ pyfcstm bmc -i controller_swapped.fcstm -q motor_needs_permit.fbmcq
@@ -1023,7 +1130,7 @@ The commands that fail or report a negative result are in a second record:
    $ echo $?
    1
 
-The first command is the refusal: exit status ``1`` and no output directory. The
+The first command is the refusal: exit status ``2`` and no output directory. The
 second command checks the swapped controller (the regions written in the opposite
 order) against the same property: ``Motion`` runs before ``Safety`` and sees the
 permission of the previous cycle, so the motor can run with ``permit == 0``; the
@@ -1471,6 +1578,10 @@ counterexample, and the evidence that should be inspected after the run.
      - Legal forms
      - Boundary or counterexample
      - Evidence to inspect
+   * - ``--max-group-reentries``
+     - ``--max-group-reentries 32``; omit it for the default of ``16``.
+     - Only models with regions use it: it bounds how many times one state may re-enter its own group inside one cycle. A model that needs more is refused with exit ``2`` and a ``Hint:`` naming this option; a value below ``1`` is a usage error. Raising it grows the formula.
+     - The refusal ``Failed to compile BMC query <file>: state '...' re-enters its own group more than N times``; no report is produced.
    * - ``--cone-slicing``
      - Explicitly enable conservative slicing; disabled by default.
      - Potentially partial arithmetic and dependencies remain; abstract models skip slicing. More variables do not guarantee a removable cone.

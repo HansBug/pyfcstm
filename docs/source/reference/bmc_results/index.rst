@@ -50,6 +50,7 @@ lines.
 .. cli-ref-option: command=bmc option=--json
 .. cli-ref-option: command=bmc option=--timeout-ms
 .. cli-ref-option: command=bmc option=--max-bound
+.. cli-ref-option: command=bmc option=--max-group-reentries
 .. cli-ref-option: command=bmc option=--cone-slicing
 .. cli-ref-option: command=bmc option=--runtime-safety
 .. cli-ref-option: command=bmc option=--no-runtime-safety
@@ -111,6 +112,14 @@ Both installed entry forms have the same behavior:
      - Creates ``BmcOptions(max_bound=N)``.  A query bound above ``N`` is
        rejected before relation construction as a controlled compile error.
        It does not rewrite or clamp the query bound.
+   * - ``--max-group-reentries``
+     - Integer, ``>= 1``
+     - Unset; the engine default of ``16``
+     - Creates ``BmcOptions(max_group_reentries=N)``.  Only a model with regions
+       is affected: it bounds how many times one state may re-enter its own
+       group inside one cycle.  A model that needs more is refused while the
+       relation is built, as a controlled compile error with exit ``2`` and a
+       ``Hint:`` that names this option.
    * - ``--cone-slicing``
      - Boolean flag
      - Disabled
@@ -289,7 +298,7 @@ user handlers that mutate replay state or variables.
      - Preserved
    * - Internal solve/decode/replay failure
      - Empty
-     - Unexpected-error banner and traceback
+     - Internal-error banner and traceback
      - No partial report
      - Preserved
    * - Output write failure
@@ -327,15 +336,15 @@ is not a process/protocol error: it still emits a complete report.
      - Complete human/JSON report.
      - Consume ``result.outcome``; do not generalize beyond the bound.
    * - ``1``
-     - A deterministic bounded negative verdict, or a controlled input,
-       compile, read, or write error, or an internal failure.
-     - Negative verdict: complete report.  Controlled/internal error:
-       stderr only.
-     - Distinguish report-bearing ``result`` from stderr-only failure.
+     - A deterministic bounded negative verdict.
+     - Complete report.
+     - Consume ``result.outcome``; do not generalize beyond the bound.
    * - ``2``
-     - Click usage error.
-     - Usage on stderr; no report.
-     - Fix missing/unknown options or require positive integers.
+     - No result was produced: a Click usage error, or a controlled input,
+       compile, read, or write error, including a build limit of the model.
+     - Error on stderr; no report.
+     - Fix the option, the file, the query, or raise the limit named by the
+       ``Hint:`` line.
    * - ``3``
      - Solver ``unknown``/``timeout``, feasibility inconclusive, scenario
        infeasible, response horizon ``incomplete``, or a runtime-safety check
@@ -1616,9 +1625,15 @@ replay object contains:
 Replay is a runtime-alignment oracle for the decoded bounded trace.  It is not
 an independent unbounded proof, and success does not validate arbitrary user
 abstract-handler implementations because the CLI uses ``abstract_handlers=None``.
-Only a returned ``BmcReplayResult`` with mismatches produces exit ``4``.  An
-exception before such a result exists is an internal failure, has exit ``1``,
-prints a traceback, and emits no partial JSON/human report.
+Only a returned ``BmcReplayResult`` with mismatches produces exit ``4``.  The
+simulator may refuse a step of a decoded witness that the solver model allowed:
+its search reaches a structural safety limit (for example more than 64 nested
+owners), or, when ``--no-runtime-safety`` skipped the check, it will not evaluate
+an expression such as a modulo by zero.  That refusal is itself a mismatch: its
+path is ``steps[<index>]`` and ``actual`` holds the simulator error class and
+message, so the report is complete and the exit is ``4``.  Any other exception
+before a replay result exists is an internal failure, has exit ``70``, prints a
+traceback, and emits no partial JSON/human report.
 
 .. _bmc-results-region-fields:
 
@@ -1953,21 +1968,21 @@ Diagnostics and build limits
 
    * - Failure
      - Trigger
-     - Observed text (stderr; exit ``1``; stdout empty)
+     - Observed text (stderr; exit ``2``; stdout empty)
    * - ``invalid_start_position``
      - An ``init state(...)`` text that is not a position of the model
-     - ``Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.``
+     - ``Failed to compile BMC query <file>: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.``
    * - ``invalid_active_pattern``
      - An ``active(...)`` text that is not a pattern of the model
-     - ``Failed to compile BMC query: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.``
+     - ``Failed to compile BMC query <file>: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.``
    * - ``expression_too_deep``
      - One expression nests deeper than 100 levels; 100 terms joined by ``&&``
        are accepted, 101 are refused
-     - ``Failed to compile BMC query: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.``
+     - ``Failed to compile BMC query <file>: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.``
    * - Group re-entry limit
      - One owner re-enters its own group more than ``max_group_reentries``
        times inside one cycle on changing values (default 16)
-     - ``BmcBuildError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.``
+     - ``Failed to compile BMC query <file>: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded``, then ``Hint: pass --max-group-reentries N to unroll deeper``
 
 The first three failures come from query files that the commands below write and read (the 100- and 101-term queries are generated by a short script, because they are too long to type):
 
@@ -1984,36 +1999,41 @@ The first three failures come from query files that the commands below write and
 
    $ echo 'init state("Job.Run{Prep: [done], Work: [done]}"); check reach <= 1: true;' > bad_start.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q bad_start.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query bad_start.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 1: active("Job.Run{Zed: Wait}");' > bad_pattern.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q bad_pattern.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.
+   Error: Failed to compile BMC query bad_pattern.fbmcq: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i region_job.fcstm -q deep_100.fbmcq
    BMC reach <= 1: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...
    $ pyfcstm bmc -i region_job.fcstm -q deep_101.fbmcq
-   Failed to compile BMC query: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.
+   Error: Failed to compile BMC query deep_101.fbmcq: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.
    $ echo $?
-   1
+   2
 
-The group re-entry limit has no command-line option.  ``pyfcstm bmc`` takes the
-default of 16, and a model that exceeds it ends in the unexpected-error banner
-with exit ``1`` (the record below shows the first and last line of stderr; the
-traceback between them contains local paths, which ``...`` stands for):
+The group re-entry limit is ``--max-group-reentries`` (default 16).  A model
+that exceeds it is refused while the relation is built, with exit ``2`` and a
+``Hint:`` line that names the option.  Raising the limit helps only a model that
+stops re-entering within it; this one never does, so a larger value is refused
+in the same way:
 
 .. code-block:: console
 
    $ echo 'check reach <= 1: terminated();' > term.fbmcq
    $ pyfcstm bmc -i region_reentry.fcstm -q term.fbmcq
-   Unexpected error found when running pyfcstm!
-   ...
-   _BmcCliInternalError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query term.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
+   $ pyfcstm bmc -i region_reentry.fcstm -q term.fbmcq --max-group-reentries 4
+   Error: Failed to compile BMC query term.fbmcq: state 'Root.Owner' re-enters its own group more than 4 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
+   $ echo $?
+   2
 
 .. literalinclude:: region_reentry.fcstm
    :language: fcstm
@@ -2115,22 +2135,24 @@ where the simulator raises: an evaluation error on a path that dead-ends, or in
 a continuation candidate that a higher-priority candidate blocks, is not an
 error of the relation, while the simulator evaluates it and fails.  The
 runtime-safety check is what reports these cases, so keep it on.  With
-``--no-runtime-safety`` the same query finds a witness and replay raises inside
-the simulator; the command then ends in the unexpected-error banner with exit
-``1``:
+``--no-runtime-safety`` the same query finds a witness and the simulator refuses
+the step that evaluates the failing expression.  The refusal is a replay mismatch
+at ``steps[1]``, so the report is complete, its verdict is untrusted, and the
+exit status is ``4``:
 
 .. code-block:: console
 
    $ pyfcstm bmc -i region_safety.fcstm -q safety.fbmcq --no-runtime-safety
-   Unexpected error found when running pyfcstm!
+   BMC reach <= 2: EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED
    ...
-   SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: ...modulo by zero
+     Mismatch steps[1]: the simulator refused this macro-step: SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: ...modulo by zero
+   ...
    $ echo $?
-   1
+   4
 
-The wording of the Python exception at the end follows the interpreter (the message differs between interpreter versions, including patch versions: ``integer modulo by zero`` and ``integer division or modulo by zero`` are both seen).
+The wording of the simulator message at the end follows the interpreter (the message differs between interpreter versions, including patch versions: ``integer modulo by zero`` and ``integer division or modulo by zero`` are both seen).
 
-Do not read ``exit 1`` there as a property verdict: no result was produced.
+Do not read that exit status as a verdict about the property: the replay did not confirm the witness.
 The same two shapes exist in models without regions, where the runtime-safety
 check also reports them.
 
@@ -2208,18 +2230,18 @@ Error taxonomy
      - Missing primary model, filesystem/permission error, decode error,
        FCSTM grammar error, model validation error
      - Concise stderr beginning with the controlled model operation
-     - ``1``
+     - ``2``
      - No
    * - Controlled query input
      - Missing/read/decode failure for the FBMCQ file
      - Concise stderr
-     - ``1``
+     - ``2``
      - No
    * - Controlled BMC compile input
      - Query parse/bind error, unsupported query, user-caused domain/encoding/
        build validation, ``max_bound`` policy rejection
-     - ``Failed to compile BMC query: ...`` on stderr
-     - ``1``
+     - ``Failed to compile BMC query <file>: ...`` on stderr, with a ``Hint:`` line when an option raises the limit
+     - ``2``
      - No
    * - Deterministic negative verdict
      - No witness for witness polarity, or SAT counterexample
@@ -2239,13 +2261,13 @@ Error taxonomy
    * - Output failure
      - Temporary creation, UTF-8 write, flush/fsync, replace, or cleanup failure
      - ``Failed to write BMC output file ...`` on stderr
-     - ``1``
+     - ``2``
      - No successful report
    * - Internal consistency failure
      - Internal BMC sentinel, solve invariant failure, witness decode exception,
        replay exception, or another unexpected exception
-     - Unexpected-error banner and traceback; bug sentinel retained
-     - ``1``
+     - ``Error: internal error in pyfcstm ...`` banner and traceback; bug sentinel retained
+     - ``70``
      - No
 
 The recognized internal BMC text sentinels are ``internal BMC bug:``,

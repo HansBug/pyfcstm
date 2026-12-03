@@ -1,6 +1,18 @@
 版本说明
 ========
 
+未发布
+------
+
+命令行
+~~~~~~
+
+**你能自己修正的失败，现在以一条受控的错误报告，而不是回溯。** ``generate``\ 、\ ``plantuml``\ 、\ ``visualize``\ 、\ ``simulate``\ 、\ ``inspect``\ 、\ ``bmc`` 和 ``diagram`` 遇到缺失、不可读、无法解码、无法解析或无效的模型文件时，都在标准错误上用同一种形态报告：先是 ``Error: <标题>``\ ，然后每个语法或模型错误各有一个诊断块，带 ``--> 路径:行:列`` 定位行和带标记的源码行，最后可能有一行 ``Hint:``\ 。标准输出保持为空，也不会写出任何东西。\ ``generate`` 还会报告损坏的模板目录（例如把 ``features`` 写成 ``region`` 而不是列表）、渲染失败的模板（给出文件和行号）以及无法写入的输出目录；\ ``plantuml`` 会报告无法写入的输出文件。模板无法渲染含区域模型时的拒绝信息，现在按你写的样子给出模板目录，指向你文件里的第一个区域，不再出现绝对路径和毫无意义的 ``(line N)``\ 。
+
+**有界模型检查在另外三种情况下也以结果或清楚的错误收场。** 模型在一个周期内让某个状态重新进入自己所在分组超过 16 次，或嵌套深度超出展开上限，会以 ``Failed to compile BMC query <文件>: ...`` 报告，退出状态 ``2``\ ；第一种情况的 ``Hint:`` 会指出新增的选项 ``--max-group-reentries N``\ （即 ``BmcOptions.max_group_reentries``\ ），用它调高上限。见证中模拟器拒绝执行的一步（它的搜索触到安全上限，或在使用 ``--no-runtime-safety`` 时拒绝计算模零这样的表达式），现在是 ``steps[<序号>]`` 处的重放不匹配，退出状态 ``4``\ ，不再是回溯。Python 接口会抛出新增的 ``BmcBuildLimitError``\ （\ ``BmcBuildError`` 的子类），名字写在 ``option`` 里；\ ``replay_bmc_witness`` 则返回这条不匹配。
+
+**升级说明：退出状态和错误的第一行变了。** 命令在产出结果之前就停下时，退出状态现在是 ``2``\ （原来是 ``1``\ ）：输入缺失、无法解码、无法解析或无效，模板损坏或拒绝，查询无法编译，输出无法写入。\ ``1`` 留给否定的结果：被违反的 ``bmc`` 性质、带有错误的 ``inspect --collect-errors`` 报告、失败的 ``simulate`` 批处理命令。内部错误以 ``70`` 退出（原来是 ``1``\ ），第一行是 ``Error: internal error in pyfcstm <版本>; this is a bug, please report it at ...``\ ；Ctrl-C 以 ``130`` 退出（原来是 ``7``\ ）。错误写成 ``Error: ...``\ ，警告写成 ``Warning: ...``\ ，而且在终端上也遵守 ``NO_COLOR``\ 。凡是用 ``$? -eq 1`` 判断这些失败、或匹配旧首行（``Failed to parse input DSL file <路径>: Found N errors during parsing:``\ 、\ ``Failed to parse FCSTM model``\ 、\ ``Invalid FCSTM model``\ 、\ ``Failed to compile BMC query:``\ 、\ ``Unexpected error found when running pyfcstm!``\ ）的脚本都要更新。新的形态见 :ref:`cli-error-contract`\ 。\ ``pyfcstm bmc`` 和 ``pyfcstm inspect`` 的 JSON 结果没有变化。
+
 v0.8.0
 ------
 

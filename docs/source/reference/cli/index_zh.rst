@@ -177,10 +177,98 @@
 * ``diagram`` 读取 DSL 并使用打包的共享渲染资源。生成 JSON 和 HTML 不需要 MiniRacer、Node、PlantUML 或网络渲染器。
 * ``visualize`` 先构造 PlantUML 源码，再调用 ``plantumlcli``；本地渲染可能需要 Java 和 PlantUML jar，远程渲染
   需要可访问的 PlantUML 服务。
-* 大多数成功命令以 ``0`` 退出。有界模型检查还用 ``1``、``3``、``4`` 分别表示有界性质
-  否定结论、无定论和重放不匹配。Click 参数错误、缺失文件、解析错误、模型验证错误、渲染失败和策略拒绝会产生非零退出码。
-* 面向用户的进度和成功消息写入标准输出；Click 格式化的错误写入标准错误。
+* 退出状态遵循同一份约定，见下面的 :ref:`cli-error-contract`\ ：``0`` 表示成功，``1`` 表示命令已产出结果而结果是否定的，
+  ``2`` 表示命令在产出结果之前就停下了，``70`` 表示内部错误。有界模型检查另外用 ``3``、``4``、``5`` 表示无定论、
+  重放不匹配和可达的运行时错误。
+* 面向用户的进度和成功消息写入标准输出；错误写入标准错误。
 * 写文件命令只创建或替换请求的输出路径或目录。这里唯一会有意删除已有输出目录内容的选项是 ``generate --clear``。
+
+.. _cli-error-contract:
+
+错误报告与退出状态
+------------------
+
+用户自己造成、也能自己修正的失败，一律以文本报告，不会出现 Python 回溯。凡是读取模型、模板目录或查询、或者写出结果的命令，
+都用同一种形态把这类失败写到标准错误，标准输出保持为空：
+
+.. code-block:: console
+
+   $ printf 'state Root {\n' > broken.fcstm
+   $ pyfcstm plantuml -i broken.fcstm
+   Error: Failed to parse input DSL file broken.fcstm
+   [ERROR] syntax error
+   ...
+     --> broken.fcstm:2:1
+   ...
+   $ echo $?
+   2
+
+第一行是 ``Error: <标题>``\ ，其中的文件名与命令行里写的一致。原因在源文件里有位置时，后面跟一个诊断块：``[ERROR] <诊断码>`` 行、
+消息、``--> 路径:行:列`` 定位行和带标记的源码行。若有 ``Hint:`` 行，它排在最后，说明应当改什么。警告以同样的方式使用 ``Warning:``\ 。
+
+.. list-table:: 每个命令的退出状态
+   :header-rows: 1
+   :widths: 10 45 45
+
+   * - 状态
+     - 含义
+     - 典型原因
+   * - ``0``
+     - 命令产出了结果，并且结果是肯定的。
+     - 渲染出的文件、没有错误的报告、成立的有界性质。
+   * - ``1``
+     - 命令产出了结果，但结果是否定的。
+     - 被违反的有界性质、带有错误的 ``inspect --collect-errors`` 报告、失败的 ``simulate`` 批处理命令。
+   * - ``2``
+     - 命令在产出结果之前就停下了，所以什么都没有写出。Click 的用法错误也是这个状态。
+     - 缺失、无法解码或无法解析的输入文件，无效的模型，损坏或不受支持的模板，\ ``bmc`` 的模型上限，无法写入的输出路径。
+   * - ``3``、``4``、``5``
+     - 仅 ``bmc``：无定论、证据与重放不匹配、可达的运行时错误。
+     - 见 :doc:`/reference/bmc_results/index_zh`\ 。
+   * - ``70``
+     - 内部错误。第一行写明已安装的版本和问题追踪地址，随后是回溯。
+     - pyfcstm 自身的缺陷，请报告。
+   * - ``130``
+     - 命令被 Ctrl-C 中断。
+     - ``Warning: Interrupted.``
+
+.. list-table:: 凡是读取模型的命令都会报告的失败
+   :header-rows: 1
+   :widths: 40 60
+
+   * - 标题
+     - 原因
+   * - ``Input DSL file not found: <路径>``
+     - 路径不存在。
+   * - ``Failed to read input DSL file <路径>: <原因>``
+     - 路径是目录，或者不可读。
+   * - ``Failed to decode input DSL file <路径>: <原因>``
+     - 没有任何受支持的文本编码能解码该文件的字节。
+   * - ``Failed to parse input DSL file <路径>``
+     - 语法错误；每个错误各有一个带位置的诊断块。
+   * - ``Invalid state machine model in <路径>``
+     - 文本能解析但描述了无效的模型，包括无法解析的 ``import``\ ；每个问题各有一个诊断块。
+
+``generate`` 另外报告模板和输出的失败：
+
+.. list-table:: ``generate`` 特有的失败
+   :header-rows: 1
+   :widths: 40 60
+
+   * - 标题
+     - 原因
+   * - ``Invalid template directory <目录>: <原因>``
+     - 目录或其 ``config.yaml`` 缺失、不是合法 YAML、没有通过渲染器的检查（未知键、格式错误的 ``features`` 列表、
+       格式错误的样式表），或声明了无法解析的导入。
+   * - ``Template directory <目录> cannot render this model``
+     - 模型声明了区域，而模板没有在 ``features`` 下列出 ``region``；路径与命令行里写的一致。
+   * - ``Failed to render template directory <目录>: <文件>:<行>: <原因>``
+     - 目录中的某个模板有语法错误，或在渲染时失败。
+   * - ``Failed to write generated output under <目录>: <原因>``
+     - 输出目录无法创建或写入。
+
+``plantuml``、``visualize``、``inspect``、``bmc`` 和 ``diagram`` 把无法写入的输出路径报告为
+``Failed to write ... <路径>: <原因>``\ 。
 
 参考级命令示例
 --------------
@@ -715,7 +803,7 @@ JSON 写入标准输出，其余格式都需要 ``-o``；HTML 写到请求路径
    * - ``generate``
      - 用 ``python``、``c``、``c_poll``、``cpp``、``cpp_poll`` 渲染。模板目录必须在 ``config.yaml`` 的 ``features`` 下列出 ``region``。
      - 生成文件与其他模型相同。被拒绝的运行不写任何文件：输出目录不会被创建。
-     - ``0``；遇到下面的拒绝为 ``1``。
+     - ``0``；遇到下面的拒绝为 ``2``。
    * - ``plantuml``
      - 输出 PlantUML 源码。
      - 区域是并发分区：以注释 ``**region N: Name**`` 开头（``N`` 按书写顺序从 1 数起），同一拥有者的分区之间用 ``--`` 隔开。
@@ -733,8 +821,8 @@ JSON 写入标准输出，其余格式都需要 ``-o``；HTML 写到请求路径
 
 ``generate`` 的拒绝：
 
-* 自定义模板的 ``config.yaml`` 没有 ``features`` 列表，或列表里没有 ``region``，只要模型声明了区域就会在写任何文件之前被拒绝。错误写到标准错误，退出状态 ``1``，由四部分组成：
-  指出模板目录的句子，区域个数和第一个区域，写给模板作者的一段（只有模板真的会渲染区域时才列出 ``features: [region]``），以及写给模型作者的一段（列出支持区域的内置模板，并给出一条使用其中之一的命令）。
+* 自定义模板的 ``config.yaml`` 没有 ``features`` 列表，或列表里没有 ``region``，只要模型声明了区域就会在写任何文件之前被拒绝。错误写到标准错误，退出状态 ``2``，由四部分组成：
+  指出模板目录（与命令行里写的一致）的标题，指向第一个区域的诊断块，写给模板作者的一段（只有模板真的会渲染区域时才列出 ``features: [region]``），以及写给模型作者的一段（列出支持区域的内置模板，并给出一条使用其中之一的命令）。区域个数写在这些段落之前。
 * 同一个模板渲染不含区域的模型时与以前一样。内置模板从不被拒绝。
 * 列出 ``region`` 是模板作者的承诺；命令行不检查模板是否正确渲染区域。见 :doc:`/reference/template_config/index_zh`。
 
@@ -892,10 +980,12 @@ BMC 步骤用到的两个查询：
 .. code-block:: console
 
    $ pyfcstm generate -i controller.fcstm -t plain_template -o out_plain
-   generate with template directory '...plain_template' does not support region models yet. (line 12)
+   Error: Template directory plain_template cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'plain_template' does not support region models yet.
    ...
    $ echo $?
-   1
+   2
    $ test -e out_plain || echo "out_plain was not created"
    out_plain was not created
    $ pyfcstm bmc -i controller_swapped.fcstm -q motor_needs_permit.fbmcq
@@ -908,7 +998,7 @@ BMC 步骤用到的两个查询：
    $ echo $?
    1
 
-第一条命令是拒绝：退出状态 ``1``，且没有输出目录。第二条命令用同一个性质检查调换了区域顺序的控制器：``Motion`` 先于 ``Safety`` 运行，看到的是上一个周期的许可，
+第一条命令是拒绝：退出状态 ``2``，且没有输出目录。第二条命令用同一个性质检查调换了区域顺序的控制器：``Motion`` 先于 ``Safety`` 运行，看到的是上一个周期的许可，
 所以电机可能在 ``permit == 0`` 时运行；否定结论以 ``1`` 退出，见证已被回放。
 
 命令证据卡片
@@ -1356,6 +1446,10 @@ BMC 步骤用到的两个查询：
      - 合法写法
      - 边界或反例
      - 应检查的证据
+   * - ``--max-group-reentries``
+     - ``--max-group-reentries 32``；不写则取默认值 ``16``。
+     - 只对含区域的模型起作用：它限制一个状态在一个周期内可以重新进入自己所在分组的次数。模型需要的次数更多时，命令以 ``2`` 退出，并给出指向本选项的 ``Hint:``\ ；小于 ``1`` 的值是用法错误。调大它会让公式变大。
+     - 拒绝信息 ``Failed to compile BMC query <文件>: state '...' re-enters its own group more than N times``\ ；不会产出报告。
    * - ``--cone-slicing``
      - 显式启用保守切片；默认关闭。
      - 危险运算及其依赖保留；含 abstract 动作的模型跳过切片。变量多不代表一定可切。

@@ -22,6 +22,7 @@ def test_bmc_public_api_exports_exact_names():
         "InvalidBmcEncoding",
         "InvalidBmcDomain",
         "BmcBuildError",
+        "BmcBuildLimitError",
         "parse_bmc_query",
         "parse_bmc_num_expression",
         "parse_bmc_cond_expression",
@@ -423,6 +424,7 @@ def test_submodule_all_exports_are_exact():
         "InvalidBmcEncoding",
         "InvalidBmcDomain",
         "BmcBuildError",
+        "BmcBuildLimitError",
     }
     assert set(ast.__all__) == {
         "BmcExpr",

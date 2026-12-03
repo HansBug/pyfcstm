@@ -9,6 +9,7 @@ import pytest
 
 from pyfcstm.bmc import (
     BmcBuildError,
+    BmcBuildLimitError,
     BmcDomain,
     MacroExpansionOptions,
     init_source,
@@ -271,16 +272,18 @@ def test_expansion_safety_limits_fail_closed():
     )
     domain = build_bmc_domain(model, bound=1)
 
-    with pytest.raises(BmcBuildError, match="micro-step"):
+    with pytest.raises(BmcBuildLimitError, match="micro-step") as micro:
         expand_macro_step_cases(
             init_source(domain),
             MacroExpansionOptions(max_micro_steps=1),
         )
-    with pytest.raises(BmcBuildError, match="stack-depth"):
+    assert micro.value.option == "max_micro_steps"
+    with pytest.raises(BmcBuildLimitError, match="stack-depth") as depth:
         expand_macro_step_cases(
             stable_leaf_source(domain, "Root.Parent.Child"),
             MacroExpansionOptions(max_stack_depth=1),
         )
+    assert depth.value.option == "max_stack_depth"
 
 
 @pytest.mark.unittest

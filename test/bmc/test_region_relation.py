@@ -9,6 +9,7 @@ from pyfcstm.bmc import (
     STATE_INIT_ID,
     STATE_TERMINATE_ID,
     BmcBuildError,
+    BmcBuildLimitError,
     BmcEngine,
     build_bmc_core_formula,
     check_runtime_safety,
@@ -514,8 +515,12 @@ class TestNestedAndRepeatedGroups:
             O -> Done;
         }
         """
-        with pytest.raises(BmcBuildError, match="re-enters its own group more than"):
+        with pytest.raises(BmcBuildLimitError, match="re-enters its own group more than") as raised:
             core_of(text, 1)
+        # The error names the option that raises the limit, so a caller can say so.
+        assert raised.value.option == "max_group_reentries"
+        assert "raise BmcOptions.max_group_reentries" in str(raised.value)
+        assert "BmcOptions" not in raised.value.summary
 
     SIX_LAPS = """
     def int n = 0;
@@ -540,7 +545,7 @@ class TestNestedAndRepeatedGroups:
         if built:
             assert build_bmc_core_formula(context).region_steps
         else:
-            with pytest.raises(BmcBuildError, match="BmcOptions.max_group_reentries"):
+            with pytest.raises(BmcBuildLimitError, match="BmcOptions.max_group_reentries"):
                 build_bmc_core_formula(context)
 
     @pytest.mark.parametrize("value", [0, -1, 2.5, True, "16"])

@@ -252,10 +252,13 @@ def _render_or_fail(
     except jinja2.TemplateError as err:
         # TemplateSyntaxError, UndefinedError, TemplateNotFound and friends:
         # a template of the directory is wrong, not the model.
-        where = ""
         template_name = getattr(err, "name", None)
-        if template_name:
-            where = "%s%s: " % (template_name, ":%s" % err.lineno if getattr(err, "lineno", None) else "")
+        lineno = getattr(err, "lineno", None)
+        where = (
+            "%s%s: " % (template_name, ":%s" % lineno if lineno else "")
+            if template_name
+            else ""
+        )
         raise ClickErrorException(
             "Failed to render template directory %s: %s%s"
             % (template_dir, where, err.message or err)

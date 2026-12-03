@@ -47,45 +47,46 @@ from ..utils.validate import ModelDiagnostic, ModelValidationError, Span
 _PLAIN = HumanRenderOptions(color_enabled=False)
 
 
+#: Where each position-bearing parser failure points, as ``(code, (line, column))``
+#: with one-based coordinates. ANTLR counts columns from 0, the documentation
+#: errors already count from 1 in one case and from 0 in the other.
+_GRAMMAR_ITEM_ANCHORS = {
+    SyntaxFailError: (
+        'syntax error',
+        lambda item: (item.line, item.column + 1),
+    ),
+    MalformedModelDocumentation: (
+        'malformed documentation',
+        lambda item: (item.line, item.column),
+    ),
+    DuplicateModelDocumentation: (
+        'duplicate documentation',
+        lambda item: (item.leading_token.line, item.leading_token.column + 1),
+    ),
+}
+
+
 def _grammar_item_diagnostic(item: GrammarItemError) -> ModelDiagnostic:
     """
     Describe one parser failure as a diagnostic that can be drawn with an excerpt.
 
     :param item: One entry of :attr:`pyfcstm.dsl.error.GrammarParseError.errors`.
     :type item: pyfcstm.dsl.error.GrammarItemError
-    :return: A diagnostic whose span is one-based, or without a span when the
-        parser did not report a position.
+    :return: A diagnostic whose span is one-based. The ambiguity, full-context,
+        context-sensitivity and unfinished-parse reports carry no usable
+        position and become a diagnostic without a span.
     :rtype: pyfcstm.utils.validate.ModelDiagnostic
     """
-    if isinstance(item, SyntaxFailError):
-        # ANTLR counts columns from 0; diagnostics count from 1.
-        return ModelDiagnostic(
-            code='syntax error',
-            severity='error',
-            message=item.msg,
-            span=Span(line=item.line, column=item.column + 1),
-        )
-    if isinstance(item, MalformedModelDocumentation):
-        # The exception already converted its column to one-based.
-        return ModelDiagnostic(
-            code='malformed documentation',
-            severity='error',
-            message=str(item),
-            span=Span(line=item.line, column=item.column),
-        )
-    if isinstance(item, DuplicateModelDocumentation):
-        return ModelDiagnostic(
-            code='duplicate documentation',
-            severity='error',
-            message=str(item),
-            span=Span(
-                line=item.leading_token.line,
-                column=item.leading_token.column + 1,
-            ),
-        )
-    # Ambiguity, full-context, context-sensitivity and unfinished-parse reports
-    # carry no usable position.
-    return ModelDiagnostic(code='parse error', severity='error', message=str(item))
+    code, anchor = _GRAMMAR_ITEM_ANCHORS.get(
+        type(item), ('parse error', lambda _item: None)
+    )
+    position = anchor(item)
+    return ModelDiagnostic(
+        code=code,
+        severity='error',
+        message=item.msg if isinstance(item, SyntaxFailError) else str(item),
+        span=Span(line=position[0], column=position[1]) if position else None,
+    )
 
 
 def _input_failure(path: str, err: Exception) -> ClickErrorException:
@@ -208,14 +209,11 @@ def model_input(input_code_file) -> Iterator[str]:
         raise _input_failure(path, err)
     except ModelValidationError as err:
         # Contract violations after a valid parse, including a failed import.
-        if err.diagnostics:
-            detail = diagnostic_detail(
-                err.diagnostics, source_text=text, input_path=path
-            )
-        else:
-            detail = err.msg
         raise ClickErrorException(
-            'Invalid state machine model in %s' % path, detail=detail
+            'Invalid state machine model in %s' % path,
+            detail=diagnostic_detail(
+                err.diagnostics, source_text=text, input_path=path
+            ),
         )
 
 

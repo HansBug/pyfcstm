@@ -454,3 +454,53 @@ def test_bmc_with_runtime_safety_the_same_model_is_a_reported_runtime_error(tmp_
     assert result.exitcode == 5
     assert 'RUNTIME ERROR REACHABLE WITHIN BOUND' in result.stdout
     assert result.stderr == ''
+
+
+# --- rarer parser failures and imported files -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    'text, code, location',
+    [
+        ('/* outer /* inner */\nstate Root;\n', 'malformed documentation', ':1:1'),
+        (
+            'state Root {\n    /* lead */ enter abstract X /* trail */;\n}\n',
+            'duplicate documentation',
+            ':2:5',
+        ),
+    ],
+)
+def test_documentation_errors_point_at_the_documentation(text, code, location, tmp_path):
+    source = _write(tmp_path, 'doc.fcstm', text)
+    result = _run('plantuml', '-i', source)
+    lines = _assert_controlled(result, 'Failed to parse input DSL file %s' % source)
+    assert '[ERROR] %s' % code in lines
+    assert '  --> %s%s' % (source, location) in lines
+
+
+def test_a_refusal_caused_by_an_imported_file_names_that_file(tmp_path):
+    child = _write(
+        tmp_path,
+        'child.fcstm',
+        'state Root {\n    region A { [*] -> X; state X; }\n}\n',
+    )
+    source = _write(
+        tmp_path,
+        'main.fcstm',
+        'state Root { import "./child.fcstm" as C; [*] -> C; }\n',
+    )
+    template = _template(tmp_path, 'plain', '{}\n', **{'machine.txt.j2': 'x\n'})
+    result = _run('generate', '-i', source, '-t', template, '-o', tmp_path / 'out')
+    lines = _assert_controlled(result, 'Template directory %s cannot render this model' % template)
+    assert '[ERROR] E_UNSUPPORTED_FEATURE' in lines
+    assert '  --> %s:2:5' % child in lines
+    # The excerpt of main.fcstm would show the wrong text, so none is drawn.
+    assert not any(line.lstrip().startswith('2 |') for line in lines)
+
+
+def test_a_template_failure_without_a_line_still_names_the_file(tmp_path):
+    source = _write(tmp_path, 'machine.fcstm', MODEL_OK)
+    template = _template(tmp_path, 'bad', '{}\n', **{'machine.txt.j2': '{{ nosuchfunc(1) }}\n'})
+    result = _run('generate', '-i', source, '-t', template, '-o', tmp_path / 'out')
+    lines = _assert_controlled(result, 'Failed to render template directory %s: machine.txt.j2: ' % template)
+    assert "'nosuchfunc' is undefined" in lines[0]

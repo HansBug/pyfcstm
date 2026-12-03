@@ -437,7 +437,7 @@
    $ echo $?
    2
 
-诊断码是 ``invalid_start_position``\ ，退出码为 1，不写出 JSON 结果。不是模型中位置的配置文本（例如 ``Root.Job{A: Nope}``\ ）也用同一个诊断码拒绝，而指向不存在状态的普通路径用 ``unknown_state`` 拒绝。
+诊断码是 ``invalid_start_position``\ ，退出码为 2，不写出 JSON 结果。不是模型中位置的配置文本（例如 ``Root.Job{A: Nope}``\ ）也用同一个诊断码拒绝，而指向不存在状态的普通路径用 ``unknown_state`` 拒绝。
 
 6. 模式与调用快照观察机器，而不构造它
 -------------------------------------
@@ -593,7 +593,7 @@
    max_group_reentries=7: built
    max_group_reentries=6: BmcBuildError: state 'Root.Spin' re-enters its own group more than 6 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
 
-7 允许六圈，默认值 16 也允许；6 少一次，错误里写明了拥有者、上限和选项。第二个模型 ``spin.fcstm`` 用输入来限制圈数，所以任何上限都不够。通过命令行，同一个错误表现为意外错误横幅和退出码 1，因为命令目前还没有把这个构建错误转成受控的诊断。这是负例；不要照抄这个模型。
+7 允许六圈，默认值 16 也允许；6 少一次，错误里写明了拥有者、上限和选项。第二个模型 ``spin.fcstm`` 用输入来限制圈数，所以任何上限都不够。通过命令行，同一个错误表现为 ``Error: Failed to compile BMC query ...`` 加一条提示（用 ``--max-group-reentries`` 提高上限），退出码为 2。这是负例；不要照抄这个模型。
 
 .. literalinclude:: spin.fcstm
    :language: fcstm
@@ -633,7 +633,7 @@
    50 terms: compiled
    150 terms: InvalidBmcQuery: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.
 
-五十项能编译；一百五十项在编译时被拒绝。通过命令行，同一个拒绝表现为以 ``Failed to compile BMC query: expression_too_deep ...`` 开头的一行，退出码为 1，没有轨迹。
+五十项能编译；一百五十项在编译时被拒绝。通过命令行，同一个拒绝表现为以 ``Failed to compile BMC query: expression_too_deep ...`` 开头的一行，退出码为 2，没有轨迹。
 
 9. 与仿真器已知的差异
 ---------------------
@@ -712,7 +712,7 @@
    $ echo $?
    4
 
-默认情况下两个模型都报告 ``RUNTIME ERROR REACHABLE WITHIN BOUND``\ ，退出码为 5，并给出失败的操作和运行时复现了该错误的确认。使用 ``--no-runtime-safety`` 时这项检查被跳过，\ ``dead_end.fcstm`` 上的命令以仿真器自己的 ``SimulationRuntimeExpressionError`` 结束而不是给出结论：它打印意外错误横幅，退出码是 1 而不是 5。省略的回溯帧从命令的见证回放进入仿真器；页面没有显示见证本身。只有在确认模型不会除以零或越界时才关闭这项检查；之后的结果依赖这个假设。
+默认情况下两个模型都报告 ``RUNTIME ERROR REACHABLE WITHIN BOUND``\ ，退出码为 5，并给出失败的操作和运行时复现了该错误的确认。使用 ``--no-runtime-safety`` 时这项检查被跳过，\ ``dead_end.fcstm`` 上的命令不给出结论：仿真器拒绝了见证，所以报告是 ``EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED``\ ，退出码是 4 而不是 5。不一致那一行点出仿真器自己的 ``SimulationRuntimeExpressionError``。只有在确认模型不会除以零或越界时才关闭这项检查；之后的结果依赖这个假设。
 
 10. 公式台账
 ------------

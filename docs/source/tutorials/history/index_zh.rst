@@ -318,7 +318,7 @@
 
 第一份报告与 ``charger_restart.fcstm`` 一样只有三条警告，说明历史没有带来新的诊断。报告列出你声明的三个变量，没有任何 ``__hist_*`` 变量。
 
-这份副本就是需要学会辨认的错误。\ ``Session.[H*]``\ 要求深历史，但 ``Session`` 已经不再声明它，所以检查命令在这条转换上报告 ``E_HISTORY_TARGET_UNDECLARED``\ ，并以状态码 1 退出。\ ``pyfcstm simulate``\ 、\ ``pyfcstm generate``\ 和 ``pyfcstm bmc`` 也会拒绝同一个模型，因为历史从不会被隐式提供。有两种修复方式：
+这份副本就是需要学会辨认的错误。\ ``Session.[H*]``\ 要求深历史，但 ``Session`` 已经不再声明它，所以检查命令在这条转换上报告 ``E_HISTORY_TARGET_UNDECLARED``\ ，并以状态码 2 退出。\ ``pyfcstm simulate``\ 、\ ``pyfcstm generate``\ 和 ``pyfcstm bmc`` 也会拒绝同一个模型，因为历史从不会被隐式提供。有两种修复方式：
 
 * 如果恢复应当精确回到被打断的阶段，把 ``[H*] -> Authenticating;`` 放回 ``Session``\ ；
 * 如果恢复应当从头开始，改写成 ``Fault -> Session :: Cleared;``\ 。

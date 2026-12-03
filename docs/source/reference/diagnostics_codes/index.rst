@@ -146,9 +146,18 @@ The catalog below describes each code. This section runs the region-related code
    $ echo $?
    2
    $ pyfcstm inspect -i region_diag_history_boundary.fcstm.txt
-   Invalid state machine model in region_diag_history_boundary.fcstm.txt: Invalid region structure at Root.P (history_boundary). (line 2)
+   Error: Invalid state machine model in region_diag_history_boundary.fcstm.txt
+   [ERROR] E_REGION_STRUCTURE
+     Invalid region structure at Root.P (history_boundary).
+     --> region_diag_history_boundary.fcstm.txt:2:5
+      |
+    1 | state Root {
+    2 |     state P {
+      |     ^
+    3 |         [*] -> A;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_empty_region_fixed.fcstm
    ...
      regions: 1
@@ -204,10 +213,18 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
    $ echo $?
    2
    $ pyfcstm inspect -i region_diag_owner_transition.fcstm.txt
-   Failed to parse input DSL file region_diag_owner_transition.fcstm.txt: Found 1 errors during parsing:
-   Error 1: Syntax error at line 3, column 4, near '[*]': Unexpected token '[*]'
+   Error: Failed to parse input DSL file region_diag_owner_transition.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token '[*]'
+     --> region_diag_owner_transition.fcstm.txt:3:5
+      |
+    2 |     region R { state Idle; [*] -> Idle; }
+    3 |     [*] -> R;
+      |     ^
+    4 | }
+      |
    $ echo $?
-   1
+   2
 
 ``E_DUPLICATE_REGION`` is per owner. The first model declares ``A`` twice under ``Root`` and is rejected; the second declares ``A`` under both ``Root.P`` and ``Root.Q`` and is accepted with three regions.
 
@@ -265,17 +282,44 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
    $ echo $?
    2
    $ pyfcstm inspect -i region_diag_active_invalid_path.fcstm.txt
-   Invalid state machine model in region_diag_active_invalid_path.fcstm.txt: Invalid active query 'Other.A' (invalid_path). (line 2)
+   Error: Invalid state machine model in region_diag_active_invalid_path.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Other.A' (invalid_path).
+     --> region_diag_active_invalid_path.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Other.A")] { } } }
+      |                            ^^^^^^^^^^^^^^^^^
+    3 |     [*] -> A;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_region.fcstm.txt
-   Invalid state machine model in region_diag_active_region.fcstm.txt: Invalid active query 'Root.P.R' (region). (line 2)
+   Error: Invalid state machine model in region_diag_active_region.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Root.P.R' (region).
+     --> region_diag_active_region.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Root.P.R")] { } } }
+      |                            ^^^^^^^^^^^^^^^^^^
+    3 |     state P {
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_pseudo.fcstm.txt
-   Invalid state machine model in region_diag_active_pseudo.fcstm.txt: Invalid active query 'Root.G' (pseudo). (line 2)
+   Error: Invalid state machine model in region_diag_active_pseudo.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Root.G' (pseudo).
+     --> region_diag_active_pseudo.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Root.G")] { } } }
+      |                            ^^^^^^^^^^^^^^^^
+    3 |     pseudo state G;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_ok.fcstm
    [WARN] FCSTM Inspect Report: region_diag_active_ok.fcstm
    ...

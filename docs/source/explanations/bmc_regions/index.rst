@@ -871,8 +871,8 @@ Python API.  The command line has no option for the limit.
 Seven allows six laps and the default 16 allows it too; six is one too few, and the
 error names the owner, the limit and the option.  The second model, ``spin.fcstm``,
 bounds its laps by an input, so no limit is enough.  Through the command line the
-same error appears as an unexpected-error banner and exit status 1, because the
-command does not yet turn this build error into a controlled diagnostic.  This is a
+same error appears as ``Error: Failed to compile BMC query ...`` with a hint to pass
+``--max-group-reentries`` and exit status 2.  This is a
 negative example; do not copy the model.
 
 .. literalinclude:: spin.fcstm
@@ -927,7 +927,7 @@ Three more limits are separate from this one.
 
 Fifty terms compile; one hundred and fifty terms are refused at compile time.
 Through the command line the same refusal is the line ``Failed to compile BMC
-query: expression_too_deep ...`` with exit status 1 and no trace.
+query: expression_too_deep ...`` with exit status 2 and no trace.
 
 9. Known differences from the simulator
 ----------------------------------------
@@ -1022,11 +1022,10 @@ The two queries are one line each.
 With the default, both models report ``RUNTIME ERROR REACHABLE WITHIN BOUND`` with
 exit status 5, the failing operation, and the confirmation that the runtime
 reproduced the error.  With ``--no-runtime-safety`` the check is skipped and the
-command on ``dead_end.fcstm`` ends with the simulator's own
-``SimulationRuntimeExpressionError`` instead of a verdict: it prints the
-unexpected-error banner and exits with 1, not with 5.  The elided traceback
-frames lead from the command's witness replay into the simulator; the page does
-not show the witness itself.  Turn the check off only when you know the model cannot divide or index
+command on ``dead_end.fcstm`` ends without a verdict: the simulator refuses the
+witness, so the report is ``EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED`` and the
+status is 4, not 5.  The mismatch line names the simulator's own
+``SimulationRuntimeExpressionError``.  Turn the check off only when you know the model cannot divide or index
 out of range; the result then depends on that assumption.
 
 10. Equation ledger

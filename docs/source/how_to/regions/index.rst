@@ -667,7 +667,7 @@ reads the files as they are.  The seven models:
 
 **Command or code.** Run ``pyfcstm inspect -i err_<name>.fcstm.txt --color never``
 on each model.  These are negative examples; do not copy the models.  Every
-command exits with code 1:
+command exits with status 2:
 
 .. code-block:: console
 
@@ -686,34 +686,112 @@ command exits with code 1:
    $ echo $?
    2
    $ pyfcstm inspect -i err_mixed_children.fcstm.txt --color never
-   Failed to parse input DSL file err_mixed_children.fcstm.txt: Found 2 errors during parsing:
-   Error 1: Syntax error at line 4, column 4, near 'region': Unexpected token 'region'
-   Error 2: Syntax error at line 8, column 0, near '}': Extra closing brace - check for mismatched braces
+   Error: Failed to parse input DSL file err_mixed_children.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'region'
+     --> err_mixed_children.fcstm.txt:4:5
+      |
+    3 |     state Plain;
+    4 |     region R {
+      |     ^
+    5 |         [*] -> X;
+      |
+
+   [ERROR] syntax error
+     Extra closing brace - check for mismatched braces
+     --> err_mixed_children.fcstm.txt:8:1
+      |
+    7 |     }
+    8 | }
+      | ^
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i err_empty_region.fcstm.txt --color never
-   Invalid state machine model in err_empty_region.fcstm.txt: Invalid region structure at Root.R (empty_region). (line 2)
+   Error: Invalid state machine model in err_empty_region.fcstm.txt
+   [ERROR] E_REGION_STRUCTURE
+     Invalid region structure at Root.R (empty_region).
+     --> err_empty_region.fcstm.txt:2:5
+      |
+    1 | state Root {
+    2 |     region R {
+      |     ^
+    3 |     }
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i err_duplicate_region.fcstm.txt --color never
-   Invalid state machine model in err_duplicate_region.fcstm.txt: Duplicate region 'R' in Root. (line 6)
+   Error: Invalid state machine model in err_duplicate_region.fcstm.txt
+   [ERROR] E_DUPLICATE_REGION
+     Duplicate region 'R' in Root.
+     --> err_duplicate_region.fcstm.txt:6:5
+      |
+    5 |     }
+    6 |     region R {
+      |     ^
+    7 |         [*] -> Y;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i err_active_region.fcstm.txt --color never
-   Invalid state machine model in err_active_region.fcstm.txt: Invalid active query 'Root.S' (region). (line 6)
+   Error: Invalid state machine model in err_active_region.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Root.S' (region).
+     --> err_active_region.fcstm.txt:6:22
+      |
+    5 |         state X;
+    6 |         X -> Y : if [active("Root.S")];
+      |                      ^^^^^^^^^^^^^^^^
+    7 |         state Y;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i err_history_owner.fcstm.txt --color never
-   Invalid state machine model in err_history_owner.fcstm.txt: Invalid region structure at Root.Owner (history_boundary). (line 3)
+   Error: Invalid state machine model in err_history_owner.fcstm.txt
+   [ERROR] E_REGION_STRUCTURE
+     Invalid region structure at Root.Owner (history_boundary).
+     --> err_history_owner.fcstm.txt:3:5
+      |
+    2 |     [*] -> Owner;
+    3 |     state Owner {
+      |     ^
+    4 |         [H] -> A;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i err_region_in_region.fcstm.txt --color never
-   Failed to parse input DSL file err_region_in_region.fcstm.txt: Found 3 errors during parsing:
-   Error 1: Syntax error at line 3, column 8, near 'region': Unexpected token 'region'
-   Error 2: Syntax error at line 3, column 21, near '{': Invalid syntax - check for missing semicolons, braces, or operators
-   Error 3: Syntax error at line 7, column 8, near '[*]': Unexpected token '[*]'
+   Error: Failed to parse input DSL file err_region_in_region.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'region'
+     --> err_region_in_region.fcstm.txt:3:9
+      |
+    2 |     region R {
+    3 |         region Inner {
+      |         ^
+    4 |             [*] -> X;
+      |
+
+   [ERROR] syntax error
+     Invalid syntax - check for missing semicolons, braces, or operators
+     --> err_region_in_region.fcstm.txt:3:22
+      |
+    2 |     region R {
+    3 |         region Inner {
+      |                      ^
+    4 |             [*] -> X;
+      |
+
+   [ERROR] syntax error
+     Unexpected token '[*]'
+     --> err_region_in_region.fcstm.txt:7:9
+      |
+    6 |         }
+    7 |         [*] -> Y;
+      |         ^
+    8 |         state Y;
+      |
    $ echo $?
-   1
+   2
 
 The table lists the mistake behind each report and its fix.
 
@@ -748,7 +826,7 @@ The table lists the mistake behind each report and its fix.
 
 ``pyfcstm inspect`` writes these failures to stderr and leaves stdout empty.
 
-**Expected signal.** Every command exits with code 1 and prints one of the
+**Expected signal.** Every command exits with status 2 and prints one of the
 reports above, as the block shows.
 
 **File side effect.** None.

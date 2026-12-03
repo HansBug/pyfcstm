@@ -386,7 +386,7 @@ history added no finding. It lists the three variables you declared and no
 
 The copy is the mistake to recognize. ``Session.[H*]`` asks for deep
 history, but ``Session`` no longer declares it, so inspect reports
-``E_HISTORY_TARGET_UNDECLARED`` at the transition and exits with status 1.
+``E_HISTORY_TARGET_UNDECLARED`` at the transition and exits with status 2.
 ``pyfcstm simulate``, ``pyfcstm generate`` and ``pyfcstm bmc`` refuse the same
 model, because history is never provided implicitly. Repair it in one of two
 ways:

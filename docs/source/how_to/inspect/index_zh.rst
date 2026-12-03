@@ -348,10 +348,17 @@ Inspect 任务指南
    2
    $ printf 'state A { state X; state X; [*] -> X; }\n' > dup.fcstm
    $ pyfcstm inspect -i dup.fcstm --format json
-   Invalid state machine model in dup.fcstm: Duplicate state name in namespace 'A':
-   ...
+   Error: Invalid state machine model in dup.fcstm
+   [ERROR] E_DUPLICATE_STATE
+     Duplicate state name in namespace 'A':
+   state X;
+     --> dup.fcstm:1:20
+      |
+    1 | state A { state X; state X; [*] -> X; }
+      |                    ^^^^^^^^
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i docs/source/tutorials/inspect/inspect_diagnostics.fcstm \
        --format json -o inspect-ok.json
    $ echo $?

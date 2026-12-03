@@ -878,8 +878,8 @@ table above is its output, transcribed.
 Nesting is limited by a fixed safety limit rather than by time. Owners nested 64
 levels deep with two regions each (128 regions) finished in 8.7 s. At 96 levels
 the witness replay stops at the simulator's group-initialization limit of 64
-groups (and ``pyfcstm bmc`` ends with exit status 1 and an unexpected-error
-traceback instead of a verdict). Region-free composite nesting reached 62 levels
+groups (and ``pyfcstm bmc`` ends with exit status 4 and an evidence/replay
+mismatch report instead of a verdict). Region-free composite nesting reached 62 levels
 in 0.1 s; at 64 levels the compilation stops with ``macro-step expansion exceeded
 the stack-depth safety limit.`` These nesting points are original-campaign points
 with satisfiable queries at :math:`k=2`.

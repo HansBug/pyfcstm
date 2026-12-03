@@ -866,8 +866,8 @@ complete model text, and each result is one line: the diagnostic code with its
    dotted_out_of_region -> GrammarParseError: Syntax error at line 1, column 93, near '.': Invalid syntax - check for missing semicolons, braces, or operators
 
 The command line prints the same message without the code: ``pyfcstm inspect
--i`` with an invalid model exits with status 1 and a message that starts with
-``Invalid state machine model in <file>:`` and can span several lines; add ``--collect-errors`` to report every model error instead of stopping at
+-i`` with an invalid model exits with status 2 and an error that starts with
+``Error: Invalid state machine model in <file>`` and lists the diagnostics below it; add ``--collect-errors`` to report every model error instead of stopping at
 the first one.
 Use :doc:`../diagnostics_codes/index` for the registry entry of each code.
 

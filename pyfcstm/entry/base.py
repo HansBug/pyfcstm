@@ -53,42 +53,114 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 
-class ClickWarningException(ClickException):
-    """
-    Custom exception class for displaying warnings in yellow color.
+#: Issue tracker named by the internal-error banner.
+ISSUE_TRACKER_URL = 'https://github.com/HansBug/pyfcstm/issues'
 
-    :param message: The error message.
-    :type message: str
+#: Exit status of a command that stopped before it could produce its result.
+EXIT_NO_RESULT = 2
+#: Exit status of an internal error, following ``EX_SOFTWARE`` of ``sysexits.h``.
+EXIT_INTERNAL_ERROR = 70
+#: Exit status of an interrupted command, following the ``128 + SIGINT`` shell convention.
+EXIT_INTERRUPTED = 130
+
+
+def _color_override() -> Optional[bool]:
     """
+    Decide whether diagnostic text must be written without color.
+
+    The ``NO_COLOR`` convention (https://no-color.org) disables color whenever
+    the variable is set to a non-empty value, even on a terminal. Otherwise the
+    decision is left to :mod:`click`, which strips color from a stream that is
+    not a terminal.
+
+    :return: ``False`` when ``NO_COLOR`` forbids color, otherwise ``None``.
+    :rtype: Optional[bool]
+    """
+    return False if os.environ.get('NO_COLOR') else None
+
+
+class _ReportedException(ClickException):
+    """
+    Shared shape of a failure that is reported as text instead of a traceback.
+
+    The shape is ``<Label>: <headline>``, then an optional detail block written
+    verbatim, then an optional ``Hint: <text>`` line. ``message`` stays the bare
+    headline so callers and tests can still match on it.
+
+    :param message: One-line headline.
+    :type message: str
+    :param detail: Extra lines written under the headline, defaults to ``None``.
+    :type detail: Optional[str], optional
+    :param hint: One-line suggestion for what to do next, defaults to ``None``.
+    :type hint: Optional[str], optional
+    """
+
+    #: Text placed before the headline.
+    label = 'Error'
+    #: Foreground color of the whole report.
+    color = 'red'
+
+    def __init__(self, message: str, detail: Optional[str] = None, hint: Optional[str] = None) -> None:
+        ClickException.__init__(self, message)
+        self.detail = detail
+        self.hint = hint
 
     def show(self, file: Optional[IO] = None) -> None:
         """
-        Display the warning message in yellow.
+        Write the report to ``sys.stderr``.
 
-        :param file: File to write the output to. This parameter is ignored and
-                     output is always written to ``sys.stderr``.
+        :param file: Ignored; the report always goes to ``sys.stderr``.
         :type file: Optional[IO]
         """
-        click.secho(self.format_message(), fg='yellow', file=sys.stderr)
+        lines = ['%s: %s' % (self.label, self.format_message())]
+        if self.detail:
+            lines.append(self.detail)
+        if self.hint:
+            lines.append('Hint: %s' % self.hint)
+        click.secho('\n'.join(lines), fg=self.color, file=sys.stderr, color=_color_override())
 
 
-class ClickErrorException(ClickException):
+class ClickWarningException(_ReportedException):
     """
-    Custom exception class for displaying errors in red color.
+    Warning report written in yellow as ``Warning: <headline>``.
 
-    :param message: The error message.
+    :param message: One-line headline.
     :type message: str
+    :param detail: Extra lines written under the headline, defaults to ``None``.
+    :type detail: Optional[str], optional
+    :param hint: One-line suggestion, defaults to ``None``.
+    :type hint: Optional[str], optional
     """
 
-    def show(self, file: Optional[IO] = None) -> None:
-        """
-        Display the error message in red.
+    label = 'Warning'
+    color = 'yellow'
 
-        :param file: File to write the output to. This parameter is ignored and
-                     output is always written to ``sys.stderr``.
-        :type file: Optional[IO]
-        """
-        click.secho(self.format_message(), fg='red', file=sys.stderr)
+
+class ClickErrorException(_ReportedException):
+    """
+    Error report written in red as ``Error: <headline>``.
+
+    The exit status is ``2``: the command stopped before it could produce its
+    result, the same status :mod:`click` uses for a usage error.
+
+    :param message: One-line headline.
+    :type message: str
+    :param detail: Extra lines written under the headline, defaults to ``None``.
+    :type detail: Optional[str], optional
+    :param hint: One-line suggestion, defaults to ``None``.
+    :type hint: Optional[str], optional
+
+    Example::
+
+        >>> from pyfcstm.entry.base import ClickErrorException
+        >>> error = ClickErrorException('Input DSL file not found: a.fcstm', hint='check the path')
+        >>> error.exit_code
+        2
+        >>> error.hint
+        'check the path'
+    """
+
+    exit_code = EXIT_NO_RESULT
 
 
 def print_exception(err: BaseException, print_func: Optional[Callable[..., None]] = None) -> None:
@@ -146,7 +218,7 @@ class KeyboardInterrupted(ClickWarningException):
     :param msg: Custom message to display. Defaults to ``"Interrupted."``.
     :type msg: Optional[str]
     """
-    exit_code = 0x7
+    exit_code = EXIT_INTERRUPTED
 
     def __init__(self, msg: Optional[str] = None) -> None:
         """
@@ -166,9 +238,9 @@ def command_wrap() -> Callable[[Callable[P, R]], Callable[P, R]]:
 
     * Re-raises :class:`click.ClickException` without modification.
     * Converts :class:`KeyboardInterrupt` into :class:`KeyboardInterrupted`.
-    * For any other exception, prints a red error header, outputs a traceback
-      using :func:`print_exception`, and exits the current Click context with
-      exit code ``1``.
+    * For any other exception, prints an ``Error: internal error`` banner naming the version and the
+      issue tracker, outputs a traceback using :func:`print_exception`, and
+      exits the current Click context with exit code ``70``.
 
     :return: A decorator that wraps Click command functions.
     :rtype: Callable[[Callable[..., R]], Callable[..., R]]
@@ -183,7 +255,7 @@ def command_wrap() -> Callable[[Callable[P, R]], Callable[P, R]]:
         ... def main():
         ...     raise RuntimeError("Unexpected")
         ...
-        >>> # Running the command emits a formatted error and exits with code 1.
+        >>> # Running the command emits a formatted error and exits with code 70.
     """
 
     def _decorator(func: Callable[P, R]) -> Callable[P, R]:
@@ -207,9 +279,15 @@ def command_wrap() -> Callable[[Callable[P, R]], Callable[P, R]]:
                 # last-resort process boundary for the ``pyfcstm`` console
                 # script. The full traceback is still printed via
                 # ``print_exception`` so the underlying bug stays diagnosable.
-                click.secho('Unexpected error found when running pyfcstm!', fg='red', file=sys.stderr)
-                print_exception(err, partial(click.secho, fg='red', file=sys.stderr))
-                click.get_current_context().exit(1)
+                from ..config.meta import __VERSION__
+
+                click.secho(
+                    'Error: internal error in pyfcstm %s; this is a bug, please report it at %s'
+                    % (__VERSION__, ISSUE_TRACKER_URL),
+                    fg='red', file=sys.stderr, color=_color_override(),
+                )
+                print_exception(err, partial(click.secho, fg='red', file=sys.stderr, color=_color_override()))
+                click.get_current_context().exit(EXIT_INTERNAL_ERROR)
 
         return _new_func
 

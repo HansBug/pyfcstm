@@ -289,8 +289,13 @@ way.
    * - ``Failed to write generated output under <dir>: <reason>``
      - The output directory cannot be created or written.
 
-``plantuml``, ``visualize``, ``inspect``, ``bmc`` and ``diagram`` report an output
-path that cannot be written as ``Failed to write ... <path>: <reason>``.
+``plantuml``, ``visualize`` and ``inspect`` report an output path that cannot be
+written as ``Failed to write ... <path>: <reason>``.  ``bmc`` and ``diagram`` replace
+the file atomically and check the destination first, so a missing directory, a
+directory in place of a file, or a file of another user is reported as
+``cannot write <path>: <reason>`` with the path you gave, never the name of a
+hidden temporary file; the file they write gets the mode any new file would get
+under your umask.
 
 Reference-grade command examples
 --------------------------------

@@ -456,7 +456,7 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
      "exit_code": 0,
    ...
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invariant.fbmcq --json -o missing/result.json
-   Error: Failed to write BMC output file missing/result.json: [Errno 2] No such file or directory: '.../missing/.result.json...tmp'
+   Error: cannot write missing/result.json: the directory missing does not exist
    $ echo $?
    2
 
@@ -466,8 +466,9 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
    :language: text
    :caption: invariant.fbmcq
 
-**作用。** CLI 先通过同目录临时文件写出完整 JSON 载荷，再替换目标路径。上面的
-错误消息点出了这个临时文件。
+**作用。** CLI 先检查目标位置，再通过同目录临时文件写出完整 JSON 载荷，然后替换目标路径。
+无法写入的目标位置，报告的是你给出的路径，而不是临时文件的名字。新文件的权限与你的
+ umask 下任何新文件一致；已有文件保持原来的权限。
 
 **预期输出。** 标准输出为空；文件包含 ``"exit_code": 0``。
 

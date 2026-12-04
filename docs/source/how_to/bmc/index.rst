@@ -487,7 +487,7 @@ matrix and stable JSON schema.
      "exit_code": 0,
    ...
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invariant.fbmcq --json -o missing/result.json
-   Error: Failed to write BMC output file missing/result.json: [Errno 2] No such file or directory: '.../missing/.result.json...tmp'
+   Error: cannot write missing/result.json: the directory missing does not exist
    $ echo $?
    2
 
@@ -497,9 +497,11 @@ matrix and stable JSON schema.
    :language: text
    :caption: invariant.fbmcq
 
-**What it does.** The CLI writes a complete JSON payload through a
-same-directory temporary file, then replaces the target path.  The error
-message above names that temporary file.
+**What it does.** The CLI checks the destination first, then writes a complete
+JSON payload through a same-directory temporary file and replaces the target
+path.  A destination that cannot be written is reported with the path you
+gave, never with the name of the temporary file.  A new file gets the mode any
+other new file would get under your umask; an existing file keeps its mode.
 
 **Expected output.** No stdout; the file contains ``"exit_code": 0``.
 

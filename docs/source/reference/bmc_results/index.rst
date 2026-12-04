@@ -307,13 +307,15 @@ user handlers that mutate replay state or variables.
      - No successful payload
      - Original target is preserved when replacement was not completed
 
-Atomic output means: create a temporary file in the target directory, encode
-as UTF-8 with ``\n`` newlines, write, flush, ``fsync``, close, and call
-``os.replace``.  Parent directories are not created.  On write or replacement
-failure the implementation attempts to remove the temporary file; if cleanup
-also fails, both failures are made observable.  Atomic replacement is a
-same-filesystem file operation, not a multi-file transaction or a directory
-durability guarantee.
+Atomic output means: check the destination, create a temporary file in the
+target directory, encode as UTF-8 with ``\n`` newlines, write, flush, ``fsync``,
+close, and call ``os.replace``.  Parent directories are not created.  A new
+file receives the mode any other new file would receive under the caller's
+umask, and an existing file keeps its mode.  On write or replacement failure
+the temporary file is removed; if removal also fails, the write error is still
+the one reported and the removal failure is logged as a warning.  Atomic
+replacement is a same-filesystem file operation, not a multi-file transaction
+or a directory durability guarantee.
 
 Exit status and verdict matrix
 ------------------------------
@@ -2259,8 +2261,8 @@ Error taxonomy
      - ``4``
      - Yes
    * - Output failure
-     - Temporary creation, UTF-8 write, flush/fsync, replace, or cleanup failure
-     - ``Failed to write BMC output file ...`` on stderr
+     - Destination check, temporary creation, UTF-8 write, flush/fsync, or replace failure
+     - ``Error: cannot write <path>: ...`` or ``Error: Failed to write BMC output file <path>: ...`` on stderr
      - ``2``
      - No successful report
    * - Internal consistency failure

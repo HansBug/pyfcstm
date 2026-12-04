@@ -266,8 +266,11 @@
    * - ``Failed to write generated output under <目录>: <原因>``
      - 输出目录无法创建或写入。
 
-``plantuml``、``visualize``、``inspect``、``bmc`` 和 ``diagram`` 把无法写入的输出路径报告为
-``Failed to write ... <路径>: <原因>``\ 。
+``plantuml``、``visualize`` 和 ``inspect`` 把无法写入的输出路径报告为
+``Failed to write ... <路径>: <原因>``\ 。``bmc`` 和 ``diagram`` 以原子方式替换文件，并先检查目标位置，
+所以目录不存在、该写文件的地方是目录、或文件属于其他用户，都报告为
+``cannot write <路径>: <原因>``\ ，写的是你给出的路径，不会是隐藏临时文件的名字；
+它们写出的文件，权限与你的 umask 下任何新文件一致。
 
 参考级命令示例
 --------------

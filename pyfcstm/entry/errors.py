@@ -246,6 +246,12 @@ def write_or_fail(description: str, target) -> Iterator[None]:
     """
     Report a failed write of ``target`` as a controlled error.
 
+    An :class:`OSError` raised without an ``errno`` is a sentence the library
+    wrote itself (for example ``cannot write out/x.json: the directory out does
+    not exist``) and already names the target, so it becomes the headline as it
+    is. An error from the operating system gets the usual
+    ``Failed to write <description> <target>: <reason>`` headline.
+
     :param description: What was being written, for example
         ``'PlantUML output file'``; may be empty when the path alone says it.
     :type description: str
@@ -271,6 +277,11 @@ def write_or_fail(description: str, target) -> Iterator[None]:
     except OSError as err:
         # FileNotFoundError, NotADirectoryError, IsADirectoryError and
         # PermissionError from creating or writing the destination.
+        if err.errno is None:
+            # Raised by this package with a message of its own that names the
+            # target (see pyfcstm.utils.atomic); repeating the path would only
+            # make the line longer.
+            raise ClickErrorException(str(err))
         raise ClickErrorException(
             'Failed to write %s: %s'
             % (' '.join(part for part in (description, str(target)) if part), err)

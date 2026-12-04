@@ -932,7 +932,8 @@ class TestTheExpandCommandKeepsWhatItWasGiven:
 
         assert result.exit_code != 0
         assert "Traceback" not in result.output
-        assert "Failed to write" in result.output
+        assert "cannot write" in result.output
+        assert "does not exist" in result.output
 
     @pytest.mark.skipif(
         os.name == "nt",

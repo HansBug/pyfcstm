@@ -305,7 +305,7 @@ def expand_svg_command(input_svg_file: str, output: Optional[str]) -> None:
         $ pyfcstm expand-svg -i canonical.svg -o self-contained.svg
         $ pyfcstm expand-svg -i canonical.svg > self-contained.svg
     """
-    from ..diagram.api import _atomic_write_text
+    from ..utils.atomic import atomic_write_text
     from ..diagram.engine import (
         MAX_EXPORT_TEXT_BYTES,
         DiagramAssetEngine,
@@ -364,7 +364,7 @@ def expand_svg_command(input_svg_file: str, output: Optional[str]) -> None:
     # `write_text` truncates first, so an interrupt or a full disk would destroy an
     # existing file -- and a directory this command cannot write to would still be
     # overwritten, which is the one difference `diagram -o` does not have.
-    _write(target, lambda: _atomic_write_text(target, expanded))
+    _write(target, lambda: atomic_write_text(target, expanded))
     click.echo(str(target))
 
 

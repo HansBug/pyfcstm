@@ -10,3 +10,9 @@ get\_logger
 -----------------------------------------------------
 
 .. autofunction:: get_logger
+
+
+report\_degradation
+-----------------------------------------------------
+
+.. autofunction:: report_degradation

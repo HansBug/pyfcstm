@@ -9,6 +9,7 @@ pyfcstm.utils
 .. toctree::
     :maxdepth: 3
 
+    atomic
     binary
     cache
     decode

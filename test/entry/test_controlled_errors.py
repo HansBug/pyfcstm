@@ -331,8 +331,8 @@ def test_plantuml_reports_an_output_directory_that_does_not_exist(tmp_path):
     'arguments, prefix',
     [
         (['inspect'], 'Failed to write inspect output file '),
-        (['bmc', '-q', 'QUERY'], 'Failed to write BMC output file '),
-        (['diagram'], 'Failed to write '),
+        (['bmc', '-q', 'QUERY'], 'cannot write '),
+        (['diagram'], 'cannot write '),
     ],
 )
 def test_other_commands_keep_reporting_an_output_directory_that_does_not_exist(arguments, prefix, tmp_path):
@@ -341,7 +341,12 @@ def test_other_commands_keep_reporting_an_output_directory_that_does_not_exist(a
     target = tmp_path / 'nodir' / ('result.json' if arguments[0] == 'diagram' else 'result.txt')
     arguments = [str(query) if item == 'QUERY' else item for item in arguments]
     result = _run(*arguments[:1], '-i', source, *arguments[1:], '-o', target)
-    _assert_controlled(result, prefix + str(target))
+    lines = _assert_controlled(result, prefix + str(target))
+    if prefix == 'cannot write ':
+        # The shared atomic writer names the path the user gave, never the
+        # hidden file it stages the document in.
+        assert lines[0].endswith(': the directory %s does not exist' % target.parent)
+        assert '.tmp' not in lines[0]
 
 
 # --- bmc: limits of the model, refused replays, the new option -------------------------

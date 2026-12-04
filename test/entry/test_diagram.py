@@ -201,7 +201,7 @@ def test_diagram_cli_reports_a_bad_output_path_without_a_traceback(tmp_path):
         )
         assert result.exit_code == 2, target
         assert "Traceback" not in result.output, target
-        assert "Failed to write" in result.output, target
+        assert "cannot write" in result.output, target
 
     # A directory destination is rejected earlier, by click's own -o validation,
     # which says so more directly than the writer could.

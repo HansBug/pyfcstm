@@ -28,12 +28,10 @@ Example::
 
 import atexit
 import base64
-import contextlib
 import errno
 import hashlib
 import html as html_module
 import json
-import logging
 import math
 import os
 import re
@@ -43,13 +41,12 @@ import signal
 import subprocess
 import sys
 import tempfile
-import traceback
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
 from collections.abc import Iterable
-from typing import Iterator, Any, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Tuple, Union
 
 from pygments import lex
 from pygments.formatters import HtmlFormatter
@@ -1537,8 +1534,6 @@ def _report_degradation(message: str, *args: Any) -> None:
     :rtype: None
     """
     report_degradation(_logger, message, *args)
-
-
 
 
 def _embedded_font_css(locale: str) -> str:

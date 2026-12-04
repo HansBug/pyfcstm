@@ -2242,12 +2242,6 @@ def test_detail_level_changes_what_is_drawn():
     assert len(drawings["minimal"]) < len(drawings["normal"]) < len(drawings["full"])
 
 
-
-
-
-
-
-
 def test_to_html_second_call_does_not_rebuild(monkeypatch):
     # `first is second` alone does not pin where the cache is consulted: the
     # earlier implementation read the viewer assets, serialised the state,
@@ -2268,12 +2262,6 @@ def test_to_html_second_call_does_not_rebuild(monkeypatch):
     assert view.to_html().startswith("<!doctype html>")
 
 
-
-
-
-
-
-
 def test_text_writes_round_trip_through_save(tmp_path):
     # The public path a caller actually uses, asserting content rather than just
     # that a file appeared.
@@ -2282,24 +2270,6 @@ def test_text_writes_round_trip_through_save(tmp_path):
     target = tmp_path / "diagram.json"
     view.save(target)
     assert json.loads(target.read_text(encoding="utf-8")) == view.to_dict()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _viewers_left(root, ignore=()):
@@ -2320,8 +2290,6 @@ def _viewers_left(root, ignore=()):
     )
 
 
-
-
 def _cleanup_line(function):
     """First line of the outermost ``finally`` in one function."""
     inner = getattr(function, "__wrapped__", function)
@@ -2331,9 +2299,3 @@ def _cleanup_line(function):
     block = next(node for node in body if isinstance(node, ast.Try) and node.finalbody)
     offset = inner.__code__.co_firstlineno - tree.body[0].lineno
     return block.finalbody[0].lineno + offset
-
-
-
-
-
-

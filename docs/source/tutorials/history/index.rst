@@ -356,9 +356,18 @@ are kept here. Both runs fail, so each is followed by ``$ echo $?``:
 .. code-block:: console
 
    $ pyfcstm inspect -i forgot_deep.fcstm --format human --color never
-   Invalid state machine model in forgot_deep.fcstm: Charger.Session does not declare deep history ([H*] -> ...;), so it cannot be entered through Session.[H*]. (line 37)
+   Error: Invalid state machine model in forgot_deep.fcstm
+   [ERROR] E_HISTORY_TARGET_UNDECLARED
+     Charger.Session does not declare deep history ([H*] -> ...;), so it cannot be entered through Session.[H*].
+     --> forgot_deep.fcstm:37:5
+       |
+    36 |     !Session -> Fault :: OverTemp;      // every session phase can overheat
+    37 |     Fault -> Session.[H*] :: Cleared;     // resume the exact phase
+       |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    38 |     Fault -> Session.[H] :: ManualReset;  // resume Charging, then precharge again
+       |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i forgot_deep.fcstm --collect-errors --format human --color never
    [ERROR] FCSTM Inspect Report: forgot_deep.fcstm
    ...
@@ -377,7 +386,7 @@ history added no finding. It lists the three variables you declared and no
 
 The copy is the mistake to recognize. ``Session.[H*]`` asks for deep
 history, but ``Session`` no longer declares it, so inspect reports
-``E_HISTORY_TARGET_UNDECLARED`` at the transition and exits with status 1.
+``E_HISTORY_TARGET_UNDECLARED`` at the transition and exits with status 2.
 ``pyfcstm simulate``, ``pyfcstm generate`` and ``pyfcstm bmc`` refuse the same
 model, because history is never provided implicitly. Repair it in one of two
 ways:

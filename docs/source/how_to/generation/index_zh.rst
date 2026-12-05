@@ -526,14 +526,24 @@ The ``--clear`` 会在渲染前删除输出目录旧内容。它适合可重复�
 .. code-block:: console
 
    $ pyfcstm generate -i controller.fcstm -t plain_template -o refused_out --clear
-   generate with template directory '.../plain_template' does not support region models yet. (line 12)
+   Error: Template directory plain_template cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'plain_template' does not support region models yet.
+     --> controller.fcstm:12:9
+       |
+    11 |     state Running {
+    12 |         region Safety {
+       |         ^
+    13 |             [*] -> Watching;
+       |
+
    The model declares 2 regions, the first is 'Controller.Running.Safety'.
    If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
    If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
      pyfcstm generate -i controller.fcstm --template c -o refused_out
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test ! -e refused_out && echo "no output directory was written"
    no output directory was written
    $ pyfcstm generate -i controller.fcstm --template python -o refused_out --clear

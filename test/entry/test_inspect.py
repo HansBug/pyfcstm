@@ -726,31 +726,18 @@ if loaded:
         assert "bad.fcstm" in output
         assert "Failed to decode input DSL file" not in output
 
-    def test_build_inspect_json_read_error_is_controlled_error(self, monkeypatch):
-        def _raise_os_error(_input_code_file):
-            raise OSError("permission denied")
-
-        monkeypatch.setattr(
-            "pyfcstm.entry.inspect.load_state_machine_from_file",
-            _raise_os_error,
-        )
-
+    def test_build_inspect_json_read_error_is_controlled_error(self, tmp_path):
         with pytest.raises(ClickErrorException, match="Failed to read input DSL file"):
-            build_inspect_json("unreadable.fcstm")
+            build_inspect_json(str(tmp_path))
 
-    def test_build_inspect_json_decode_error_is_controlled_error(self, monkeypatch):
-        def _raise_decode_error(_input_code_file):
-            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-
-        monkeypatch.setattr(
-            "pyfcstm.entry.inspect.load_state_machine_from_file",
-            _raise_decode_error,
-        )
+    def test_build_inspect_json_decode_error_is_controlled_error(self, tmp_path):
+        source = tmp_path / "invalid_encoding.fcstm"
+        source.write_bytes(bytes((i * 37 + 11) % 256 for i in range(600)))
 
         with pytest.raises(
             ClickErrorException, match="Failed to decode input DSL file"
         ):
-            build_inspect_json("invalid_encoding.fcstm")
+            build_inspect_json(str(source))
 
     def test_inspect_output_write_failure_is_controlled_error(self, inspect_code_file):
         with isolated_directory():

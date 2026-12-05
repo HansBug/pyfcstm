@@ -24,18 +24,42 @@ R
 .. autodata:: R
 
 
+ISSUE\_TRACKER\_URL
+-----------------------------------------------------
+
+.. autodata:: ISSUE_TRACKER_URL
+
+
+EXIT\_NO\_RESULT
+-----------------------------------------------------
+
+.. autodata:: EXIT_NO_RESULT
+
+
+EXIT\_INTERNAL\_ERROR
+-----------------------------------------------------
+
+.. autodata:: EXIT_INTERNAL_ERROR
+
+
+EXIT\_INTERRUPTED
+-----------------------------------------------------
+
+.. autodata:: EXIT_INTERRUPTED
+
+
 ClickWarningException
 -----------------------------------------------------
 
 .. autoclass:: ClickWarningException
-    :members: show
+    :members: label,color
 
 
 ClickErrorException
 -----------------------------------------------------
 
 .. autoclass:: ClickErrorException
-    :members: show
+    :members: exit_code
 
 
 KeyboardInterrupted

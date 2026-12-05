@@ -111,6 +111,7 @@ from pyfcstm.model.region import Region, walk_namespaces
 from pyfcstm.simulate import (
     ReadOnlyExecutionContext,
     SimulationRuntime,
+    SimulationRuntimeDfsError,
     SimulationRuntimeExpressionError,
 )
 from pyfcstm.simulate.inputs import ReplayInputPattern
@@ -7569,7 +7570,11 @@ def replay_bmc_witness(
     :param abstract_handlers: Optional user handlers wrapped after the recorder,
         defaults to ``None``.
     :type abstract_handlers: Mapping[str, Callable], optional
-    :return: Replay result with structured mismatches.
+    :return: Replay result with structured mismatches. When the simulator
+        refuses a step of the witness (its search reaches a safety limit, or it
+        will not evaluate an expression the solver model allowed), the result
+        ends at that step with a mismatch at ``steps[<index>]`` whose ``actual``
+        names the simulator error class and message.
     :rtype: BmcReplayResult
     :raises pyfcstm.bmc.errors.BmcBuildError: If inputs are malformed.
 
@@ -7631,7 +7636,31 @@ def replay_bmc_witness(
         call_start = len(recorder.calls)
         recorder.begin_step()
         was_ended = runtime.is_ended
-        result = runtime.cycle(step.input_event_paths, trace=True)
+        try:
+            result = runtime.cycle(step.input_event_paths, trace=True)
+        except (SimulationRuntimeDfsError, SimulationRuntimeExpressionError) as err:
+            # SimulationRuntimeDfsError: the simulator's own search refused the
+            # step (a nesting or step safety limit, or a suspected loop) that the
+            # solver model allowed.
+            # SimulationRuntimeExpressionError: the simulator refused to evaluate
+            # an expression the solver model had given a value (for example a
+            # modulo by zero when runtime safety was not required).
+            # Either way the witness cannot be replayed past this step, so the
+            # disagreement is the result, not a crash.
+            mismatches.append(
+                BmcReplayMismatch(
+                    path="steps[%d]" % step.index,
+                    expected="the simulator completes this macro-step",
+                    actual="%s: %s" % (type(err).__name__, err),
+                    message="the simulator refused this macro-step: %s: %s"
+                    % (type(err).__name__, err),
+                )
+            )
+            return BmcReplayResult(
+                witness=witness,
+                runtime_trace=BmcRuntimeTrace(tuple(frames), tuple(steps)),
+                mismatches=tuple(mismatches),
+            )
         recorder.end_step()
         step_calls = tuple(
             BmcWitnessCallRecord(

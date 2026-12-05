@@ -44,6 +44,7 @@ JSON 类型和必需键以模式为准；执行顺序、标准输出/标准错�
 .. cli-ref-option: command=bmc option=--json
 .. cli-ref-option: command=bmc option=--timeout-ms
 .. cli-ref-option: command=bmc option=--max-bound
+.. cli-ref-option: command=bmc option=--max-group-reentries
 .. cli-ref-option: command=bmc option=--cone-slicing
 .. cli-ref-option: command=bmc option=--runtime-safety
 .. cli-ref-option: command=bmc option=--no-runtime-safety
@@ -100,6 +101,12 @@ JSON 类型和必需键以模式为准；执行顺序、标准输出/标准错�
      - 未设置；无 CLI 上限
      - 构造 ``BmcOptions(max_bound=N)``。查询边界大于 ``N`` 时，在关系
        构造前作为受控编译错误拒绝；不会改写或截断查询边界。
+   * - ``--max-group-reentries``
+     - 整数，``>= 1``
+     - 未设置；引擎默认值 ``16``
+     - 构造 ``BmcOptions(max_group_reentries=N)``。只影响含区域的模型：它限制一个状态在一个周期内
+       可以重新进入自己所在分组的次数。模型需要的次数更多时，在构造关系的过程中作为受控编译错误
+       拒绝，退出状态 ``2``\ ，并带一行指向本选项的 ``Hint:``\ 。
    * - ``--cone-slicing``
      - 布尔开关
      - 关闭
@@ -252,7 +259,7 @@ Python 使用 ``solve_bmc_property(formula, solver_profile="logic")``；文件�
      - 保留
    * - 内部求解/解码/重放失败
      - 空
-     - 意外错误横幅和回溯
+     - 内部错误横幅和回溯
      - 不产生半成品报告
      - 保留
    * - 输出写入失败
@@ -261,10 +268,11 @@ Python 使用 ``solve_bmc_property(formula, solver_profile="logic")``；文件�
      - 不产生声称成功的载荷
      - 替换未完成时保留原目标
 
-原子输出的含义是：在目标目录创建临时文件，以 UTF-8 和 ``\n`` 换行编码，写入、刷新、
-``fsync``、关闭，再调用 ``os.replace``。不会创建父目录。写入或替换失败时会尝试删除
-临时文件；若清理也失败，会同时暴露两项失败。原子替换是同文件系统上的单文件操作，
-不是多文件事务，也不承诺目录元数据已经持久化。
+原子输出的含义是：检查目标位置，在目标目录创建临时文件，以 UTF-8 和 ``\n`` 换行编码，
+写入、刷新、``fsync``、关闭，再调用 ``os.replace``。不会创建父目录。新文件的权限与
+调用者 umask 下任何新文件一致，已有文件保持原来的权限。写入或替换失败时会删除临时
+文件；若删除也失败，报告的仍是写入错误，删除失败以警告记入日志。原子替换是同文件
+系统上的单文件操作，不是多文件事务，也不承诺目录元数据已经持久化。
 
 退出状态与结论矩阵
 -----------------------
@@ -285,13 +293,13 @@ Python 使用 ``solve_bmc_property(formula, solver_profile="logic")``；文件�
      - 完整人类可读/JSON 报告。
      - 消费 ``result.outcome``；不要把结论推广到边界之外。
    * - ``1``
-     - 决定性有界负结论；或受控输入、编译、读取、写入错误；或内部失败。
-     - 负结论输出完整报告；受控/内部错误只写标准错误。
-     - 区分带 ``result`` 的报告与仅标准错误失败。
+     - 决定性有界负结论。
+     - 完整报告。
+     - 消费 ``result.outcome``；不要把结论推广到边界之外。
    * - ``2``
-     - Click 用法错误。
-     - 标准错误上的用法；无报告。
-     - 修复缺失/未知选项，数值必须为正整数。
+     - 没有产出结果：Click 用法错误，或受控的输入、编译、读取、写入错误，包括模型触到的构造上限。
+     - 标准错误上的错误；无报告。
+     - 修复选项、文件或查询，或按 ``Hint:`` 行调高上限。
    * - ``3``
      - 求解器 ``unknown``/``timeout``、可行性检查无定论、场景不可行、
        ``response`` 边界 ``incomplete``，或运行时安全检查返回 ``unknown``/``timeout``。
@@ -1408,7 +1416,11 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
 重放是针对已解码有界轨迹的运行时对齐判据，不是独立无界证明。因为 CLI 使用
 ``abstract_handlers=None``，成功也不验证任意用户抽象处理器实现。只有重放
 返回带不匹配项的 ``BmcReplayResult`` 才产生退出状态 ``4``。若在结果形成前抛异常，则属于
-内部失败：退出状态 ``1``、打印回溯、无半成品 JSON/人类可读报告。
+内部失败：退出状态 ``70``、打印回溯、无半成品 JSON/人类可读报告。
+
+模拟器可能拒绝执行已解码见证里求解器模型允许的一步：它的搜索触到结构性安全上限（例如嵌套的所有者超过 64 层），或者在
+``--no-runtime-safety`` 跳过检查时，它不肯计算模零这样的表达式。这种拒绝本身就是一项不匹配：路径是 ``steps[<序号>]``\ ，
+``actual`` 写着模拟器的错误类名和消息，所以报告是完整的，退出状态是 ``4``\ 。
 
 .. _bmc-results-region-fields-zh:
 
@@ -1690,19 +1702,19 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
 
    * - 失败
      - 触发条件
-     - 观察到的文本（标准错误；退出状态 ``1``；标准输出为空）
+     - 观察到的文本（标准错误；退出状态 ``2``；标准输出为空）
    * - ``invalid_start_position``
      - ``init state(...)`` 的文本不是模型的一个位置
-     - ``Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.``
+     - ``Failed to compile BMC query <文件>: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.``
    * - ``invalid_active_pattern``
      - ``active(...)`` 的文本不是模型的模式
-     - ``Failed to compile BMC query: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.``
+     - ``Failed to compile BMC query <文件>: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.``
    * - ``expression_too_deep``
      - 一个表达式嵌套超过 100 层；用 ``&&`` 连接 100 项可以接受，101 项被拒绝
-     - ``Failed to compile BMC query: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.``
+     - ``Failed to compile BMC query <文件>: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.``
    * - 组重入上限
      - 同一个拥有者在一个周期内、在变化的取值上重入自己的组超过 ``max_group_reentries`` 次（默认 16）
-     - ``BmcBuildError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.``
+     - ``Failed to compile BMC query <文件>: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded``\ ，随后是 ``Hint: pass --max-group-reentries N to unroll deeper``
 
 前三种失败来自下面的命令写出并读取的查询文件（100 项和 101 项的查询太长，不便手敲，用一段短脚本生成）：
 
@@ -1719,33 +1731,37 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
 
    $ echo 'init state("Job.Run{Prep: [done], Work: [done]}"); check reach <= 1: true;' > bad_start.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q bad_start.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query bad_start.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 1: active("Job.Run{Zed: Wait}");' > bad_pattern.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q bad_pattern.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.
+   Error: Failed to compile BMC query bad_pattern.fbmcq: invalid_active_pattern at property.predicate: state 'Job.Run' has no region 'Zed'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i region_job.fcstm -q deep_100.fbmcq
    BMC reach <= 1: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...
    $ pyfcstm bmc -i region_job.fcstm -q deep_101.fbmcq
-   Failed to compile BMC query: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.
+   Error: Failed to compile BMC query deep_101.fbmcq: expression_too_deep at query: an expression nests deeper than 100 levels; split the chain of operators across several assume or check clauses.
    $ echo $?
-   1
+   2
 
-组重入上限没有命令行选项。``pyfcstm bmc`` 使用默认的 16，超过时以意外错误横幅结束，退出状态 ``1``\ （下面的记录给出标准错误的第一行和最后一行；中间的回溯含有本地路径，由 ``...`` 表示）：
+组重入上限由 ``--max-group-reentries`` 控制（默认 16）。模型超过它时，在构造关系的过程中被拒绝，退出状态 ``2``\ ，并带一行指出该选项的 ``Hint:``\ 。调高上限只对在上限之内会停止重入的模型有用；这个模型永远不会停，所以更大的值同样被拒绝：
 
 .. code-block:: console
 
    $ echo 'check reach <= 1: terminated();' > term.fbmcq
    $ pyfcstm bmc -i region_reentry.fcstm -q term.fbmcq
-   Unexpected error found when running pyfcstm!
-   ...
-   _BmcCliInternalError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query term.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
+   $ pyfcstm bmc -i region_reentry.fcstm -q term.fbmcq --max-group-reentries 4
+   Error: Failed to compile BMC query term.fbmcq: state 'Root.Owner' re-enters its own group more than 4 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
+   $ echo $?
+   2
 
 .. literalinclude:: region_reentry.fcstm
    :language: fcstm
@@ -1827,20 +1843,21 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
    violated
    {'kind': 'modulo_by_zero', 'location': 'action block transition_effect in transition Root.Run.R.C::0::INIT_STATE->J', 'step': 1}
 
-已知限制。这类模型的核心关系在仿真器报错的那个周期里是可满足的：走到死路的路径上的求值错误，或者被更高优先级候选挡住的续接候选里的求值错误，不是关系的错误，而仿真器会求值并失败。报告这些情形的是运行时安全检查，所以请保持它开启。使用 ``--no-runtime-safety`` 时，同一个查询会找到见证，回放在仿真器里抛出异常；命令随后以意外错误横幅结束，退出状态 ``1``\ ：
+已知限制。这类模型的核心关系在仿真器报错的那个周期里是可满足的：走到死路的路径上的求值错误，或者被更高优先级候选挡住的续接候选里的求值错误，不是关系的错误，而仿真器会求值并失败。报告这些情形的是运行时安全检查，所以请保持它开启。使用 ``--no-runtime-safety`` 时，同一个查询会找到见证，而仿真器拒绝执行求值失败的那一步。这次拒绝是 ``steps[1]`` 处的重放不匹配，所以报告是完整的，结论不可信，退出状态是 ``4``\ ：
 
 .. code-block:: console
 
    $ pyfcstm bmc -i region_safety.fcstm -q safety.fbmcq --no-runtime-safety
-   Unexpected error found when running pyfcstm!
+   BMC reach <= 2: EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED
    ...
-   SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: ...modulo by zero
+     Mismatch steps[1]: the simulator refused this macro-step: SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: ...modulo by zero
+   ...
    $ echo $?
-   1
+   4
 
-末尾那条 Python 异常的措辞随解释器版本（含补丁版本）而变：\ ``integer modulo by zero`` 与 ``integer division or modulo by zero`` 都会出现。
+末尾那条仿真器消息的措辞随解释器版本（含补丁版本）而变：\ ``integer modulo by zero`` 与 ``integer division or modulo by zero`` 都会出现。
 
-不要把那里的退出状态 ``1`` 读成性质结论：没有产生任何结果。不含区域的模型也有同样的两种情形，运行时安全检查同样会报告它们。
+不要把那里的退出状态读成关于性质的结论：重放没有确认这份见证。不含区域的模型也有同样的两种情形，运行时安全检查同样会报告它们。
 
 双检查与 ``response`` 原因边界
 -----------------------------------
@@ -1911,18 +1928,18 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
      - 主模型缺失、文件系统/权限错误、解码错误、FCSTM 文法错误、模型
        验证错误
      - 以受控模型操作开头的简洁标准错误
-     - ``1``
+     - ``2``
      - 无
    * - 受控查询输入
      - FBMCQ 文件缺失、读取失败、解码失败
      - 简洁标准错误
-     - ``1``
+     - ``2``
      - 无
    * - 受控 BMC 编译输入
      - 查询解析/绑定错误、不支持的查询、用户触发的定义域/编码/构造
        验证、``max_bound`` 策略拒绝
-     - 标准错误上的 ``Failed to compile BMC query: ...``
-     - ``1``
+     - 标准错误上的 ``Failed to compile BMC query <文件>: ...``\ ；有选项能调高上限时带 ``Hint:`` 行
+     - ``2``
      - 无
    * - 决定性负结论
      - 见证极性未找到见证，或 SAT 反例
@@ -1940,15 +1957,15 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
      - ``4``
      - 有
    * - 输出失败
-     - 临时文件创建、UTF-8 写入、刷新/同步、替换或清理失败
-     - 标准错误上的 ``Failed to write BMC output file ...``
-     - ``1``
+     - 目标位置检查、临时文件创建、UTF-8 写入、刷新/同步或替换失败
+     - 标准错误上的 ``Error: cannot write <路径>: ...`` 或 ``Error: Failed to write BMC output file <路径>: ...``
+     - ``2``
      - 无成功报告
    * - 内部一致性失败
      - 内部 BMC 哨兵、求解不变量失败、见证解码异常、
        重放异常或其他意外异常
-     - 意外错误横幅和回溯；保留缺陷哨兵
-     - ``1``
+     - ``Error: internal error in pyfcstm ...`` 横幅和回溯；保留缺陷哨兵
+     - ``70``
      - 无
 
 识别的内部 BMC 文本哨兵是 ``internal BMC bug:``、``internal error:`` 和
@@ -2054,13 +2071,13 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
    $ cp result.json before.json
    $ pyfcstm bmc -i region_plain.fcstm -q large.fbmcq --max-bound 1 \
        --json -o result.json
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query large.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
    $ cmp result.json before.json && echo "result.json is unchanged"
    result.json is unchanged
 
-命令退出 ``1``，不输出 JSON，并保持旧 ``result.json`` 不变。``-o`` 的父目录不存在时
+命令退出 ``2``，不输出 JSON，并保持旧 ``result.json`` 不变。``-o`` 的父目录不存在时
 同样失败，不会自动创建目录。
 
 模式下载与消费方检查

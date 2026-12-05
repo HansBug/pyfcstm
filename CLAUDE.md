@@ -140,8 +140,7 @@ Two mechanisms produce those windows, and they differ in how they age:
    `finally` must also never raise over an exception that is already unwinding, which is why the release itself belongs
    in a small dedicated helper rather than an inline `try` — an inline one would violate rule 7 as well. Such a helper
    must do nothing but release one resource, and then one of two things. **Prefer returning a diagnostic** for the
-   caller to route, as `_remove_temporary` and `_kill_and_reap` do; the caller hands it to `_write_cleanup_diagnostic`
-   or `_report_cleanup_failure`. **Swallow only with a stated reason at the swallow site**, which is the one
+   caller to route, as `_kill_and_reap` does; the caller hands it to `_write_cleanup_diagnostic`. **Swallow only with a stated reason at the swallow site**, which is the one
    relaxation of rule 4's ban on silent swallowing. Two reasons qualify, and the site must say which: no reporting
    channel is left, as in `_close_fd_quietly` in [pyfcstm/_bootstrap.py](pyfcstm/_bootstrap.py), which runs only after
    both stderr and raw fd two have failed; or an exception is already unwinding and describes the problem better than

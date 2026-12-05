@@ -52,3 +52,10 @@ BmcBuildError
 -----------------------------------------------------
 
 .. autoclass:: BmcBuildError
+
+
+BmcBuildLimitError
+-----------------------------------------------------
+
+.. autoclass:: BmcBuildLimitError
+    :members: __init__

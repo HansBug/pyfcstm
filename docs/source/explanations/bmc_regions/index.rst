@@ -634,9 +634,9 @@ refused on purpose.
 .. code-block:: console
 
    $ pyfcstm bmc -i joint.fcstm -q start_all_done.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Root.Job'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query start_all_done.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Root.Job'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
 
 The diagnostic code is ``invalid_start_position`` and the exit status is 1; no
 JSON result is written.  A configuration text that is not a position of the model
@@ -871,8 +871,8 @@ Python API.  The command line has no option for the limit.
 Seven allows six laps and the default 16 allows it too; six is one too few, and the
 error names the owner, the limit and the option.  The second model, ``spin.fcstm``,
 bounds its laps by an input, so no limit is enough.  Through the command line the
-same error appears as an unexpected-error banner and exit status 1, because the
-command does not yet turn this build error into a controlled diagnostic.  This is a
+same error appears as ``Error: Failed to compile BMC query ...`` with a hint to pass
+``--max-group-reentries`` and exit status 2.  This is a
 negative example; do not copy the model.
 
 .. literalinclude:: spin.fcstm
@@ -882,12 +882,10 @@ negative example; do not copy the model.
 .. code-block:: console
 
    $ pyfcstm bmc -i spin.fcstm -q spin.fbmcq
-   Unexpected error found when running pyfcstm!
-   Traceback (most recent call last):
-   ...
-   _BmcCliInternalError: state 'Root.Spin' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query spin.fbmcq: state 'Root.Spin' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
 
 Three more limits are separate from this one.
 
@@ -929,7 +927,7 @@ Three more limits are separate from this one.
 
 Fifty terms compile; one hundred and fifty terms are refused at compile time.
 Through the command line the same refusal is the line ``Failed to compile BMC
-query: expression_too_deep ...`` with exit status 1 and no trace.
+query: expression_too_deep ...`` with exit status 2 and no trace.
 
 9. Known differences from the simulator
 ----------------------------------------
@@ -992,21 +990,42 @@ The two queries are one line each.
    $ echo $?
    5
    $ pyfcstm bmc -i dead_end.fcstm -q dead_end.fbmcq --color never --no-runtime-safety
-   Unexpected error found when running pyfcstm!
-   Traceback (most recent call last):
-   ...
-   SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: integer ...modulo by zero
+   BMC reach <= 2: EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED
+   Scenario: FEASIBLE
+   Property verdict: INCONCLUSIVE (EVIDENCE/REPLAY MISMATCH)
+   Semantic interpretation: The solver evidence could not be reproduced by the runtime; no property conclusion is trusted.
+   Primary search: WITNESS = SAT
+   Conclusion: The solver evidence could not be reproduced by the runtime; treat this as an implementation defect.
+   Evidence:
+     Model role: PRIMARY WITNESS
+     Model evidence: SAT model available.
+     Replay: FAILED (1 mismatch).
+     Mismatch steps[1]: the simulator refused this macro-step: SimulationRuntimeExpressionError: operation assignment to 'x' evaluation failed: integer ...modulo by zero
+
+   Solver: SAT in ... ms
+   Feasibility: kernel=sat, initialization=sat, assumptions=sat
+
+   Trace
+     0: init
+          -> Root.Run{R: A} [initial]
+          [start] -> Root.Run [initial]
+          Run: [start] -> R.A [initial]
+     1: Root.Run{R: A}
+          -> Root.Run{R: A} [fallback]
+          R: A -> A [fallback]
+
+   This is a bounded result over at most 2 macro-steps; it does not establish behavior beyond that bound.
+   Use --json for the complete witness, replay trace, and stable machine-readable diagnostics.
    $ echo $?
-   1
+   4
 
 With the default, both models report ``RUNTIME ERROR REACHABLE WITHIN BOUND`` with
 exit status 5, the failing operation, and the confirmation that the runtime
 reproduced the error.  With ``--no-runtime-safety`` the check is skipped and the
-command on ``dead_end.fcstm`` ends with the simulator's own
-``SimulationRuntimeExpressionError`` instead of a verdict: it prints the
-unexpected-error banner and exits with 1, not with 5.  The elided traceback
-frames lead from the command's witness replay into the simulator; the page does
-not show the witness itself.  Turn the check off only when you know the model cannot divide or index
+command on ``dead_end.fcstm`` ends without a verdict: the simulator refuses the
+witness, so the report is ``EVIDENCE/REPLAY MISMATCH; RESULT UNTRUSTED`` and the
+status is 4, not 5.  The mismatch line names the simulator's own
+``SimulationRuntimeExpressionError``.  Turn the check off only when you know the model cannot divide or index
 out of range; the result then depends on that assumption.
 
 10. Equation ledger

@@ -33,10 +33,8 @@ from typing import Optional
 import click
 
 from ..diagram import DiagramRenderLimitError, DiagramUnavailableError
-from ..dsl.error import GrammarParseError
-from ..model import load_state_machine_from_file
-from ..utils import ModelValidationError
 from .base import ClickErrorException
+from .errors import load_model_or_fail, write_or_fail
 
 # The suffixes this command can actually produce. `Diagram.save` infers any
 # suffix it knows, including the headless SVG/PNG/PDF exports that are
@@ -106,35 +104,7 @@ def _load_model(input_code_file: str):
         ...     print(error.message)
         Input DSL file not found: missing.fcstm
     """
-    try:
-        model = load_state_machine_from_file(input_code_file)
-        return model
-    except FileNotFoundError:
-        # The path is validated by click, but it can disappear between the
-        # check and the read.
-        raise ClickErrorException("Input DSL file not found: %s" % input_code_file)
-    except UnicodeDecodeError as err:
-        # auto_decode raises this when no supported encoding fits the bytes.
-        raise ClickErrorException(
-            "Failed to decode input DSL file %s: %s" % (input_code_file, err)
-        )
-    except OSError as err:
-        # Path.read_bytes raises OSError subclasses for permission problems and
-        # for a path that turns out to be a directory.
-        raise ClickErrorException(
-            "Failed to read input DSL file %s: %s" % (input_code_file, err)
-        )
-    except GrammarParseError as err:
-        # Syntax and lexical failures in the user's FCSTM text.
-        raise ClickErrorException(
-            "Failed to parse input DSL file %s: %s" % (input_code_file, err)
-        )
-    except ModelValidationError as err:
-        # Model-level contract violations after a syntactically valid parse,
-        # including a failed import.
-        raise ClickErrorException(
-            "Invalid state machine model in %s: %s" % (input_code_file, err)
-        )
+    return load_model_or_fail(input_code_file)
 
 
 def _write(target, write):
@@ -153,13 +123,8 @@ def _write(target, write):
     :raises pyfcstm.entry.base.ClickErrorException: If the destination cannot
         be written.
     """
-    try:
+    with write_or_fail('', target):
         return write()
-    except OSError as err:
-        # IsADirectoryError, FileNotFoundError and NotADirectoryError come from
-        # _validate_write_target; PermissionError and the rest come from the
-        # write itself.
-        raise ClickErrorException("Failed to write %s: %s" % (target, err))
 
 
 @click.command("diagram")
@@ -227,11 +192,11 @@ def diagram_command(
                 # explicit output path is never temporary, so it is still there
                 # -- naming it is the useful part of this failure.
                 click.echo(str(Path(output)))
-                raise click.ClickException(str(error))
+                raise ClickErrorException(str(error))
             # Without -o there is no document to name: no window opened, so
             # nothing was ever reading the ~29 MB that was written and `show`
             # removes it. Point at the flag that keeps one instead.
-            raise click.ClickException(
+            raise ClickErrorException(
                 "%s; re-run with -o PATH to keep the generated viewer" % error
             )
         if output is not None:
@@ -340,7 +305,7 @@ def expand_svg_command(input_svg_file: str, output: Optional[str]) -> None:
         $ pyfcstm expand-svg -i canonical.svg -o self-contained.svg
         $ pyfcstm expand-svg -i canonical.svg > self-contained.svg
     """
-    from ..diagram.api import _atomic_write_text
+    from ..utils.atomic import atomic_write_text
     from ..diagram.engine import (
         MAX_EXPORT_TEXT_BYTES,
         DiagramAssetEngine,
@@ -399,7 +364,7 @@ def expand_svg_command(input_svg_file: str, output: Optional[str]) -> None:
     # `write_text` truncates first, so an interrupt or a full disk would destroy an
     # existing file -- and a directory this command cannot write to would still be
     # overwritten, which is the one difference `diagram -o` does not have.
-    _write(target, lambda: _atomic_write_text(target, expanded))
+    _write(target, lambda: atomic_write_text(target, expanded))
     click.echo(str(target))
 
 

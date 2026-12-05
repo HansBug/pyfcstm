@@ -114,9 +114,9 @@ missing file to see that boundary:
 .. code-block:: console
 
    $ pyfcstm inspect -i does-not-exist.fcstm
-   Input DSL file not found: does-not-exist.fcstm
+   Error: Input DSL file not found: does-not-exist.fcstm
    $ echo $?
-   1
+   2
 
 When a diagnostic-code reference page marks an example as ``cli_error``, expect
 the same non-zero command boundary and assert stderr/exit status instead of

@@ -68,6 +68,7 @@ from contextlib import contextmanager
 from functools import partial
 from typing import Dict, Callable, FrozenSet, Union, Any, Iterator
 
+import jinja2
 import pathspec
 import yaml
 
@@ -716,7 +717,8 @@ class StateMachineCodeRenderer:
         :type template_file: str
         :return: ``None``.
         :rtype: None
-        :raises jinja2.exceptions.TemplateError: If there is an error in the template
+        :raises jinja2.exceptions.TemplateError: If there is an error in the template;
+            its ``name`` is the template file relative to the template directory
         :raises pyfcstm.utils.validate.ModelValidationError: If the model
             declares regions and the template does not declare the ``region``
             feature; nothing is written in that case.
@@ -745,10 +747,24 @@ class StateMachineCodeRenderer:
             Demo
         """
         self._require_declared_features(model)
-        tp = self.env.from_string(auto_decode(pathlib.Path(template_file).read_bytes()))
+        source = auto_decode(pathlib.Path(template_file).read_bytes())
+        try:
+            tp = self.env.from_string(source)
+        except jinja2.TemplateSyntaxError as err:
+            # from_string compiles an anonymous template, so the error cannot
+            # say which file it came from; the caller knows.
+            err.name = err.name or os.path.relpath(template_file, self.template_dir)
+            raise
         _ensure_output_parent_dir(output_file)
         with self._statement_default_context(model):
-            rendered = tp.render(model=model)
+            try:
+                rendered = tp.render(model=model)
+            except jinja2.TemplateError as err:
+                # Same reason as above, for failures while the template runs.
+                err.name = getattr(err, "name", None) or os.path.relpath(
+                    template_file, self.template_dir
+                )
+                raise
             with open(output_file, "w", encoding="utf-8", newline="\n") as f:
                 f.write(rendered)
 

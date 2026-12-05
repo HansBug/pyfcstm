@@ -32,15 +32,47 @@ class TestClickExceptions:
         exception = ClickWarningException("Test warning")
         exception.show()
         mock_click_secho.assert_called_once_with(
-            "Test warning", fg="yellow", file=sys.stderr
+            "Warning: Test warning", fg="yellow", file=sys.stderr, color=None
         )
 
     def test_click_error_exception(self, mock_click_secho):
         exception = ClickErrorException("Test error")
         exception.show()
         mock_click_secho.assert_called_once_with(
-            "Test error", fg="red", file=sys.stderr
+            "Error: Test error", fg="red", file=sys.stderr, color=None
         )
+
+    def test_click_error_exception_has_the_exit_status_of_a_failure_without_a_result(self):
+        assert ClickErrorException.exit_code == 2
+
+    def test_click_error_exception_message_stays_the_bare_text(self):
+        exception = ClickErrorException("Test error", detail="more", hint="try this")
+        assert exception.message == "Test error"
+        assert exception.detail == "more"
+        assert exception.hint == "try this"
+
+    def test_click_error_exception_shows_headline_detail_and_hint(self, cli_runner):
+        @click.command()
+        @command_wrap()
+        def sample_command():
+            raise ClickErrorException(
+                "Failed to do it", detail="line one\nline two", hint="do that instead"
+            )
+
+        result = cli_runner.invoke(sample_command)
+        assert result.exit_code == 2
+        assert result.output.splitlines() == [
+            "Error: Failed to do it",
+            "line one",
+            "line two",
+            "Hint: do that instead",
+        ]
+
+    def test_error_text_is_not_colored_when_no_color_is_set(self, monkeypatch, capsys):
+        monkeypatch.setenv("NO_COLOR", "1")
+        monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+        ClickErrorException("Test error").show()
+        assert capsys.readouterr().err == "Error: Test error\n"
 
     def test_print_exception(self, capsys):
         try:
@@ -64,7 +96,7 @@ class TestClickExceptions:
     def test_keyboard_interrupted(self):
         exception = KeyboardInterrupted()
         assert exception.message == "Interrupted."
-        assert exception.exit_code == 0x7
+        assert exception.exit_code == 130
 
         custom_exception = KeyboardInterrupted("Custom message")
         assert custom_exception.message == "Custom message"
@@ -76,8 +108,12 @@ class TestClickExceptions:
             raise ValueError("Test error")
 
         result = cli_runner.invoke(sample_command)
-        assert result.exit_code == 1
-        assert "Unexpected error found when running pyfcstm!" in result.output
+        assert result.exit_code == 70
+        first_line = result.output.splitlines()[0]
+        assert first_line.startswith("Error: internal error in pyfcstm ")
+        assert "this is a bug" in first_line
+        assert "https://github.com/HansBug/pyfcstm/issues" in first_line
+        assert "Traceback (most recent call last):" in result.output
         assert "ValueError: Test error" in result.output
 
     def test_command_wrap_click_exception(self, cli_runner):
@@ -97,8 +133,8 @@ class TestClickExceptions:
             raise KeyboardInterrupt()
 
         result = cli_runner.invoke(sample_command)
-        assert result.exit_code == 0x7
-        assert "Interrupted." in result.output
+        assert result.exit_code == 130
+        assert result.output.splitlines() == ["Warning: Interrupted."]
 
     def test_command_wrap_success(self, cli_runner):
         @click.command()

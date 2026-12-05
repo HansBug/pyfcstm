@@ -189,10 +189,18 @@ Run it as a normal input file. Inspect exits with a non-zero status; the useful 
 .. code-block:: console
 
    $ pyfcstm inspect -i event_guard_mixed_invalid.fcstm.txt --format human --color never
-   Failed to parse input DSL file event_guard_mixed_invalid.fcstm.txt: Found 1 errors during parsing:
-   Error 1: Syntax error at line 7, column 17, near 'if': Unexpected token 'if'
+   Error: Failed to parse input DSL file event_guard_mixed_invalid.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'if'
+     --> event_guard_mixed_invalid.fcstm.txt:7:18
+      |
+    6 |     [*] -> A;
+    7 |     A -> B :: Go if [ready > 0];
+      |                  ^
+    8 | }
+      |
    $ echo $?
-   1
+   2
 
 Repair it by using combo syntax when both an event term and a guard term are
 part of the same trigger:

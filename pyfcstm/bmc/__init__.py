@@ -37,7 +37,8 @@ Public module structure:
      - :class:`BmcError`, :class:`BmcQueryParseError`,
        :class:`InvalidBmcQuery`,
        :class:`UnsupportedBmcQuery`, :class:`InvalidBmcEncoding`,
-       :class:`InvalidBmcDomain`, :class:`BmcBuildError`
+       :class:`InvalidBmcDomain`, :class:`BmcBuildError`,
+       :class:`BmcBuildLimitError`
      - Provide stable BMC-specific exception types without importing
        ``pyfcstm.verify``.
    * - Query parser
@@ -264,6 +265,7 @@ from .ast import (
 )
 from .errors import (
     BmcBuildError,
+    BmcBuildLimitError,
     BmcError,
     BmcQueryParseError,
     InvalidBmcDomain,
@@ -606,6 +608,7 @@ __all__ = [
     "InvalidBmcEncoding",
     "InvalidBmcDomain",
     "BmcBuildError",
+    "BmcBuildLimitError",
     "parse_bmc_query",
     "parse_bmc_num_expression",
     "parse_bmc_cond_expression",

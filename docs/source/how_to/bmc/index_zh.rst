@@ -394,7 +394,7 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
 
 **文件副作用。** 无；人类可读摘要写到标准输出。完整见证与重放记录使用 ``--json``。
 
-**失败边界。** SAT 解码或重放抛异常属于内部失败：保留 traceback 并以 ``1``
+**失败边界。** SAT 解码或重放抛异常属于内部失败：打印内部错误横幅和 traceback 并以 ``70``
 退出，不输出半成品。若重放成功构造了不匹配项，则输出完整报告并以 ``4`` 退出。
 重放检查运行时对齐，不是无界证明。
 
@@ -456,9 +456,9 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
      "exit_code": 0,
    ...
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invariant.fbmcq --json -o missing/result.json
-   Failed to write BMC output file missing/result.json: [Errno 2] No such file or directory: '...missing/.result.json...tmp'
+   Error: cannot write missing/result.json: the directory missing does not exist
    $ echo $?
-   1
+   2
 
 **FBMCQ。** 与任务 1 相同的 ``invariant.fbmcq``：
 
@@ -466,8 +466,9 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
    :language: text
    :caption: invariant.fbmcq
 
-**作用。** CLI 先通过同目录临时文件写出完整 JSON 载荷，再替换目标路径。上面的
-错误消息点出了这个临时文件。
+**作用。** CLI 先检查目标位置，再通过同目录临时文件写出完整 JSON 载荷，然后替换目标路径。
+无法写入的目标位置，报告的是你给出的路径，而不是临时文件的名字。新文件的权限与你的
+ umask 下任何新文件一致；已有文件保持原来的权限。
 
 **预期输出。** 标准输出为空；文件包含 ``"exit_code": 0``。
 
@@ -487,9 +488,9 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
 .. code-block:: console
 
    $ pyfcstm bmc -i bmc_tasks.fcstm -q reach_bound_2.fbmcq --max-bound 1
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query reach_bound_2.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
 
 **FBMCQ。**
 
@@ -639,13 +640,13 @@ polarity）的含义不同。先按用户问题选择查询类别，再按该类
 .. code-block:: console
 
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq
-   Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
+   Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq --json -o invalid.json
-   Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
+   Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
-   1
+   2
    $ test -e invalid.json
    $ echo $?
    1
@@ -1125,13 +1126,13 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
 .. code-block:: console
 
    $ pyfcstm bmc -i controller.fcstm -q region_bad_start.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
+   Error: Failed to compile BMC query region_bad_start.fbmcq: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i controller.fcstm -q region_all_done.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Controller.Running'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query region_all_done.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Controller.Running'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
 
 **参考。** :doc:`/reference/bmc_query/index_zh`。
 
@@ -1185,9 +1186,9 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
 .. code-block:: console
 
    $ pyfcstm bmc -i controller.fcstm -q region_bad_pattern.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
+   Error: Failed to compile BMC query region_bad_pattern.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
 
 模式匹配得过宽时，检查你省略了哪些区域。
 
@@ -1327,16 +1328,14 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
    $ echo $?
    1
    $ pyfcstm bmc -i region_reentry_loop.fcstm -q region_reentry.fbmcq
-   ...
-   Traceback (most recent call last):
-   ...
-   _BmcCliInternalError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query region_reentry.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
 
 **预期输出。** 六圈模型在上限为 16（默认值）或 7 时能编译，为 6 时被拒绝；消息会指出状态和选项名。无界的循环在任何上限下都被拒绝：调大数字对它没有帮助（上面命令行用默认上限 16 时出现的就是同样的消息）。
 上面的命令行输出不是读取这个上限的办法。六圈模型能构建，它的退出码 1 是一个普通的结论：``reach terminated()`` 在一步内没有见证（``GOAL UNREALIZABLE WITHIN BOUND``），
-这与构建无关。对于无界循环，命令行目前以退出码 1 和一段 Python 追踪信息停止，只有最后一行（同样的消息）有用。命令行没有设置这个上限的选项，所以本卡通过 Python 接口来做。
+这与构建无关。对于无界循环，命令行以退出码 2 和一条受控的错误信息停止，信息里给出提高上限的提示。命令行选项 ``--max-group-reentries`` 可以设置这个上限，本卡为了对比，通过 Python 接口来做。
 
 **文件副作用。** 无。
 
@@ -1368,11 +1367,11 @@ active("Root.B");``，以及先假设 ``d != 0`` 的变体。
    BMC reach <= 2: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...
    $ pyfcstm bmc -i controller.fcstm -q region_cases.fbmcq --max-bound 1
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query region_cases.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
 
-**预期输出。** ``k=1`` 还没有见证（退出码 1），``k=2`` 是第一个有见证的上界，所以对这个问题再加深没有收益；策略 ``--max-bound 1`` 在求解之前就以退出码 1 拒绝了 ``k=2`` 的查询。
+**预期输出。** ``k=1`` 还没有见证（退出码 1），``k=2`` 是第一个有见证的上界，所以对这个问题再加深没有收益；策略 ``--max-bound 1`` 在求解之前就以退出码 2 拒绝了 ``k=2`` 的查询。
 把 ``unknown`` 与 ``timeout`` 当作\ *没有结论*\ 的结果，在 CI 里为它们单独设定预期的退出处理；用 ``--timeout-ms`` 给每次 ``check()`` 设上限（退出码 3）。
 这些运行都没有超时，所以没有一条显示 ``timeout`` 结论。
 

@@ -14,6 +14,7 @@ pyfcstm.entry
     cli
     diagram
     dispatch
+    errors
     generate
     inspect
     plantuml

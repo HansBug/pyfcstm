@@ -1,6 +1,20 @@
 Release Notes
 =============
 
+Unreleased
+----------
+
+Command Line
+~~~~~~~~~~~~
+
+**Failures you can fix are reported as one controlled error, not as a traceback.** ``generate``, ``plantuml``, ``visualize``, ``simulate``, ``inspect``, ``bmc`` and ``diagram`` now report a missing, unreadable, undecodable, unparsable or invalid model file in the same shape on standard error: ``Error: <headline>``, then one diagnostic block for each syntax or model error with the ``--> path:line:column`` anchor and the marked source lines, then an optional ``Hint:`` line. Standard output stays empty and nothing is written. ``generate`` also reports a broken template directory (for example ``features: region`` instead of a list), a template that fails to render with the file and line, and an output directory that cannot be written; ``plantuml`` reports an output file that cannot be written. The refusal of a template that cannot render a model with regions now names the template directory as you wrote it, points at the first region in your file, and no longer shows an absolute path or a meaningless ``(line N)``.
+
+**Bounded model checking ends in a result or a clear error in three more cases.** A model that re-enters the group of one state more than 16 times inside one cycle, or nests deeper than the expansion limits, is reported as ``Failed to compile BMC query <file>: ...`` with exit status ``2``; for the first case a ``Hint:`` names the new option ``--max-group-reentries N`` (``BmcOptions.max_group_reentries``), which raises the limit. A witness step that the simulator refuses, because its search reaches a safety limit or, with ``--no-runtime-safety``, because it will not evaluate an expression such as a modulo by zero, is now a replay mismatch at ``steps[<index>]`` with exit status ``4`` instead of a traceback. The Python API raises the new ``BmcBuildLimitError`` (a subclass of ``BmcBuildError``) with the name of the option in ``option``, and ``replay_bmc_witness`` returns the mismatch.
+
+**The files bmc and diagram write follow your umask, and a destination that cannot be written is named by its own path.** ``pyfcstm bmc -o`` used to leave a report readable only by its owner (mode ``0600``, the mode of its temporary file) while ``diagram -o`` gave the usual mode; both now share one atomic writer, a new file gets the mode any new file would get under your umask, and an existing file keeps its mode. A missing directory, a directory where a file was asked for and a file of another user are reported as ``cannot write <path>: <reason>`` with the path you gave, where ``bmc`` used to print ``[Errno 2] ... '.result.json.<random>.tmp'``. Text written by either command always uses ``\n`` line endings. The writer lives in the new ``pyfcstm.utils.atomic`` module.
+
+**Upgrade note: exit statuses and the first line of an error changed.** The exit status of a command that stops before it can produce its result is now ``2`` (it was ``1``): a missing, undecodable, unparsable or invalid input, a broken or refusing template, a query that does not compile, an output that cannot be written. ``1`` is left for a result that is negative: a violated ``bmc`` property, an ``inspect --collect-errors`` report with errors, a failed ``simulate`` batch command. An internal error exits with ``70`` (it was ``1``) and starts with ``Error: internal error in pyfcstm <version>; this is a bug, please report it at ...``; Ctrl-C exits with ``130`` (it was ``7``). Errors are written as ``Error: ...`` and warnings as ``Warning: ...``, and ``NO_COLOR`` is honoured even on a terminal. A script that tests ``$? -eq 1`` for these failures, or matches the old first lines (``Failed to parse input DSL file <path>: Found N errors during parsing:``, ``Failed to parse FCSTM model``, ``Invalid FCSTM model``, ``Failed to compile BMC query:``, ``Unexpected error found when running pyfcstm!``), must be updated. :ref:`cli-error-contract` lists the new shapes. The JSON results of ``pyfcstm bmc`` and ``pyfcstm inspect`` are unchanged.
+
 v0.8.0
 ------
 

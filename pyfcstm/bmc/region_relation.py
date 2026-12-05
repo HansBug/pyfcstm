@@ -80,7 +80,7 @@ from .domain import (
     RegionDomainEntry,
 )
 from .engine import BmcPreparedContext
-from .errors import BmcBuildError
+from .errors import BmcBuildError, BmcBuildLimitError
 from pyfcstm.model.region import walk_namespaces
 from .region_expand import (
     ATOM_REGION_DONE,
@@ -1721,11 +1721,11 @@ class _StepBuilder:
                 return _Entry(z3.BoolVal(False), out_pos, env_out, [], [])
         limit = self.prepared.options.max_group_reentries
         if sum(1 for entered, _ in self._entering if entered == owner_path) >= limit:
-            raise BmcBuildError(
+            raise BmcBuildLimitError(
                 "state %r re-enters its own group more than %d times inside one "
-                "cycle, so the relation cannot be bounded; raise "
-                "BmcOptions.max_group_reentries to unroll it deeper."
-                % (owner_path, limit)
+                "cycle, so the relation cannot be bounded" % (owner_path, limit),
+                "max_group_reentries",
+                advice="raise BmcOptions.max_group_reentries to unroll it deeper.",
             )
         self._entering.append((owner_path, env_in))
         outer_sink = self._flush_sink

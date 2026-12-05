@@ -421,7 +421,7 @@ transcript.
 for the complete witness and replay records.
 
 **Failure boundary.** A SAT decode or replay exception is an internal failure:
-it retains a traceback and exit ``1`` instead of emitting a partial report.  A
+it prints the internal-error banner with a traceback and exits ``70`` instead of emitting a partial report.  A
 successfully constructed replay mismatch emits the complete report and exit
 ``4``.  Replay checks runtime alignment; it is not an unbounded proof.
 
@@ -487,9 +487,9 @@ matrix and stable JSON schema.
      "exit_code": 0,
    ...
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invariant.fbmcq --json -o missing/result.json
-   Failed to write BMC output file missing/result.json: [Errno 2] No such file or directory: '...missing/.result.json...tmp'
+   Error: cannot write missing/result.json: the directory missing does not exist
    $ echo $?
-   1
+   2
 
 **FBMCQ.** The same ``invariant.fbmcq`` as task 1:
 
@@ -497,9 +497,11 @@ matrix and stable JSON schema.
    :language: text
    :caption: invariant.fbmcq
 
-**What it does.** The CLI writes a complete JSON payload through a
-same-directory temporary file, then replaces the target path.  The error
-message above names that temporary file.
+**What it does.** The CLI checks the destination first, then writes a complete
+JSON payload through a same-directory temporary file and replaces the target
+path.  A destination that cannot be written is reported with the path you
+gave, never with the name of the temporary file.  A new file gets the mode any
+other new file would get under your umask; an existing file keeps its mode.
 
 **Expected output.** No stdout; the file contains ``"exit_code": 0``.
 
@@ -521,9 +523,9 @@ stdout, stderr, and UTF-8 rules.
 .. code-block:: console
 
    $ pyfcstm bmc -i bmc_tasks.fcstm -q reach_bound_2.fbmcq --max-bound 1
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query reach_bound_2.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
 
 **FBMCQ.**
 
@@ -691,13 +693,13 @@ fields.
 .. code-block:: console
 
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq
-   Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
+   Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i bmc_tasks.fcstm -q invalid_state.fbmcq --json -o invalid.json
-   Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
+   Error: Failed to compile BMC query invalid_state.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Missing'.
    $ echo $?
-   1
+   2
    $ test -e invalid.json
    $ echo $?
    1
@@ -719,7 +721,7 @@ partial payload: the last two commands above show that the file does not exist.
 
 **Failure boundary.** A malformed ``.fbmcq`` fails during parsing; an unknown
 model object path fails during binding; a parsed but unsupported expression reports an
-unsupported query.  These are controlled user-input errors.  A traceback with an
+unsupported query.  These are controlled user-input errors (``Error:`` and exit ``2``).  A traceback with an
 internal BMC sentinel is an implementation failure and should be reported as a
 bug rather than rewritten until it becomes UNSAT.
 
@@ -1232,18 +1234,18 @@ with the variable initializers.  If compilation stops with
 ``invalid_start_position``, the start text is wrong.  These are negative
 examples: ``region_bad_start.fbmcq`` names a state that does not exist and
 ``region_all_done.fbmcq`` marks every region of an owner ``[done]``, which is
-never a resting position.  Both commands exit with code 1:
+never a resting position.  Both commands exit with status 2:
 
 .. code-block:: console
 
    $ pyfcstm bmc -i controller.fcstm -q region_bad_start.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
+   Error: Failed to compile BMC query region_bad_start.fbmcq: invalid_start_position at initial.state_path: Unknown configuration path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
    $ pyfcstm bmc -i controller.fcstm -q region_all_done.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Controller.Running'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query region_all_done.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Controller.Running'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
 
 **Reference.** :doc:`/reference/bmc_query/index`.
 
@@ -1307,9 +1309,9 @@ in a call made while its owner is being entered.
 .. code-block:: console
 
    $ pyfcstm bmc -i controller.fcstm -q region_bad_pattern.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
+   Error: Failed to compile BMC query region_bad_pattern.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Controller.Running.Safety.Nope'.
    $ echo $?
-   1
+   2
 
 If a pattern matches too much, check which regions you left out.
 
@@ -1467,12 +1469,10 @@ Compare with the CLI on the same two models:
    $ echo $?
    1
    $ pyfcstm bmc -i region_reentry_loop.fcstm -q region_reentry.fbmcq
-   ...
-   Traceback (most recent call last):
-   ...
-   _BmcCliInternalError: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded; raise BmcOptions.max_group_reentries to unroll it deeper.
+   Error: Failed to compile BMC query region_reentry.fbmcq: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded
+   Hint: pass --max-group-reentries N to unroll deeper
    $ echo $?
-   1
+   2
 
 **Expected output.** The six-lap model compiles with a limit of 16 (the
 default) or 7 and is refused with 6; the message names the state and the option.
@@ -1483,9 +1483,9 @@ The command-line output above is not the way to read this limit.  The
 six-lap model builds, and its exit code 1 is an ordinary verdict:
 ``reach terminated()`` has no witness within one step (``GOAL UNREALIZABLE
 WITHIN BOUND``), which says nothing about the build.  For the unbounded loop
-the CLI currently stops with exit code 1 and a Python traceback; only its last
-line, the same message, is useful.  The CLI has no option for the limit, which
-is why this card works through the Python API.
+the CLI stops with exit status 2 and a controlled error that carries the same
+message and a hint; ``--max-group-reentries`` sets the limit, and this card works
+through the Python API to compare the limits side by side.
 
 **File side effect.** None.
 
@@ -1527,13 +1527,13 @@ query with ``k=2``:
    BMC reach <= 2: PROPERTY HOLDS WITHIN BOUND; WITNESS FOUND
    ...
    $ pyfcstm bmc -i controller.fcstm -q region_cases.fbmcq --max-bound 1
-   Failed to compile BMC query: max_bound policy rejected query_bound=2 with max_bound=1.
+   Error: Failed to compile BMC query region_cases.fbmcq: max_bound policy rejected query_bound=2 with max_bound=1.
    $ echo $?
-   1
+   2
 
 **Expected output.** ``k=1`` has no witness yet (exit 1) and ``k=2`` is the
 first bound with a witness, so a deeper bound adds nothing for this question;
-the policy ``--max-bound 1`` rejects the ``k=2`` query with exit 1 before
+the policy ``--max-bound 1`` rejects the ``k=2`` query with exit 2 before
 solving.  Treat ``unknown`` and
 ``timeout`` as *inconclusive* results with their own expected exit handling in
 CI (exit 3); pass ``--timeout-ms`` to bound each ``check()``.  These runs did

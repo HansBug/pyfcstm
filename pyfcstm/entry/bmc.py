@@ -56,13 +56,13 @@ import json
 import os
 import pathlib
 import sys
-import tempfile
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
 import click
 
 from .base import CONTEXT_SETTINGS, ClickErrorException, command_wrap
+from .errors import load_model_or_fail, write_or_fail
 
 if TYPE_CHECKING:  # pragma: no cover - static imports are never executed.
     from ..bmc import (
@@ -71,9 +71,9 @@ if TYPE_CHECKING:  # pragma: no cover - static imports are never executed.
         BmcSolveResult,
         BmcWitnessTrace,
     )
-from ..dsl import GrammarParseError
-from ..model import StateMachine, load_state_machine_from_file
-from ..utils import ModelValidationError, auto_decode
+from ..model import StateMachine
+from ..utils import auto_decode
+from ..utils.atomic import atomic_write_text
 
 
 class _BmcCliInternalError(RuntimeError):
@@ -167,54 +167,15 @@ def _read_query_file(query_file: str) -> str:
     except UnicodeDecodeError as err:
         # auto_decode raises UnicodeDecodeError when no supported decoding can
         # decode the query bytes.
-        raise ClickErrorException("Failed to decode BMC query file: %s" % err)
+        raise ClickErrorException(
+            "Failed to decode BMC query file %s: %s" % (query_file, err)
+        )
     except OSError as err:
         # Path.read_bytes raises other OSError subclasses for permission and
         # filesystem failures.
-        raise ClickErrorException("Failed to read BMC query file: %s" % err)
-
-
-def _load_model(input_code_file: str) -> StateMachine:
-    """
-    Load the FCSTM model for ``pyfcstm bmc``, reporting input failures as CLI errors.
-
-    The model is read with
-    :func:`pyfcstm.model.load.load_state_machine_from_file`, which also follows
-    ``import`` statements.  Every expected user-input failure is converted to a
-    :class:`pyfcstm.entry.base.ClickErrorException` whose message names the
-    failure kind; any other exception propagates.
-
-    :param input_code_file: Path to the input FCSTM file.
-    :type input_code_file: str
-    :return: The loaded state machine.
-    :rtype: pyfcstm.model.model.StateMachine
-    :raises pyfcstm.entry.base.ClickErrorException: If the file is missing
-        (``Input DSL file not found``), cannot be decoded (``Failed to decode``),
-        has a syntax error (``Failed to parse``), fails model validation
-        (``Invalid FCSTM model``), or cannot be read for another filesystem
-        reason (``Failed to read``).
-    """
-    try:
-        return load_state_machine_from_file(input_code_file)
-    except FileNotFoundError:
-        # load_state_machine_from_file raises FileNotFoundError for a missing
-        # primary FCSTM input.
-        raise ClickErrorException("Input DSL file not found: %s" % input_code_file)
-    except UnicodeDecodeError as err:
-        # The import-aware loader raises UnicodeDecodeError for undecodable
-        # primary or imported model files.
-        raise ClickErrorException("Failed to decode FCSTM model: %s" % err)
-    except GrammarParseError as err:
-        # The FCSTM parser raises GrammarParseError for source syntax errors.
-        raise ClickErrorException("Failed to parse FCSTM model: %s" % err)
-    except ModelValidationError as err:
-        # Model construction raises ModelValidationError for semantic model
-        # errors after parsing.
-        raise ClickErrorException("Invalid FCSTM model: %s" % err)
-    except OSError as err:
-        # The loader raises OSError subclasses for primary/imported file access
-        # failures other than a missing primary input.
-        raise ClickErrorException("Failed to read FCSTM model: %s" % err)
+        raise ClickErrorException(
+            "Failed to read BMC query file %s: %s" % (query_file, err)
+        )
 
 
 def _compile_query(
@@ -223,8 +184,10 @@ def _compile_query(
     max_bound: Optional[int],
     query_source_path: Optional[str] = None,
     cone_slicing: bool = False,
+    max_group_reentries: Optional[int] = None,
 ) -> BmcPropertyFormula:
     from ..bmc import (
+        BmcBuildLimitError,
         BmcError,
         BmcOptions,
         BmcQueryParseError,
@@ -232,21 +195,26 @@ def _compile_query(
         UnsupportedBmcQuery,
     )
 
-    options = (
-        BmcOptions(max_bound=max_bound, cone_slicing=cone_slicing)
-        if max_bound is not None or cone_slicing
-        else None
-    )
+    option_values = {}
+    if max_bound is not None:
+        option_values["max_bound"] = max_bound
+    if cone_slicing:
+        option_values["cone_slicing"] = cone_slicing
+    if max_group_reentries is not None:
+        option_values["max_group_reentries"] = max_group_reentries
+    options = BmcOptions(**option_values) if option_values else None
+    where = query_source_path if query_source_path is not None else "<query>"
     try:
         query = _parse_bmc_query(query_text, source_path=query_source_path)
     except (BmcQueryParseError, InvalidBmcQuery) as err:
         # BmcQueryParseError: parse_bmc_query rejects malformed FBMCQ text;
         # InvalidBmcQuery: parsed query objects reject invalid source structure.
-        raise ClickErrorException("Failed to compile BMC query: %s" % err)
+        raise ClickErrorException("Failed to compile BMC query %s: %s" % (where, err))
     if max_bound is not None and query.property.bound > max_bound:
         raise ClickErrorException(
-            "Failed to compile BMC query: max_bound policy rejected "
-            "query_bound=%d with max_bound=%d." % (query.property.bound, max_bound)
+            "Failed to compile BMC query %s: max_bound policy rejected "
+            "query_bound=%d with max_bound=%d."
+            % (where, query.property.bound, max_bound)
         )
     try:
         # Compile from the original text so BmcPreparedContext retains the
@@ -262,7 +230,17 @@ def _compile_query(
         # BmcQueryParseError: a delegated parser rejects source text;
         # InvalidBmcQuery: model-aware binding rejects user query references;
         # UnsupportedBmcQuery: lowering rejects a valid unsupported construct.
-        raise ClickErrorException("Failed to compile BMC query: %s" % err)
+        raise ClickErrorException("Failed to compile BMC query %s: %s" % (where, err))
+    except BmcBuildLimitError as err:
+        # BmcBuildLimitError: the model needs more unrolling than a limit of
+        # BmcOptions allows; the limits are properties of the options, not of
+        # the checker, so this is the user's to act on.
+        hint = None
+        if err.option == "max_group_reentries":
+            hint = "pass --max-group-reentries N to unroll deeper"
+        raise ClickErrorException(
+            "Failed to compile BMC query %s: %s" % (where, err.summary), hint=hint
+        ) from err
     except BmcError as err:
         # Remaining BmcError classes originate in domain, encoding, relation,
         # property, or other construction invariants after user validation.
@@ -279,10 +257,11 @@ def _execute_bmc(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> _BmcExecution:
     from ..bmc import BmcBuildError
 
-    model = _load_model(input_code_file)
+    model = load_model_or_fail(input_code_file)
     query_text = _read_query_file(query_file)
     formula = _compile_query(
         model,
@@ -290,6 +269,7 @@ def _execute_bmc(
         max_bound,
         query_source_path=query_file,
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     try:
         options = {}
@@ -803,6 +783,7 @@ def build_bmc_output(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> Tuple[str, int]:
     """Run one bounded query and build its complete CLI report.
 
@@ -838,6 +819,10 @@ def build_bmc_output(
         the options and the Z3 version; ``shared`` solves in the context the
         formula was built in, defaults to ``'fresh'``.
     :type solver_context: str, optional
+    :param max_group_reentries: For a model with regions: how many times one
+        state may re-enter its own group inside one cycle before the relation
+        is refused as unbounded; ``None`` keeps the engine default (16).
+    :type max_group_reentries: int, optional
     :return: Completed report text and matching process exit status.
     :rtype: Tuple[str, int]
     :raises pyfcstm.entry.base.ClickErrorException: If model/query input is
@@ -863,6 +848,7 @@ def build_bmc_output(
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
         **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
         **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     return text, exit_code
 
@@ -879,11 +865,13 @@ def _build_bmc_report(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> Tuple[str, int, str]:
     """Build one report and retain presentation severity for terminal color."""
     for option_name, option_value in (
         ("timeout_ms", timeout_ms),
         ("max_bound", max_bound),
+        ("max_group_reentries", max_group_reentries),
     ):
         if option_value is not None and (
             isinstance(option_value, bool)
@@ -930,6 +918,7 @@ def _build_bmc_report(
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
         **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
         **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     if json_output:
         return (
@@ -945,97 +934,13 @@ def _build_bmc_report(
     )
 
 
-def _close_output_stream(stream) -> None:
-    """
-    Close one temporary output stream without displacing the reportable cause.
-
-    :param stream: The stream to close, or ``None`` when the descriptor was
-        never handed over to one.
-    :type stream: io.IOBase or None
-    :return: ``None``.
-    :rtype: None
-    """
-    if stream is None:
-        return
-    try:
-        stream.close()
-    except OSError:
-        # A buffered flush can fail on a full filesystem during close. The
-        # descriptor is released regardless, and the write failure that led
-        # here is the more useful thing to report.
-        pass
-
-
-def _close_descriptor(descriptor: int) -> None:
-    """
-    Close one descriptor that never reached an owning stream.
-
-    A function rather than an inline ``try`` because the caller invokes this
-    from a ``finally``: opening a handler there would be a nested ``try``
-    entered while the temporary file is still held.
-
-    :param descriptor: An open file descriptor.
-    :type descriptor: int
-    :return: ``None``.
-    :rtype: None
-    """
-    try:
-        os.close(descriptor)
-    except OSError:
-        # Only reachable when os.fdopen already failed, so an exception is
-        # unwinding that describes the real problem better than this one.
-        pass
-
-
-def _remove_temporary(path: Optional[str]) -> Optional[str]:
-    """
-    Remove one abandoned temporary file and describe any failure to do so.
-
-    :param path: Temporary file to remove, or ``None`` when none was created.
-    :type path: str or None
-    :return: A diagnostic when removal failed, otherwise ``None``.
-    :rtype: str or None
-    """
-    if path is None:
-        return None
-    try:
-        os.unlink(path)
-    except FileNotFoundError:
-        # os.replace already consumed the temporary path.
-        return None
-    except OSError as err:
-        # A read-only, full, or already-removed parent directory keeps the
-        # temporary file alive; the caller decides how to surface that.
-        return str(err)
-    return None
-
-
-def _report_cleanup_failure(path: Optional[str], error: str) -> None:
-    """
-    Write cleanup evidence to stderr without raising over an unwinding error.
-
-    :param path: The temporary file that could not be removed.
-    :type path: str or None
-    :param error: Description of the removal failure.
-    :type error: str
-    :return: ``None``.
-    :rtype: None
-    """
-    message = "pyfcstm: failed to remove temporary file {}: {}\n".format(path, error)
-    try:
-        os.write(2, message.encode("ascii", "backslashreplace"))
-    except OSError:
-        # Nothing further is available if raw stderr is closed or redirected
-        # to a broken pipe; the primary exception still reaches the caller.
-        pass
-
-
 def write_bmc_output(output_file: str, text: str) -> None:
     """Atomically replace one output file with a completed BMC report.
 
-    The temporary file is created beside the target so :func:`os.replace`
-    remains an atomic same-filesystem operation. Parent directories are not
-    created.
+    The report is staged beside the target and renamed over it, so a reader
+    sees the earlier file or the complete new one; see
+    :func:`pyfcstm.utils.atomic.atomic_write_text` for the destination checks
+    and the mode the file receives. Parent directories are not created.
 
     :param output_file: Destination file path.
     :type output_file: str
@@ -1043,8 +948,7 @@ def write_bmc_output(output_file: str, text: str) -> None:
     :type text: str
     :return: ``None``.
     :rtype: None
-    :raises OSError: If temporary-file creation, writing, synchronization, or
-        replacement fails.
+    :raises OSError: If the destination cannot be replaced.
     :raises UnicodeError: If ``text`` cannot be encoded as UTF-8.
 
     Examples::
@@ -1057,53 +961,7 @@ def write_bmc_output(output_file: str, text: str) -> None:
         ...     open(path, encoding="utf-8").read()
         'ok\\n'
     """
-    target = pathlib.Path(output_file)
-    fd = None
-    stream = None
-    temporary_name = None
-    temporary_handled = False
-    try:
-        fd, temporary_name = tempfile.mkstemp(
-            prefix=".%s." % target.name,
-            suffix=".tmp",
-            dir=str(target.parent),
-        )
-        stream = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
-        fd = None  # os.fdopen owns the descriptor from here on.
-        stream.write(text)
-        stream.flush()
-        os.fsync(stream.fileno())
-        stream.close()
-        os.replace(temporary_name, str(target))
-        temporary_handled = True
-    except (OSError, UnicodeError) as err:
-        # os.fdopen/write/fsync/replace can fail for filesystem or encoding
-        # reasons. Preserve the original target and report cleanup failures.
-        temporary_handled = True
-        _close_output_stream(stream)  # Windows cannot unlink an open file.
-        cleanup_error = _remove_temporary(temporary_name)
-        if cleanup_error is not None:
-            # A failed cleanup is observable and must not be silently lost.
-            raise OSError(
-                "%s; additionally failed to remove temporary file %s: %s"
-                % (err, temporary_name, cleanup_error)
-            ) from err
-        raise
-    finally:
-        # Reached by every exit, including a control-flow exception raised
-        # between mkstemp and the write. Neither the descriptor nor the
-        # temporary file has an owner other than this handler.
-        if stream is not None:
-            _close_output_stream(stream)
-        elif fd is not None:
-            # os.fdopen raised, so the descriptor never found a new owner.
-            _close_descriptor(fd)
-        if not temporary_handled:
-            cleanup_error = _remove_temporary(temporary_name)
-            if cleanup_error is not None:
-                # Something is already unwinding and carries the primary cause;
-                # raising here would replace it with the lesser failure.
-                _report_cleanup_failure(temporary_name, cleanup_error)
+    atomic_write_text(output_file, text)
 
 
 @command_wrap()
@@ -1120,6 +978,7 @@ def _run_bmc_command(
     cone_slicing: bool = False,
     runtime_safety: bool = True,
     solver_context: str = "fresh",
+    max_group_reentries: Optional[int] = None,
 ) -> int:
     """Build and publish one report behind the CLI exception boundary."""
     text, exit_code, severity = _build_bmc_report(
@@ -1133,6 +992,7 @@ def _run_bmc_command(
         **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
         **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
         **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+        **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
     )
     if output_file is None:
         color_enabled = _resolve_bmc_color_enabled(
@@ -1145,10 +1005,11 @@ def _run_bmc_command(
         click.echo(text, nl=False, color=color_enabled)
     else:
         try:
-            write_bmc_output(output_file, text)
-        except (OSError, UnicodeError) as err:
-            # Atomic report creation raises OSError/UnicodeError for
-            # filesystem and UTF-8 encoding failures.
+            with write_or_fail("BMC output file", output_file):
+                write_bmc_output(output_file, text)
+        except UnicodeError as err:
+            # The report text cannot be encoded as UTF-8; the filesystem errors
+            # were already reported by `write_or_fail`.
             raise ClickErrorException(
                 "Failed to write BMC output file %s: %s" % (output_file, err)
             )
@@ -1219,6 +1080,16 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
         help="Reject queries whose bound exceeds this value.",
     )
     @click.option(
+        "--max-group-reentries",
+        type=click.IntRange(min=1),
+        default=None,
+        help=(
+            "For models with regions: how many times one state may re-enter "
+            "its own group inside one cycle before the query is refused as "
+            "unbounded; default 16."
+        ),
+    )
+    @click.option(
         "--cone-slicing",
         is_flag=True,
         help="Conservatively slice unobserved writes; default is off.",
@@ -1284,6 +1155,7 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
         cone_slicing: bool,
         runtime_safety: bool,
         solver_context: str,
+        max_group_reentries: Optional[int],
     ) -> None:
         """Run a bounded model checking query.
 
@@ -1318,6 +1190,9 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
         :param solver_context: ``fresh`` or ``shared``; where linear-arithmetic
             formulas are solved.
         :type solver_context: str
+        :param max_group_reentries: Re-entry limit of one state's group inside
+            one cycle; ``None`` keeps the default.
+        :type max_group_reentries: int, optional
         :return: ``None``.
         :rtype: None
 
@@ -1341,6 +1216,7 @@ def _add_bmc_subcommand(cli: click.Group) -> click.Group:
             **({"cone_slicing": cone_slicing} if cone_slicing is not False else {}),
             **({"runtime_safety": runtime_safety} if runtime_safety is not True else {}),
             **({"solver_context": solver_context} if solver_context != "fresh" else {}),
+            **({"max_group_reentries": max_group_reentries} if max_group_reentries is not None else {}),
         )
         ctx.exit(exit_code)
 

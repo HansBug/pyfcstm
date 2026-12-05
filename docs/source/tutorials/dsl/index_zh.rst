@@ -172,10 +172,18 @@
 .. code-block:: console
 
    $ pyfcstm inspect -i event_guard_mixed_invalid.fcstm.txt --format human --color never
-   Failed to parse input DSL file event_guard_mixed_invalid.fcstm.txt: Found 1 errors during parsing:
-   Error 1: Syntax error at line 7, column 17, near 'if': Unexpected token 'if'
+   Error: Failed to parse input DSL file event_guard_mixed_invalid.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'if'
+     --> event_guard_mixed_invalid.fcstm.txt:7:18
+      |
+    6 |     [*] -> A;
+    7 |     A -> B :: Go if [ready > 0];
+      |                  ^
+    8 | }
+      |
    $ echo $?
-   1
+   2
 
 当同一个触发器需要同时包含事件项和守卫项时，用组合语法修复：
 

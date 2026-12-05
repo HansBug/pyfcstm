@@ -46,6 +46,7 @@ from typing import Optional, Tuple
 import click
 
 from .base import CONTEXT_SETTINGS, ClickErrorException
+from .errors import model_input, write_or_fail
 from ..diagnostics import (
     DEFAULT_STRUCTURE_MAX_TRANSITIONS_PER_STATE,
     DEFAULT_STRUCTURE_MAX_UNREACHABLE_LEAF_STATE_RATE,
@@ -61,9 +62,8 @@ from ..diagnostics.inspect_render import (
     render_inspect_llm_json,
     render_inspect_llm_markdown,
 )
-from ..dsl import GrammarParseError
 from ..model import StateMachine, load_state_machine_from_file
-from ..utils import ModelDiagnostic, ModelValidationError, auto_decode
+from ..utils import ModelDiagnostic, ModelValidationError
 from ..verify import InspectAccessForbiddenError
 from ..verify.taxonomy import (
     CALL_COUNT_SCALING_ORDER,
@@ -103,34 +103,6 @@ class _FiniteNonNegativeFloat(click.ParamType):
 
 _STRUCTURE_COUNT_THRESHOLD = _FiniteNonNegativeFloat()
 _STRUCTURE_RATE_THRESHOLD = _FiniteNonNegativeFloat(maximum=1.0)
-
-
-def _read_inspect_source_text(input_code_file: str) -> str:
-    """Read and decode the primary FCSTM source file for renderers.
-
-    The model loader remains responsible for import-aware parsing. This helper
-    only provides the top-level source text used to render diagnostic source
-    excerpts in human and stable LLM formats.
-
-    :param input_code_file: Path to the primary input FCSTM file.
-    :type input_code_file: str
-    :return: Decoded source text.
-    :rtype: str
-    :raises OSError: If the file cannot be read.
-    :raises UnicodeDecodeError: If the file cannot be decoded.
-
-    Example::
-
-        >>> import os
-        >>> from tempfile import TemporaryDirectory
-        >>> with TemporaryDirectory() as td:
-        ...     path = os.path.join(td, "demo.fcstm")
-        ...     with open(path, "w", encoding="utf-8") as f:
-        ...         _ = f.write("state Root { state Idle; [*] -> Idle; }")
-        ...     _read_inspect_source_text(path)
-        'state Root { state Idle; [*] -> Idle; }'
-    """
-    return auto_decode(pathlib.Path(input_code_file).read_bytes())
 
 
 def _validate_inspect_policy(
@@ -359,48 +331,19 @@ def _build_inspect_json_with_report(
             max_complexity_tier,
             max_call_count_scaling,
         )
-        machine, model_diagnostics = _load_model_for_inspect(
-            input_code_file, collect_errors=collect_errors
-        )
-        report = inspect_model(
-            machine,
-            enable_verify=enable_verify,
-            max_complexity_tier=max_complexity_tier,
-            max_call_count_scaling=max_call_count_scaling,
-            smt_timeout_ms=smt_timeout_ms,
-            structure_statistics_policy=structure_statistics_policy,
-            model_diagnostics=model_diagnostics,
-        )
-    except FileNotFoundError:
-        # load_state_machine_from_file reads the user-provided path; a missing
-        # input file should be reported as a controlled CLI error.
-        raise ClickErrorException(f"Input DSL file not found: {input_code_file}")
-    except UnicodeDecodeError as err:
-        # load_state_machine_from_file uses auto_decode, which raises
-        # UnicodeDecodeError when none of the supported encodings can decode
-        # user-provided input bytes.
-        raise ClickErrorException(
-            f"Failed to decode input DSL file {input_code_file}: {err}"
-        )
-    except OSError as err:
-        # pathlib.Path.read_bytes inside load_state_machine_from_file raises
-        # OSError subclasses for filesystem failures such as permission
-        # errors, missing parent components, or directory paths.
-        raise ClickErrorException(
-            f"Failed to read input DSL file {input_code_file}: {err}"
-        )
-    except GrammarParseError as err:
-        # parse_state_machine_dsl raises GrammarParseError for syntax and
-        # lexical failures in user-provided FCSTM text.
-        raise ClickErrorException(
-            f"Failed to parse input DSL file {input_code_file}: {err}"
-        )
-    except ModelValidationError as err:
-        # parse_dsl_node_to_state_machine raises ModelValidationError for
-        # model-level contract violations after a syntactically valid parse.
-        raise ClickErrorException(
-            f"Invalid state machine model in {input_code_file}: {err}"
-        )
+        with model_input(input_code_file):
+            machine, model_diagnostics = _load_model_for_inspect(
+                input_code_file, collect_errors=collect_errors
+            )
+            report = inspect_model(
+                machine,
+                enable_verify=enable_verify,
+                max_complexity_tier=max_complexity_tier,
+                max_call_count_scaling=max_call_count_scaling,
+                smt_timeout_ms=smt_timeout_ms,
+                structure_statistics_policy=structure_statistics_policy,
+                model_diagnostics=model_diagnostics,
+            )
     except InspectAccessForbiddenError as err:
         # _validate_inspect_policy and inspect_model reject forbidden automatic
         # inspect verify policies such as unknown tiers or scaling values.
@@ -554,47 +497,19 @@ def _build_inspect_output_with_report(
             max_complexity_tier,
             max_call_count_scaling,
         )
-        source_text = _read_inspect_source_text(input_code_file)
-        machine, model_diagnostics = _load_model_for_inspect(
-            input_code_file, collect_errors=collect_errors
-        )
-        report = inspect_model(
-            machine,
-            enable_verify=enable_verify,
-            max_complexity_tier=max_complexity_tier,
-            max_call_count_scaling=max_call_count_scaling,
-            smt_timeout_ms=smt_timeout_ms,
-            structure_statistics_policy=structure_statistics_policy,
-            model_diagnostics=model_diagnostics,
-        )
-    except FileNotFoundError:
-        # _read_inspect_source_text reads the user-provided path; a missing
-        # input file should be reported as a controlled CLI error.
-        raise ClickErrorException(f"Input DSL file not found: {input_code_file}")
-    except UnicodeDecodeError as err:
-        # auto_decode raises UnicodeDecodeError when none of the supported
-        # encodings can decode user-provided input bytes.
-        raise ClickErrorException(
-            f"Failed to decode input DSL file {input_code_file}: {err}"
-        )
-    except OSError as err:
-        # pathlib.Path.read_bytes and the model loader raise OSError
-        # subclasses for filesystem failures such as permission errors.
-        raise ClickErrorException(
-            f"Failed to read input DSL file {input_code_file}: {err}"
-        )
-    except GrammarParseError as err:
-        # parse_state_machine_dsl raises GrammarParseError for syntax and
-        # lexical failures in user-provided FCSTM text.
-        raise ClickErrorException(
-            f"Failed to parse input DSL file {input_code_file}: {err}"
-        )
-    except ModelValidationError as err:
-        # parse_dsl_node_to_state_machine raises ModelValidationError for
-        # model-level contract violations after a syntactically valid parse.
-        raise ClickErrorException(
-            f"Invalid state machine model in {input_code_file}: {err}"
-        )
+        with model_input(input_code_file) as source_text:
+            machine, model_diagnostics = _load_model_for_inspect(
+                input_code_file, collect_errors=collect_errors
+            )
+            report = inspect_model(
+                machine,
+                enable_verify=enable_verify,
+                max_complexity_tier=max_complexity_tier,
+                max_call_count_scaling=max_call_count_scaling,
+                smt_timeout_ms=smt_timeout_ms,
+                structure_statistics_policy=structure_statistics_policy,
+                model_diagnostics=model_diagnostics,
+            )
     except InspectAccessForbiddenError as err:
         # _validate_inspect_policy and inspect_model reject forbidden
         # automatic inspect verify policies such as unknown tiers or scaling values.
@@ -898,15 +813,8 @@ def _add_inspect_subcommand(cli: click.Group) -> click.Group:
         if output_file is None:
             click.echo(inspect_output, nl=False, color=color_enabled)
         else:
-            try:
+            with write_or_fail("inspect output file", output_file):
                 pathlib.Path(output_file).write_text(inspect_output, encoding="utf-8")
-            except OSError as err:
-                # pathlib.Path.write_text raises OSError subclasses for
-                # filesystem failures such as missing parent directories or
-                # permission errors.
-                raise ClickErrorException(
-                    f"Failed to write inspect output file {output_file}: {err}"
-                )
         if any(diagnostic.is_error() for diagnostic in inspect_report.diagnostics):
             # A report can only carry error-severity diagnostics under
             # --collect-errors; strict loading raises before the report exists.

@@ -339,7 +339,7 @@
    features: [1] -> ValueError: Renderer config .../config.yaml features[0] must be a string, got int.
    features: [null] -> ValueError: Renderer config .../config.yaml features[0] must be a string, got NoneType.
 
-``pyfcstm generate`` 也会检查这个键。下面的命令建立四个模板目录，并把 ``controller.fcstm``\ （两个区域）或 ``plain_no_region.fcstm``\ （没有区域）渲染到每个目录里。被拒绝的运行以状态 1 退出、不写任何文件，并打印模型的区域个数、第一个区域的位置、模板作者应当声明什么、可以改用哪些内置模板，以及一条可以复制的命令。建议的模板是所打印列表里的第一个名字。\ ``(line 12)`` 是 ``controller.fcstm`` 中第一个区域所在的行。
+``pyfcstm generate`` 也会检查这个键。下面的命令建立四个模板目录，并把 ``controller.fcstm``\ （两个区域）或 ``plain_no_region.fcstm``\ （没有区域）渲染到每个目录里。被拒绝的运行以状态 2 退出、不写任何文件，并打印模型的区域个数、第一个区域的位置、模板作者应当声明什么、可以改用哪些内置模板，以及一条可以复制的命令。建议的模板是所打印列表里的第一个名字。\ ``(line 12)`` 是 ``controller.fcstm`` 中第一个区域所在的行。
 
 .. literalinclude:: /_models/controller.fcstm
    :language: fcstm
@@ -364,28 +364,66 @@
    $ cat out_declared/names.txt
    name: Controller
    $ pyfcstm generate -i controller.fcstm -t undeclared -o out_undeclared
-   generate with template directory '...undeclared' does not support region models yet. (line 12)
+   Error: Template directory undeclared cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'undeclared' does not support region models yet.
+     --> controller.fcstm:12:9
+       |
+    11 |     state Running {
+    12 |         region Safety {
+       |         ^
+    13 |             [*] -> Watching;
+       |
+
    The model declares 2 regions, the first is 'Controller.Running.Safety'.
-   If you write this template: its config.yaml does not list `region` under `features`. ...
+   If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
    If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
      pyfcstm generate -i controller.fcstm --template c -o out_undeclared
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_undeclared || echo "nothing was written"
    nothing was written
    $ pyfcstm generate -i controller.fcstm -t empty_list -o out_empty_list
-   generate with template directory '...empty_list' does not support region models yet. (line 12)
-   ...
+   Error: Template directory empty_list cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'empty_list' does not support region models yet.
+     --> controller.fcstm:12:9
+       |
+    11 |     state Running {
+    12 |         region Safety {
+       |         ^
+    13 |             [*] -> Watching;
+       |
+
+   The model declares 2 regions, the first is 'Controller.Running.Safety'.
+   If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
+   If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
+     pyfcstm generate -i controller.fcstm --template c -o out_empty_list
+   Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_empty_list || echo "nothing was written"
    nothing was written
    $ pyfcstm generate -i controller.fcstm -t null_value -o out_null_value
-   generate with template directory '...null_value' does not support region models yet. (line 12)
-   ...
+   Error: Template directory null_value cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'null_value' does not support region models yet.
+     --> controller.fcstm:12:9
+       |
+    11 |     state Running {
+    12 |         region Safety {
+       |         ^
+    13 |             [*] -> Watching;
+       |
+
+   The model declares 2 regions, the first is 'Controller.Running.Safety'.
+   If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
+   If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
+     pyfcstm generate -i controller.fcstm --template c -o out_null_value
+   Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_null_value || echo "nothing was written"
    nothing was written
    $ pyfcstm generate -i plain_no_region.fcstm -t undeclared -o out_plain
@@ -395,7 +433,7 @@
 这些记录能得出的结论：
 
 * 列出 ``region`` 的模板渲染了含区域的模型（退出状态为 0，输出目录里有文件）；
-* 没有这个键、写了 ``features: []`` 或 ``features:`` 的模板，对含区域的模型一律被拒绝：退出状态为 1，没有输出目录，消息里点出模板目录；
+* 没有这个键、写了 ``features: []`` 或 ``features:`` 的模板，对含区域的模型一律被拒绝：退出状态为 2，没有输出目录，消息里点出模板目录；
 * 同一个未声明的模板仍能渲染不含区域的模型；
 * 拒绝并不表示模板坏了，只表示模板作者没有声明对区域的支持。改用内置模板，或在模板确实能渲染区域之后再声明 ``region``。
 

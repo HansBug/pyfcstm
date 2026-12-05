@@ -761,7 +761,7 @@ AST 导出保留声明拼写。``pyfcstm.model.VariableRole`` 提供 ``CONTROL``
    dotted_into_region -> GrammarParseError: Syntax error at line 1, column 102, near 'A': Unexpected token 'A'
    dotted_out_of_region -> GrammarParseError: Syntax error at line 1, column 93, near '.': Invalid syntax - check for missing semicolons, braces, or operators
 
-命令行打印同样的消息但不带诊断码：对无效模型运行 ``pyfcstm inspect -i`` 以状态 1 退出，输出一条以 ``Invalid state machine model in <file>:`` 开头、可能占多行的消息；
+命令行打印同样的消息但不带诊断码：对无效模型运行 ``pyfcstm inspect -i`` 以状态 2 退出，输出一条以 ``Error: Invalid state machine model in <file>`` 开头的错误，其下列出各条诊断；
 加 ``--collect-errors`` 会报告全部模型错误而不是在第一个处停止。各诊断码在注册表里的条目见 :doc:`../diagnostics_codes/index_zh`。
 
 

@@ -374,16 +374,29 @@ normal report. The first two files are written on the spot:
 
    $ printf 'state' > bad.fcstm
    $ pyfcstm inspect -i bad.fcstm --format json
-   Failed to parse input DSL file bad.fcstm: Found 1 errors during parsing:
-   ...
+   Error: Failed to parse input DSL file bad.fcstm
+   [ERROR] syntax error
+     Invalid syntax - check for missing semicolons, braces, or operators
+     --> bad.fcstm:1:6
+      |
+    1 | state
+      |      ^
+      |
    $ echo $?
-   1
+   2
    $ printf 'state A { state X; state X; [*] -> X; }\n' > dup.fcstm
    $ pyfcstm inspect -i dup.fcstm --format json
-   Invalid state machine model in dup.fcstm: Duplicate state name in namespace 'A':
-   ...
+   Error: Invalid state machine model in dup.fcstm
+   [ERROR] E_DUPLICATE_STATE
+     Duplicate state name in namespace 'A':
+   state X;
+     --> dup.fcstm:1:20
+      |
+    1 | state A { state X; state X; [*] -> X; }
+      |                    ^^^^^^^^
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i docs/source/tutorials/inspect/inspect_diagnostics.fcstm \
        --format json -o inspect-ok.json
    $ echo $?

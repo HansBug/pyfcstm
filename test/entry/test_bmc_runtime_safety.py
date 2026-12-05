@@ -202,7 +202,7 @@ def test_an_internal_error_prefix_failure_keeps_its_traceback(files, monkeypatch
     monkeypatch.setattr(bmc_entry, stage, fail)
     result = CliRunner().invoke(pyfcstmcli, ["bmc", *args, "--json"])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 70
     assert "internal BMC witness consistency error" in _stderr_text(result)
 
 

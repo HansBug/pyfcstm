@@ -941,7 +941,7 @@ start constructed, and frame 1 shows that ``Prep`` initialized to ``Wait``.  It
 does not show that ``Work`` never ran: ``Busy`` is a start, so its ``during``
 runs in step 0 like any other.
 
-.. list-table:: Invalid start positions (code ``invalid_start_position`` unless stated; exit status 1)
+.. list-table:: Invalid start positions (code ``invalid_start_position`` unless stated; exit status 2)
    :header-rows: 1
    :widths: 38 62
 
@@ -967,29 +967,29 @@ as the records below show for each text of the table:
 
    $ echo 'init state("Job.Run{Prep: [done], Work: [done]}"); check reach <= 2: true;' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
+   Error: Failed to compile BMC query query.fbmcq: invalid_start_position at initial.state_path: all regions are done at 'Job.Run'; a finished owner cannot be hot-started.
    $ echo $?
-   1
+   2
    $ echo 'init state("Job.Run{Nope: Wait}"); check reach <= 2: true;' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: Unknown region in configuration for 'Job.Run'.
+   Error: Failed to compile BMC query query.fbmcq: invalid_start_position at initial.state_path: Unknown region in configuration for 'Job.Run'.
    $ echo $?
-   1
+   2
    $ echo 'init state("Job.Run{Prep: Busy}"); check reach <= 2: true;' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: Unknown configuration path: 'Job.Run.Prep.Busy'.
+   Error: Failed to compile BMC query query.fbmcq: invalid_start_position at initial.state_path: Unknown configuration path: 'Job.Run.Prep.Busy'.
    $ echo $?
-   1
+   2
    $ echo 'init state("Job.Run{Prep: Wait, Prep: Ready}"); check reach <= 2: true;' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_start_position at initial.state_path: Duplicate region in configuration for 'Job.Run'.
+   Error: Failed to compile BMC query query.fbmcq: invalid_start_position at initial.state_path: Duplicate region in configuration for 'Job.Run'.
    $ echo $?
-   1
+   2
    $ echo 'init state("Job.Run.Prep.Busy"); check reach <= 2: true;' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: unknown_state at initial.state_path: Unknown state path: 'Job.Run.Prep.Busy'.
+   Error: Failed to compile BMC query query.fbmcq: unknown_state at initial.state_path: Unknown state path: 'Job.Run.Prep.Busy'.
    $ echo $?
-   1
+   2
 
 The all-finished rule applies at every nesting level: it is the same rule that
 makes ``[done]`` for every region an illegal hot-start position in the
@@ -1149,46 +1149,46 @@ where every region has a position:
      - ``Unknown state path: 'Root.Nope'.`` (a plain path with no braces is
        bound as a state)
 
-Each invalid query exits with status 1 and prints the message on stderr, which
+Each invalid query exits with status 2 and prints the message on stderr, which
 the record merges into the output:
 
 .. code-block:: console
 
    $ echo 'check reach <= 2: active("Root.Run{Work: Nope}");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: Unknown state path: 'Root.Run.Work.Nope'.
+   Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Root.Run.Work.Nope'.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Run{Zed: a1}");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: state 'Root.Run' has no region 'Zed'.
+   Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: state 'Root.Run' has no region 'Zed'.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Run{Aux: a1, Aux: a1}");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: region 'Aux' of 'Root.Run' is written twice.
+   Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: region 'Aux' of 'Root.Run' is written twice.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Run{Work: Inner{X: x2}");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: Expected '}' at line 1, column 28, got end of input.
+   Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: Expected '}' at line 1, column 28, got end of input.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Run{Work: x1}");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: Unknown state path: 'Root.Run.Work.x1'.
+   Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: Unknown state path: 'Root.Run.Work.x1'.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Nope");' > query.fbmcq
    $ pyfcstm bmc -i region_nested.fcstm -q query.fbmcq
-   Failed to compile BMC query: unknown_state at property.predicate: Unknown state path: 'Root.Nope'.
+   Error: Failed to compile BMC query query.fbmcq: unknown_state at property.predicate: Unknown state path: 'Root.Nope'.
    $ echo $?
-   1
+   2
    $ echo 'check reach <= 2: active("Root.Idle{A: x}");' > query.fbmcq
    $ pyfcstm bmc -i region_plain.fcstm -q query.fbmcq
-   Failed to compile BMC query: invalid_active_pattern at property.predicate: the model declares no regions, so a configuration pattern with region blocks matches nothing.
+   Error: Failed to compile BMC query query.fbmcq: invalid_active_pattern at property.predicate: the model declares no regions, so a configuration pattern with region blocks matches nothing.
    $ echo $?
-   1
+   2
 
 Call filters in a model with regions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1380,14 +1380,14 @@ that pass through regions.  ``kind`` must be ``transition`` or ``fallback`` for 
    ...
    $ echo 'check cover <= 6: case("Job.Run::initial::Job.Run.Prep.Wait::0");' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: cover case label is not coverable: 'Job.Run::initial::Job.Run.Prep.Wait::0' has kind initial.
+   Error: Failed to compile BMC query query.fbmcq: cover case label is not coverable: 'Job.Run::initial::Job.Run.Prep.Wait::0' has kind initial.
    $ echo $?
-   1
+   2
    $ echo 'check cover <= 6: case("Job.Run.Prep.Wait::transition::Job.Run.Prep.Nope::0");' > query.fbmcq
    $ pyfcstm bmc -i region_job.fcstm -q query.fbmcq
-   Failed to compile BMC query: cover case label is unknown: 'Job.Run.Prep.Wait::transition::Job.Run.Prep.Nope::0'.
+   Error: Failed to compile BMC query query.fbmcq: cover case label is unknown: 'Job.Run.Prep.Wait::transition::Job.Run.Prep.Nope::0'.
    $ echo $?
-   1
+   2
 
 The same three coverable forms are legal for a transition inside a region
 (first query), for a fallback inside a region

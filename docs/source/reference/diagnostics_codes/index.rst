@@ -133,13 +133,31 @@ The catalog below describes each code. This section runs the region-related code
 .. code-block:: console
 
    $ pyfcstm inspect -i region_diag_empty_region.fcstm.txt
-   Invalid state machine model in region_diag_empty_region.fcstm.txt: Invalid region structure at Root.Empty (empty_region). (line 2)
+   Error: Invalid state machine model in region_diag_empty_region.fcstm.txt
+   [ERROR] E_REGION_STRUCTURE
+     Invalid region structure at Root.Empty (empty_region).
+     --> region_diag_empty_region.fcstm.txt:2:5
+      |
+    1 | state Root {
+    2 |     region Empty {}
+      |     ^^^^^^^^^^^^^^^
+    3 | }
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_history_boundary.fcstm.txt
-   Invalid state machine model in region_diag_history_boundary.fcstm.txt: Invalid region structure at Root.P (history_boundary). (line 2)
+   Error: Invalid state machine model in region_diag_history_boundary.fcstm.txt
+   [ERROR] E_REGION_STRUCTURE
+     Invalid region structure at Root.P (history_boundary).
+     --> region_diag_history_boundary.fcstm.txt:2:5
+      |
+    1 | state Root {
+    2 |     state P {
+      |     ^
+    3 |         [*] -> A;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_empty_region_fixed.fcstm
    ...
      regions: 1
@@ -162,25 +180,69 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
 .. code-block:: console
 
    $ pyfcstm inspect -i region_diag_mixed_children.fcstm.txt
-   Failed to parse input DSL file region_diag_mixed_children.fcstm.txt: Found 3 errors during parsing:
-   Error 1: Syntax error at line 3, column 4, near 'region': Unexpected token 'region'
-   ...
+   Error: Failed to parse input DSL file region_diag_mixed_children.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'region'
+     --> region_diag_mixed_children.fcstm.txt:3:5
+      |
+    2 |     state A;
+    3 |     region R { state Idle; [*] -> Idle; }
+      |     ^
+    4 |     [*] -> A;
+      |
+
+   [ERROR] syntax error
+     Invalid syntax - check for missing semicolons, braces, or operators
+     --> region_diag_mixed_children.fcstm.txt:3:14
+      |
+    2 |     state A;
+    3 |     region R { state Idle; [*] -> Idle; }
+      |              ^
+    4 |     [*] -> A;
+      |
+
+   [ERROR] syntax error
+     Unexpected token '[*]'
+     --> region_diag_mixed_children.fcstm.txt:4:5
+      |
+    3 |     region R { state Idle; [*] -> Idle; }
+    4 |     [*] -> A;
+      |     ^
+    5 | }
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_owner_transition.fcstm.txt
-   Failed to parse input DSL file region_diag_owner_transition.fcstm.txt: Found 1 errors during parsing:
-   Error 1: Syntax error at line 3, column 4, near '[*]': Unexpected token '[*]'
+   Error: Failed to parse input DSL file region_diag_owner_transition.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token '[*]'
+     --> region_diag_owner_transition.fcstm.txt:3:5
+      |
+    2 |     region R { state Idle; [*] -> Idle; }
+    3 |     [*] -> R;
+      |     ^
+    4 | }
+      |
    $ echo $?
-   1
+   2
 
 ``E_DUPLICATE_REGION`` is per owner. The first model declares ``A`` twice under ``Root`` and is rejected; the second declares ``A`` under both ``Root.P`` and ``Root.Q`` and is accepted with three regions.
 
 .. code-block:: console
 
    $ pyfcstm inspect -i region_diag_duplicate.fcstm.txt
-   Invalid state machine model in region_diag_duplicate.fcstm.txt: Duplicate region 'A' in Root. (line 3)
+   Error: Invalid state machine model in region_diag_duplicate.fcstm.txt
+   [ERROR] E_DUPLICATE_REGION
+     Duplicate region 'A' in Root.
+     --> region_diag_duplicate.fcstm.txt:3:5
+      |
+    2 |     region A { state Idle; [*] -> Idle; }
+    3 |     region A { state Busy; [*] -> Busy; }
+      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    4 | }
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_same_name_two_owners.fcstm
    ...
      regions: 3
@@ -207,21 +269,57 @@ The reasons ``mixed_children`` and ``owner_statements`` cannot be written in tex
 .. code-block:: console
 
    $ pyfcstm inspect -i region_diag_active_not_found.fcstm.txt
-   Invalid state machine model in region_diag_active_not_found.fcstm.txt: Invalid active query 'Root.Unknown' (not_found). (line 2)
+   Error: Invalid state machine model in region_diag_active_not_found.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Root.Unknown' (not_found).
+     --> region_diag_active_not_found.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Root.Unknown")] { } } }
+      |                            ^^^^^^^^^^^^^^^^^^^^^^
+    3 |     [*] -> A;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_invalid_path.fcstm.txt
-   Invalid state machine model in region_diag_active_invalid_path.fcstm.txt: Invalid active query 'Other.A' (invalid_path). (line 2)
+   Error: Invalid state machine model in region_diag_active_invalid_path.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Other.A' (invalid_path).
+     --> region_diag_active_invalid_path.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Other.A")] { } } }
+      |                            ^^^^^^^^^^^^^^^^^
+    3 |     [*] -> A;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_region.fcstm.txt
-   Invalid state machine model in region_diag_active_region.fcstm.txt: Invalid active query 'Root.P.R' (region). (line 2)
+   Error: Invalid state machine model in region_diag_active_region.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Root.P.R' (region).
+     --> region_diag_active_region.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Root.P.R")] { } } }
+      |                            ^^^^^^^^^^^^^^^^^^
+    3 |     state P {
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_pseudo.fcstm.txt
-   Invalid state machine model in region_diag_active_pseudo.fcstm.txt: Invalid active query 'Root.G' (pseudo). (line 2)
+   Error: Invalid state machine model in region_diag_active_pseudo.fcstm.txt
+   [ERROR] E_ACTIVE_QUERY_TARGET
+     Invalid active query 'Root.G' (pseudo).
+     --> region_diag_active_pseudo.fcstm.txt:2:28
+      |
+    1 | state Root {
+    2 |     state A { during { if [active("Root.G")] { } } }
+      |                            ^^^^^^^^^^^^^^^^
+    3 |     pseudo state G;
+      |
    $ echo $?
-   1
+   2
    $ pyfcstm inspect -i region_diag_active_ok.fcstm
    [WARN] FCSTM Inspect Report: region_diag_active_ok.fcstm
    ...
@@ -231,11 +329,35 @@ The reason ``initializer`` is also unreachable from text: a persistent variable 
 .. code-block:: console
 
    $ pyfcstm inspect -i region_diag_active_initializer.fcstm.txt
-   Failed to parse input DSL file region_diag_active_initializer.fcstm.txt: Found 3 errors during parsing:
-   Error 1: Syntax error at line 1, column 16, near 'active': Unexpected token 'active'
-   ...
+   Error: Failed to parse input DSL file region_diag_active_initializer.fcstm.txt
+   [ERROR] syntax error
+     Unexpected token 'active'
+     --> region_diag_active_initializer.fcstm.txt:1:17
+      |
+    1 | def int seen = (active("Root.A")) ? 1 : 0;
+      |                 ^
+    2 | state Root { state A; [*] -> A; }
+      |
+
+   [ERROR] syntax error
+     Unexpected token '"Root.A"'
+     --> region_diag_active_initializer.fcstm.txt:1:24
+      |
+    1 | def int seen = (active("Root.A")) ? 1 : 0;
+      |                        ^
+    2 | state Root { state A; [*] -> A; }
+      |
+
+   [ERROR] syntax error
+     Missing semicolon on previous line
+     --> region_diag_active_initializer.fcstm.txt:1:35
+      |
+    1 | def int seen = (active("Root.A")) ? 1 : 0;
+      |                                   ^
+    2 | state Root { state A; [*] -> A; }
+      |
    $ echo $?
-   1
+   2
 
 A structured diagnostic carries the span of the offending construct and the ``refs`` payload of its code. Model construction collects them when it is asked to collect instead of raising. For the duplicate region, ``refs`` also holds ``previous_span``, the position of the first declaration.
 
@@ -283,14 +405,24 @@ A structured diagnostic carries the span of the offending construct and the ``re
    tests: {}
    ignores: []
    $ pyfcstm generate -i region_two_regions.fcstm -t region_plain_template -o out_plain
-   generate with template directory '...region_plain_template' does not support region models yet. (line 2)
+   Error: Template directory region_plain_template cannot render this model
+   [ERROR] E_UNSUPPORTED_FEATURE
+     generate with template directory 'region_plain_template' does not support region models yet.
+     --> region_two_regions.fcstm:2:5
+      |
+    1 | state Root {
+    2 |     region Left { state A; [*] -> A; }
+      |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    3 |     region Right { state B; [*] -> B; }
+      |
+
    The model declares 2 regions, the first is 'Root.Left'.
-   If you write this template: its config.yaml does not list `region` under `features`. ...
+   If you write this template: its config.yaml does not list `region` under `features`. List it (`features: [region]`) only once the template really renders regions, because a template written for a single active path would generate wrong code for them, which is why it is refused. See "Declaring model features" in templates/README.md.
    If you write the model: use a template that supports regions. Built-in templates that support regions: c, c_poll, cpp, cpp_poll, python.
      pyfcstm generate -i region_two_regions.fcstm --template c -o out_plain
    Or take the regions out of the model.
    $ echo $?
-   1
+   2
    $ test -e out_plain || echo "output directory was not created"
    output directory was not created
    $ pyfcstm generate -i region_two_regions.fcstm --template python -o out_python

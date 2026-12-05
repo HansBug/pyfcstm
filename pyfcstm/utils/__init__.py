@@ -3,12 +3,18 @@ Utility helpers package for :mod:`pyfcstm`.
 
 This package provides a consolidated import location for frequently used utility
 functions, interfaces, and exceptions within :mod:`pyfcstm`. The exported
-symbols cover binary detection, decoding utilities, documentation formatting,
+symbols cover atomic file replacement, binary detection, decoding utilities,
+documentation formatting,
 Jinja2 environment configuration, JSON/YAML serialization interfaces, safe
 string handling, text normalization, value parsing, and validation helpers.
 
 The package exposes the following main components:
 
+* :func:`atomic_write_text` - Replace a file with text, all or nothing
+* :func:`atomic_write_bytes` - Replace a file with bytes, all or nothing
+* :func:`remove_quietly` - Remove a temporary file, reporting rather than raising
+* :func:`get_logger` - Get the package logger for a module
+* :func:`report_degradation` - Record a cleanup-path problem without raising
 * :func:`is_binary_file` - Detect whether a file is binary by inspecting its bytes
 * :func:`auto_decode` - Decode bytes by trying multiple encodings
 * :func:`format_multiline_comment` - Normalize multiline comments from parsers
@@ -53,6 +59,7 @@ Example::
     42
 """
 
+from .atomic import atomic_write_bytes, atomic_write_text, remove_quietly
 from .binary import is_binary_file
 from .cache import BoundedTable, ScopedMemo
 from .decode import auto_decode
@@ -73,7 +80,7 @@ from .jinja2 import (
     is_c_public_identifier_reserved,
 )
 from .json import IJsonOp
-from .logging import get_logger
+from .logging import get_logger, report_degradation
 from .parse import parse_value, parse_key_value_pairs
 from .safe import sequence_safe
 from .text import (

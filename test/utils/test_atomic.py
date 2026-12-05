@@ -2,6 +2,7 @@
 
 import ast
 import dis
+import errno
 import inspect
 import logging
 import os
@@ -330,7 +331,9 @@ def test_no_handler_is_entered_while_the_staging_file_is_held():
 
     function = next(
         node
-        for node in ast.walk(ast.parse(Path(atomic.__file__).read_text(encoding="utf-8")))
+        for node in ast.walk(
+            ast.parse(Path(atomic.__file__).read_text(encoding="utf-8"))
+        )
         if isinstance(node, ast.FunctionDef) and node.name == "_staging_file"
     )
     outer = next(node for node in function.body if isinstance(node, ast.Try))
@@ -535,7 +538,9 @@ def test_no_line_of_the_write_leaks_on_an_interrupt(writer_name, tmp_path, monke
 
 
 @pytest.mark.parametrize("writer_name", ["atomic_write_text", "atomic_write_bytes"])
-def test_a_directory_where_a_file_was_asked_for_is_named_by_its_path(writer_name, tmp_path):
+def test_a_directory_where_a_file_was_asked_for_is_named_by_its_path(
+    writer_name, tmp_path
+):
     directory = tmp_path / "report.txt"
     directory.mkdir()
     payload = "x" if writer_name == "atomic_write_text" else b"x"
@@ -553,3 +558,183 @@ def test_text_is_written_with_unix_newlines_whatever_the_platform(tmp_path):
     atomic.atomic_write_text(target, "a\nb\n")
 
     assert target.read_bytes() == b"a\nb\n"
+
+
+def _names(directory):
+    return sorted(item.name for item in directory.iterdir())
+
+
+@pytest.mark.parametrize(
+    "writer, payload",
+    [(atomic.atomic_write_text, "text"), (atomic.atomic_write_bytes, b"bytes")],
+)
+def test_a_staging_name_that_is_already_taken_is_retried(
+    tmp_path, monkeypatch, writer, payload
+):
+    # `O_EXCL` makes a collision harmless only if the writer then tries another
+    # name. The taken names belong to somebody else and must be left alone.
+    real_open = os.open
+    attempts = []
+
+    def collide_twice(path, *args, **kwargs):
+        attempts.append(path)
+        if len(attempts) <= 2:
+            raise FileExistsError(errno.EEXIST, "File exists", path)
+        return real_open(path, *args, **kwargs)
+
+    target = tmp_path / "out.dat"
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", collide_twice)
+        writer(target, payload)
+
+    assert len(attempts) == 3
+    assert len(set(attempts)) == 3, "every attempt must use a fresh name"
+    assert _names(tmp_path) == ["out.dat"]
+
+
+def test_no_free_staging_name_is_reported_as_the_target_not_an_errno(
+    tmp_path, monkeypatch
+):
+    # Nothing here comes from the operating system, so there is no errno to show;
+    # printing the three-part form would read `[Errno None] None: '<path>'` over
+    # the sentence that names the target.
+    target = tmp_path / "out.txt"
+    target.write_text("old", encoding="utf-8")
+    attempts = []
+
+    def always_taken(path, *_args, **_kwargs):
+        attempts.append(path)
+        raise FileExistsError(errno.EEXIST, "File exists", path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", always_taken)
+        with pytest.raises(OSError) as caught:
+            atomic.atomic_write_text(target, "new")
+
+    assert caught.value.errno is None
+    assert str(caught.value).startswith("could not create a staging file beside")
+    assert str(target) in str(caught.value)
+    assert "[Errno" not in str(caught.value)
+    assert len(attempts) == atomic._TEMPORARY_NAME_ATTEMPTS
+    assert target.read_text(encoding="utf-8") == "old"
+    assert _names(tmp_path) == ["out.txt"]
+
+
+def test_a_full_disk_on_creating_the_staging_file_names_the_target(
+    tmp_path, monkeypatch
+):
+    # ENOSPC, EROFS or EACCES at creation: the operation names a hidden file the
+    # caller never asked about, so the error is re-pointed at the target.
+    target = tmp_path / "out.txt"
+    target.write_text("old", encoding="utf-8")
+
+    def disk_full(path, *_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device", path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "open", disk_full)
+        with pytest.raises(OSError) as caught:
+            atomic.atomic_write_text(target, "new")
+
+    assert caught.value.errno == errno.ENOSPC
+    assert caught.value.filename == str(target)
+    assert target.read_text(encoding="utf-8") == "old"
+    assert _names(tmp_path) == ["out.txt"]
+
+
+def test_a_failed_replace_names_only_the_target_and_cleans_up(tmp_path, monkeypatch):
+    # `os.replace` names both of its paths and the first is the staging file. The
+    # message must read as a failure to write the target, in its one-path form.
+    target = tmp_path / "out.txt"
+
+    def refuse(source, destination):
+        raise OSError(
+            errno.EXDEV, "Invalid cross-device link", source, None, destination
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", refuse)
+        with pytest.raises(OSError) as caught:
+            atomic.atomic_write_text(target, "new")
+
+    assert caught.value.errno == errno.EXDEV
+    assert caught.value.filename == str(target)
+    assert caught.value.filename2 is None
+    assert "->" not in str(caught.value)
+    assert _names(tmp_path) == [], "neither a target nor a staging file"
+
+
+def test_a_descriptor_the_wrapper_already_closed_is_not_closed_twice(
+    tmp_path, monkeypatch, caplog
+):
+    # `os.fdopen` can fail after closing the descriptor it was handed. Closing it
+    # again would hit EBADF -- or, worse, a descriptor number already reused --
+    # so the failure is recorded and the original error is what the caller sees.
+    real_fdopen = os.fdopen
+
+    def close_then_fail(handle, *_args, **_kwargs):
+        os.close(handle)
+        raise OSError(errno.EMFILE, "Too many open files")
+
+    target = tmp_path / "out.txt"
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fdopen", close_then_fail)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(OSError) as caught:
+                atomic.atomic_write_text(target, "new")
+
+    assert real_fdopen is os.fdopen
+    assert caught.value.errno == errno.EMFILE
+    assert caught.value.filename == str(target)
+    assert "could not close the staging descriptor" in caplog.text
+    assert _names(tmp_path) == []
+
+
+def test_a_failed_close_after_a_failed_write_is_recorded_not_raised(
+    tmp_path, monkeypatch, caplog
+):
+    # The disk fills while writing; closing then tries to flush what is left and
+    # fails too. The caller needs the write failure, so the close failure is only
+    # recorded.
+    real_fdopen = os.fdopen
+
+    class FullDisk:
+        def __init__(self, stream):
+            self._stream = stream
+
+        def write(self, _content):
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def close(self):
+            self._stream.close()
+            raise OSError(errno.EIO, "Input/output error")
+
+    def wrap(*args, **kwargs):
+        return FullDisk(real_fdopen(*args, **kwargs))
+
+    target = tmp_path / "out.txt"
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fdopen", wrap)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(OSError) as caught:
+                atomic.atomic_write_text(target, "new")
+
+    assert caught.value.errno == errno.ENOSPC
+    assert caught.value.filename == str(target)
+    assert "could not close the staging file" in caplog.text
+    assert _names(tmp_path) == []
+
+
+def test_a_missing_parent_directory_is_named_before_any_file_is_created(tmp_path):
+    target = tmp_path / "missing" / "out.txt"
+    with pytest.raises(FileNotFoundError, match="the directory .* does not exist"):
+        atomic.atomic_write_text(target, "x")
+    assert _names(tmp_path) == []
+
+
+def test_a_parent_that_is_a_file_is_named_before_any_file_is_created(tmp_path):
+    parent = tmp_path / "not-a-directory"
+    parent.write_text("occupied", encoding="utf-8")
+    with pytest.raises(NotADirectoryError, match="is not a directory"):
+        atomic.atomic_write_text(parent / "out.txt", "x")
+    assert _names(tmp_path) == ["not-a-directory"]

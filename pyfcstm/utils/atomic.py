@@ -205,7 +205,8 @@ def _staging_file(target: Path, binary: bool) -> Iterator[Tuple[Any, Path, int]]
                 # EBADF, where `os.fdopen` failed part-way and closed the
                 # descriptor it had already wrapped. Nothing is leaking; there is
                 # just nothing left to close.
-                report_degradation(_logger, 
+                report_degradation(
+                    _logger,
                     "could not close the staging descriptor for %s: %s",
                     staging,
                     close_error,
@@ -232,8 +233,8 @@ def _close_quietly(stream: Any, staging: Optional[Path]) -> None:
     except OSError as close_error:
         # EIO or ENOSPC surfacing from buffered data that never reached the disk.
         # Whatever brought us here is the outcome the caller needs.
-        report_degradation(_logger, 
-            "could not close the staging file %s: %s", staging, close_error
+        report_degradation(
+            _logger, "could not close the staging file %s: %s", staging, close_error
         )
 
 
@@ -256,8 +257,8 @@ def remove_quietly(path: Path) -> None:
         # PermissionError from an indexer or a browser holding the handle, EROFS
         # or ENOSPC from a read-only or exhausted filesystem. Whatever brought us
         # here is what the caller needs to see, so this only gets recorded.
-        report_degradation(_logger, 
-            "could not remove the temporary file %s: %s", path, removal_error
+        report_degradation(
+            _logger, "could not remove the temporary file %s: %s", path, removal_error
         )
 
 

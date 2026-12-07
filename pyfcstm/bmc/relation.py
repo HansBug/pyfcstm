@@ -2203,6 +2203,62 @@ def _only_acceptances(template: BoolTemplate) -> bool:
     )
 
 
+class _AcceptanceMemo:
+    """Lowered priority masks of one acceptance scope, kept by template.
+
+    A priority mask is made of acceptance atoms and nothing else, so what it
+    lowers to depends on the acceptance lookup of its scope and on no single
+    path.  The expander hands every path that branches off below the same
+    candidate the very same mask object, and each such mask lists the paths of
+    all the candidates ranked above it; lowered once per path, a choice with
+    ``k`` paths cost ``O(k**2)`` term constructions.  Kept here, each mask is
+    lowered once per scope and every path gets the same terms back, so the
+    formula does not change.
+
+    A memo is only valid for one acceptance lookup: the lowered value of an
+    acceptance atom is the lookup's, and two scopes gate it differently.  The
+    templates are kept alongside their results, so the ids used as keys cannot
+    be reused while the memo lives.
+    """
+
+    __slots__ = ("_only", "_lowered")
+
+    def __init__(self) -> None:
+        self._only: Dict[int, Tuple[bool, BoolTemplate]] = {}
+        self._lowered: Dict[int, Tuple[_LoweredBoolTemplate, BoolTemplate]] = {}
+
+    def only_acceptances(self, template: BoolTemplate) -> bool:
+        """Return :func:`_only_acceptances` of ``template``, opening each node once."""
+        key = id(template)
+        found = self._only.get(key)
+        if found is None:
+            if template.kind == "atom":
+                value = template.name is not None and template.name.startswith(
+                    _ACCEPTED_ATOM_PREFIX
+                )
+            else:
+                value = (
+                    template.kind in ("not", "and", "or")
+                    and bool(template.operands)
+                    and all(self.only_acceptances(item) for item in template.operands)
+                )
+            found = (value, template)
+            self._only[key] = found
+        return found[0]
+
+    def lowered(self, template: BoolTemplate) -> Optional[_LoweredBoolTemplate]:
+        """Return the lowered value kept for ``template``, or ``None``."""
+        found = self._lowered.get(id(template))
+        return None if found is None else found[0]
+
+    def keep(
+        self, template: BoolTemplate, value: _LoweredBoolTemplate
+    ) -> _LoweredBoolTemplate:
+        """Keep the lowered value of ``template`` and return it."""
+        self._lowered[id(template)] = (value, template)
+        return value
+
+
 def _guarded_domain_constraints(
     guard: z3.BoolRef,
     constraints: Sequence[DomainConstraint],
@@ -2566,9 +2622,52 @@ def _lower_bool_template(
     symbols: BmcTraceSymbols,
     step_index: int,
     terms: Optional[_StepTerms] = None,
+    memo: Optional[_AcceptanceMemo] = None,
 ) -> _LoweredBoolTemplate:
+    """Lower a case condition, reusing the priority masks ``memo`` already holds.
+
+    ``memo`` must belong to the scope of ``accepted_lookup``; see
+    :class:`_AcceptanceMemo`.  Without one every node is lowered where it
+    occurs.
+    """
     if terms is None:
         terms = _StepTerms()
+    if (
+        memo is not None
+        and template.kind in ("not", "and", "or")
+        and memo.only_acceptances(template)
+    ):
+        found = memo.lowered(template)
+        if found is not None:
+            return found
+        return memo.keep(
+            template,
+            _lower_bool_node(
+                template,
+                lowering,
+                accepted_lookup,
+                active,
+                symbols,
+                step_index,
+                terms,
+                memo,
+            ),
+        )
+    return _lower_bool_node(
+        template, lowering, accepted_lookup, active, symbols, step_index, terms, memo
+    )
+
+
+def _lower_bool_node(
+    template: BoolTemplate,
+    lowering: _CaseLowering,
+    accepted_lookup,
+    active: Set[str],
+    symbols: BmcTraceSymbols,
+    step_index: int,
+    terms: _StepTerms,
+    memo: Optional[_AcceptanceMemo],
+) -> _LoweredBoolTemplate:
     if template.kind == "true":
         return _LoweredBoolTemplate(terms.true)
     if (
@@ -2584,6 +2683,7 @@ def _lower_bool_template(
             symbols,
             step_index,
             terms,
+            memo,
         )
         return _LoweredBoolTemplate(
             not_term(operand.expr), operand.definedness_constraints
@@ -2596,11 +2696,8 @@ def _lower_bool_template(
             # The candidates that rank higher are tried, and may be taken,
             # before anything this path evaluates, so what a guard of this path
             # requires to be defined only matters where they were not taken.
-            operands = tuple(
-                sorted(
-                    operands, key=lambda item: 0 if _only_acceptances(item) else 1
-                )
-            )
+            only = _only_acceptances if memo is None else memo.only_acceptances
+            operands = tuple(sorted(operands, key=lambda item: 0 if only(item) else 1))
         for item in operands:
             lowered = _lower_bool_template(
                 item,
@@ -2610,6 +2707,7 @@ def _lower_bool_template(
                 symbols,
                 step_index,
                 terms,
+                memo,
             )
             if lowered.definedness_constraints:
                 _append_guarded_constraints(
@@ -2629,6 +2727,7 @@ def _lower_bool_template(
                 symbols,
                 step_index,
                 terms,
+                memo,
             )
             if lowered.definedness_constraints:
                 _append_guarded_constraints(
@@ -2785,6 +2884,7 @@ def _build_step_relation(
     # Priority masks name the same accepted cases over and over; each one is
     # lowered once per step instead of once per occurrence.
     accepted_cache: Dict[str, _LoweredBoolTemplate] = {}
+    memo = _AcceptanceMemo()
 
     def accepted_lookup(label: str, active: Set[str]) -> _LoweredBoolTemplate:
         if label in accepted_cache:
@@ -2828,6 +2928,7 @@ def _build_step_relation(
             symbols,
             step_index,
             terms,
+            memo,
         )
         active.remove(label)
         condition_cache[label] = value
@@ -2887,6 +2988,7 @@ def _build_step_relation(
                 int_names,
                 accepted_lookup,
                 terms,
+                memo,
             )
         )
     )
@@ -3054,6 +3156,7 @@ def _point_error_sites(
     int_names: Sequence[str],
     accepted_lookup,
     terms: _StepTerms,
+    memo: Optional[_AcceptanceMemo] = None,
 ) -> List[BmcRuntimeErrorSite]:
     # Each point is lowered once, on top of the values its parent left, so a
     # path shared by several cases and failed probes is executed only once.
@@ -3098,6 +3201,7 @@ def _point_error_sites(
             symbols,
             step_index,
             terms,
+            memo,
         ).expr
         sites.extend(
             _error_site(step_index, item, _and((source_guard, reached, not_term(item.constraint))))

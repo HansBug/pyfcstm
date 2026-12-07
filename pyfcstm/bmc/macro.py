@@ -54,7 +54,7 @@ from __future__ import annotations
 import itertools
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, Tuple
 
 from .domain import STATE_INIT_ID, STATE_TERMINATE_ID, BmcDomain
 from .errors import BmcBuildError, InvalidBmcDomain, InvalidBmcEncoding
@@ -942,17 +942,87 @@ def _condition_atoms(condition: BoolTemplate) -> Tuple[str, ...]:
     return condition.variables
 
 
+def _kept_atoms(condition: BoolTemplate, key: str, keep) -> Tuple[str, ...]:
+    """Return the sorted atoms of ``condition`` that ``keep`` accepts, once per node.
+
+    The case conditions of one choice share its priority masks, and every case
+    is validated on its own; filtering each case's full atom list would walk
+    the shared masks once per case.  The answer for a node is the union of the
+    answers for its operands, so it is kept on the instance under ``key``, as
+    the canonical key text is.
+    """
+    found = condition.__dict__.get(key)
+    if found is None:
+        if condition.kind == "atom":
+            name = condition._atom_name()
+            found = (name,) if keep(name) else ()
+        else:
+            values = set()
+            for operand in condition.operands:
+                values.update(_kept_atoms(operand, key, keep))
+            found = tuple(sorted(values))
+        condition.__dict__[key] = found
+    return found
+
+
+def _is_misplaced_atom(atom: str) -> bool:
+    return atom.startswith(_SOURCE_STATE_ATOM_PREFIX) or not atom.startswith(
+        _VALID_CONDITION_PREFIXES
+    )
+
+
+def _shared_references_known(cases: Sequence["CycleCase"], labels: Set[str]) -> bool:
+    """Return whether every accepted atom and priority exclusion names a label.
+
+    The cases of one choice share its priority masks and exclusions, so each
+    shared condition node and exclusion is read once, not once per case.
+
+    :param cases: Cases whose references are checked.
+    :type cases: Sequence[CycleCase]
+    :param labels: Known case labels.
+    :type labels: Set[str]
+    :return: ``True`` when every reference is known.
+    :rtype: bool
+    """
+    seen: Set[int] = set()
+    stack: List[BoolTemplate] = []
+    for case in cases:
+        stack.append(case.condition)
+        stack.extend(case.failed_conditions)
+        for priority in case.priority_exclusions:
+            if id(priority) not in seen:
+                seen.add(id(priority))
+                if not labels.issuperset(priority.excluded_case_labels):
+                    return False
+    while stack:
+        node = stack.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        if node.kind == "atom":
+            name = node._atom_name()
+            if (
+                name.startswith(_ACCEPTED_ATOM_PREFIX)
+                and name[len(_ACCEPTED_ATOM_PREFIX) :] not in labels
+            ):
+                return False
+        else:
+            stack.extend(node.operands)
+    return True
+
+
 def _validate_condition_atom_prefixes(condition: BoolTemplate, field_name: str) -> None:
-    for atom in _condition_atoms(condition):
+    # Only the atoms that fail a check are looked at, in the order the full
+    # sorted list had them, so the first one reported is the same.
+    for atom in _kept_atoms(condition, "_misplaced_atoms", _is_misplaced_atom):
         if atom.startswith(_SOURCE_STATE_ATOM_PREFIX):
             raise InvalidBmcEncoding(
                 "%s uses reserved source-state atom namespace: %r." % (field_name, atom)
             )
-        if not atom.startswith(_VALID_CONDITION_PREFIXES):
-            raise InvalidBmcEncoding(
-                "%s uses unsupported macro condition atom namespace: %r."
-                % (field_name, atom)
-            )
+        raise InvalidBmcEncoding(
+            "%s uses unsupported macro condition atom namespace: %r."
+            % (field_name, atom)
+        )
 
 
 def _validate_partition_atom_prefixes(
@@ -977,36 +1047,47 @@ def _validate_partition_atom_prefixes(
 
 
 def _event_atom_paths(condition: BoolTemplate) -> Tuple[str, ...]:
+    # The kept atoms are sorted and share the prefix, so stripping it keeps
+    # them sorted.
     return tuple(
-        sorted(
-            atom[len(_EVENT_ATOM_PREFIX) :]
-            for atom in condition.variables
-            if atom.startswith(_EVENT_ATOM_PREFIX)
+        atom[len(_EVENT_ATOM_PREFIX) :]
+        for atom in _kept_atoms(
+            condition,
+            "_atoms:" + _EVENT_ATOM_PREFIX,
+            lambda atom: atom.startswith(_EVENT_ATOM_PREFIX),
         )
     )
 
 
 def _guard_atom_ids(condition: BoolTemplate) -> Tuple[str, ...]:
+    # The kept atoms are sorted and share the prefix, so stripping it keeps
+    # them sorted.
     return tuple(
-        sorted(
-            atom[len(_GUARD_ATOM_PREFIX) :]
-            for atom in condition.variables
-            if atom.startswith(_GUARD_ATOM_PREFIX)
+        atom[len(_GUARD_ATOM_PREFIX) :]
+        for atom in _kept_atoms(
+            condition,
+            "_atoms:" + _GUARD_ATOM_PREFIX,
+            lambda atom: atom.startswith(_GUARD_ATOM_PREFIX),
         )
     )
 
 
 def _accepted_atom_labels(condition: BoolTemplate) -> Tuple[str, ...]:
+    # The kept atoms are sorted and share the prefix, so stripping it keeps
+    # them sorted.
     return tuple(
-        sorted(
-            atom[len(_ACCEPTED_ATOM_PREFIX) :]
-            for atom in condition.variables
-            if atom.startswith(_ACCEPTED_ATOM_PREFIX)
+        atom[len(_ACCEPTED_ATOM_PREFIX) :]
+        for atom in _kept_atoms(
+            condition,
+            "_atoms:" + _ACCEPTED_ATOM_PREFIX,
+            lambda atom: atom.startswith(_ACCEPTED_ATOM_PREFIX),
         )
     )
 
 
-def _excluded_accepted_labels(condition: BoolTemplate) -> Optional[Set[str]]:
+def _excluded_accepted_labels(
+    condition: BoolTemplate,
+) -> Optional[Tuple[FrozenSet[str], ...]]:
     """Return the case labels ``condition`` rules out through top-level masks.
 
     A top-level conjunct ``not accepted:Y`` (or ``not (accepted:Y or ...)``)
@@ -1014,27 +1095,104 @@ def _excluded_accepted_labels(condition: BoolTemplate) -> Optional[Set[str]]:
     disjoint.  An accepted atom anywhere else carries no such guarantee, and the
     shape is then not recognized.
 
+    The labels come back as one set per mask rather than as their union: the
+    cases of one choice share its masks, and a union would copy every shared
+    mask once per case.
+
     :param condition: Case condition before accepted-atom resolution.
     :type condition: BoolTemplate
-    :return: Excluded case labels, or ``None`` for an unrecognized shape.
-    :rtype: Optional[Set[str]]
+    :return: The non-empty excluded label sets of the top-level masks, or
+        ``None`` for an unrecognized shape.
+    :rtype: Optional[Tuple[FrozenSet[str], ...]]
     """
     conjuncts = condition.operands if condition.kind == "and" else (condition,)
-    excluded: Set[str] = set()
+    found = []
     for conjunct in conjuncts:
-        if conjunct.kind != "not":
-            if _accepted_atom_labels(conjunct):
-                return None
-            continue
-        inner = conjunct.operands[0]
-        for item in inner.operands if inner.kind == "or" else (inner,):
-            if item.kind == "atom" and item._atom_name().startswith(
-                _ACCEPTED_ATOM_PREFIX
-            ):
-                excluded.add(item._atom_name()[len(_ACCEPTED_ATOM_PREFIX) :])
-            elif _accepted_atom_labels(item):
-                return None
-    return excluded
+        excluded = _conjunct_exclusion(conjunct)
+        if excluded is None:
+            return None
+        if excluded:
+            found.append(excluded)
+    return tuple(found)
+
+
+def _conjunct_exclusion(conjunct: BoolTemplate) -> Optional[FrozenSet[str]]:
+    # Kept on the node, as the canonical key is: one mask is a conjunct
+    # of every case below its candidate.  A tuple wraps the answer so that an
+    # unrecognized conjunct (None) is cached as well.
+    cached = conjunct.__dict__.get("_exclusion")
+    if cached is None:
+        cached = (_compute_conjunct_exclusion(conjunct),)
+        conjunct.__dict__["_exclusion"] = cached
+    return cached[0]
+
+
+def _compute_conjunct_exclusion(conjunct: BoolTemplate) -> Optional[FrozenSet[str]]:
+    if conjunct.kind != "not":
+        return None if _accepted_atom_labels(conjunct) else frozenset()
+    inner = conjunct.operands[0]
+    excluded: Set[str] = set()
+    for item in inner.operands if inner.kind == "or" else (inner,):
+        if item.kind == "atom" and item._atom_name().startswith(_ACCEPTED_ATOM_PREFIX):
+            excluded.add(item._atom_name()[len(_ACCEPTED_ATOM_PREFIX) :])
+        elif _accepted_atom_labels(item):
+            return None
+    return frozenset(excluded)
+
+
+def _excludes(exclusions: Sequence[FrozenSet[str]], label: str) -> bool:
+    return any(label in labels for labels in exclusions)
+
+
+def _priority_ranking_separates_cases(
+    cases: Sequence[CycleCase], exclusions: Mapping[str, Sequence[FrozenSet[str]]]
+) -> bool:
+    """Return whether the cases can be ranked so each excludes all before it.
+
+    Such a ranking separates every pair, and a declaration-priority tree has
+    one: each case excludes exactly the cases that expansion found before it.
+    The cases are ranked by the summed size of their excluded sets, which under
+    such a tree is the number of cases before them, and the ranking is then
+    checked without visiting pairs: an excluded set whose cases hold
+    consecutive ranks is an interval, and a case passes when its intervals
+    cover every lower rank.  Each set is measured once however many cases
+    share it.  The check is sound for any ranking, so a ``False`` answer only
+    means this one did not work; the caller then compares pairs.
+
+    :param cases: Accepted cases.
+    :type cases: Sequence[CycleCase]
+    :param exclusions: Excluded label sets of each case, by case label.
+    :type exclusions: Mapping[str, Sequence[FrozenSet[str]]]
+    :return: Whether the ranking proves every pair separated.
+    :rtype: bool
+    """
+    cases = sorted(
+        cases, key=lambda case: sum(len(labels) for labels in exclusions[case.label])
+    )
+    position = {case.label: index for index, case in enumerate(cases)}
+    spans: Dict[int, Optional[Tuple[int, int]]] = {}
+    for index, case in enumerate(cases):
+        covered = []
+        for labels in exclusions[case.label]:
+            key = id(labels)
+            if key not in spans:
+                indexes = [position.get(label) for label in labels]
+                span = None
+                if None not in indexes:
+                    low, high = min(indexes), max(indexes)
+                    if high - low + 1 == len(indexes):
+                        span = (low, high)
+                spans[key] = span
+            if spans[key] is not None:
+                covered.append(spans[key])
+        reach = 0
+        for low, high in sorted(covered):
+            if low > reach:
+                break
+            reach = max(reach, high + 1)
+        if reach < index:
+            return False
+    return True
 
 
 def _condition_uses_exact_accepted_complement(
@@ -1625,6 +1783,10 @@ class MacroStepFormal:
             case._validate_against_domain(self.source.domain)
 
     def _validate_accepted_atom_registry(self, labels: Set[str]) -> None:
+        if _shared_references_known(self.cases, labels):
+            return
+        # Something is unknown; the case-ordered walk below names the same
+        # label as it always has.
         for case in self.cases:
             for condition in (case.condition,) + case.failed_conditions:
                 for label in _accepted_atom_labels(condition):
@@ -2042,6 +2204,72 @@ def _validate_accepted_references(
     :raises BmcBuildError: If a condition names an unknown case label or the
         accepted references form a cycle.
     """
+    order = _accepted_reference_order(registry)
+    if order is not None:
+        return order
+    # Only an invalid registry gets here.  The case-by-case walk below names
+    # the label that this check has always named.
+    return _accepted_references_by_case(registry)
+
+
+def _accepted_reference_order(
+    registry: Mapping[str, BoolTemplate],
+) -> Optional[Tuple[str, ...]]:
+    """Order the cases after the cases they reference, visiting each node once.
+
+    The cases of one choice share its priority masks, so listing the labels of
+    every case on its own would read each mask once per case.  This search
+    runs over the condition nodes instead, entering a shared node once: a case
+    leads to its condition, a node to its operands, and ``accepted:Y`` to case
+    ``Y``.  Template nodes form no cycle by themselves, so a cycle in this
+    graph is a cycle of accepted references.
+
+    :param registry: Case condition by case label.
+    :type registry: Mapping[str, BoolTemplate]
+    :return: Case labels, each after the labels it references, or ``None`` when
+        a reference is unknown or cyclic.
+    :rtype: Optional[Tuple[str, ...]]
+    """
+    # Labels and node ids share one table; a str never equals an int.
+    state: Dict[object, bool] = {}  # False while on the stack, True when done
+    order: List[str] = []
+    for root in registry:
+        if root in state:
+            continue
+        state[root] = False
+        stack = [(root, iter((registry[root],)))]
+        while stack:
+            vertex, pending = stack[-1]
+            node = next(pending, None)
+            if node is None:
+                stack.pop()
+                state[vertex] = True
+                if isinstance(vertex, str):
+                    order.append(vertex)
+                continue
+            if node.kind == "atom":
+                name = node._atom_name()
+                if not name.startswith(_ACCEPTED_ATOM_PREFIX):
+                    continue
+                child: object = name[len(_ACCEPTED_ATOM_PREFIX) :]
+                if child not in registry:
+                    return None
+                operands = iter((registry[child],))
+            else:
+                child = id(node)
+                operands = iter(node.operands)
+            done = state.get(child)
+            if done is False:
+                return None
+            if done is None:
+                state[child] = False
+                stack.append((child, operands))
+    return tuple(order)
+
+
+def _accepted_references_by_case(
+    registry: Mapping[str, BoolTemplate],
+) -> Tuple[str, ...]:
     references = {
         label: _accepted_atom_labels(condition) for label, condition in registry.items()
     }
@@ -2096,10 +2324,14 @@ def _partition_variables(
     """
     names: Set[str] = set()
     for case in cases:
+        # Kept per node: the shared priority masks hold only accepted atoms,
+        # so each contributes an empty tuple instead of its whole atom list.
         names.update(
-            atom
-            for atom in case.condition.variables
-            if not atom.startswith(_ACCEPTED_ATOM_PREFIX)
+            _kept_atoms(
+                case.condition,
+                "_atoms:free",
+                lambda atom: not atom.startswith(_ACCEPTED_ATOM_PREFIX),
+            )
         )
     for item in diagnostics:
         names.update(item.variables)
@@ -2355,18 +2587,18 @@ def _structural_partition_result(
     # each accepted case masks only the cases of its earlier siblings, level by
     # level.  Any two accepted cases are still disjoint when one of them masks
     # the other, which is checked pairwise without enumerating atoms.
-    exclusions: Dict[str, Set[str]] = {}
+    exclusions: Dict[str, Tuple[FrozenSet[str], ...]] = {}
     for case in accepted_cases:
         excluded = _excluded_accepted_labels(case.condition)
         if excluded is None:
             return None
         exclusions[case.label] = excluded
-    for first, second in itertools.combinations(accepted_cases, 2):
-        if (
-            second.label not in exclusions[first.label]
-            and first.label not in exclusions[second.label]
-        ):
-            return None
+    if not _priority_ranking_separates_cases(accepted_cases, exclusions):
+        for first, second in itertools.combinations(accepted_cases, 2):
+            if not _excludes(exclusions[first.label], second.label) and not _excludes(
+                exclusions[second.label], first.label
+            ):
+                return None
     accepted_labels = [case.label for case in accepted_cases]
 
     if len(terminal_cases) != 1:

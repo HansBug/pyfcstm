@@ -54,6 +54,12 @@ BmcBuildError
 .. autoclass:: BmcBuildError
 
 
+UnsupportedBmcModel
+-----------------------------------------------------
+
+.. autoclass:: UnsupportedBmcModel
+
+
 BmcBuildLimitError
 -----------------------------------------------------
 

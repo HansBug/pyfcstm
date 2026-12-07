@@ -1715,6 +1715,9 @@ UNSAT。``origin == "inferred"`` 只能表示可信的更强结果已经蕴含�
    * - 组重入上限
      - 同一个拥有者在一个周期内、在变化的取值上重入自己的组超过 ``max_group_reentries`` 次（默认 16）
      - ``Failed to compile BMC query <文件>: state 'Root.Owner' re-enters its own group more than 16 times inside one cycle, so the relation cannot be bounded``\ ，随后是 ``Hint: pass --max-group-reentries N to unroll deeper``
+   * - 伪状态环
+     - 经过伪状态的环，其动作在每一圈都会执行。含区域和不含区域的模型都可能遇到，没有任何选项能放宽它
+     - ``Failed to compile BMC query <文件>: the model has a loop through pseudo states whose actions run on every pass, so the relation cannot be bounded``\ （没有 ``Hint:`` 行，因为只有修改模型才有用）
 
 前三种失败来自下面的命令写出并读取的查询文件（100 项和 101 项的查询太长，不便手敲，用一段短脚本生成）：
 

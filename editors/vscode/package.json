@@ -63,7 +63,7 @@
   "dependencies": {
     "@pyfcstm/jsfcstm": "file:../jsfcstm/jsfcstm.tgz",
     "@vicons/ionicons5": "^0.12.0",
-    "elkjs": "^0.12.0",
+    "elkjs": "^0.12.2",
     "naive-ui": "^2.45.3",
     "vscode-languageclient": "7.0.0",
     "vue": "3.5.43"
@@ -78,7 +78,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^8.0.0",
     "typescript": "^4.5.0",
-    "unplugin-vue": "^7.2.0",
+    "unplugin-vue": "^8.0.1",
     "ws": "^8.22.0"
   },
   "overrides": {

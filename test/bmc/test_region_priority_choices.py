@@ -17,12 +17,17 @@ that replays, and an unreachable one must be refuted.
 
 from __future__ import annotations
 
+import cProfile
 import json
+import pstats
+import warnings
 
 import pytest
 from click.testing import CliRunner
 
+from pyfcstm.bmc import compile_bmc_query
 from pyfcstm.entry.cli import pyfcstmcli
+from pyfcstm.model import load_state_machine_from_text
 
 EXITS = 3
 ROUTES = 5
@@ -135,3 +140,26 @@ def test_an_output_is_reachable_exactly_when_its_route_has_priority(tmp_path, ou
         assert payload["replay"]["ok"] is True
     else:
         assert payload["result"]["status"] == "unsat"
+
+
+def _guard_translation_count(query: str) -> int:
+    """Count the calls that translate a model expression while compiling a query."""
+    model = load_state_machine_from_text(ladder_model())
+    profile = cProfile.Profile()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        profile.runcall(compile_bmc_query, model, query)
+    return sum(
+        stats[1]
+        for (_file, _line, name), stats in pstats.Stats(profile).stats.items()
+        if name == "translate_expr_domain"
+    )
+
+
+@pytest.mark.unittest
+def test_guards_over_the_same_values_are_translated_once_per_step():
+    # The paths of one cycle read the same guards over the same values, so one
+    # translation serves them all.  Every path translating its own copy made
+    # the count here 908 instead of 353; the bound sits between the two and a
+    # loss of the sharing shows as a count several times higher.
+    assert _guard_translation_count("check reach <= 2: y == 11;") < 600

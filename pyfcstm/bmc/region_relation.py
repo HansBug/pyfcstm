@@ -104,6 +104,8 @@ from .relation import (
     BmcTraceSymbols,
     _CaseLowering,
     _AcceptanceMemo,
+    _StepTerms,
+    eq_term,
     _LoweredBoolTemplate,
     _and,
     _append_tracked_group,
@@ -980,6 +982,9 @@ class _StepBuilder:
         priority, becomes a requirement kept in :attr:`requirements`.
         """
         self.analysis = analysis
+        # Guards and action blocks lowered over the same values are lowered once
+        # for the whole step, as in a model without regions; see _StepTerms.
+        self.terms = _StepTerms()
         # Operations that make a hot start of a model with regions fail in a cycle:
         # the start of a region that waits, and the cycle of a branch that rests in
         # a state only a cycle can leave.  Any one of them makes the whole cycle a
@@ -1172,8 +1177,8 @@ class _StepBuilder:
         values the analysis fixes, still has a solution.
         """
         if self.analysis and z3.is_int(left) and not z3.is_int(right):
-            return left == z3.ToInt(right)
-        return left == right
+            return eq_term(left, z3.ToInt(right))
+        return eq_term(left, right)
 
     def vars_equal(
         self, left: Mapping[str, z3.ArithRef], right: Mapping[str, z3.ArithRef]
@@ -1377,7 +1382,7 @@ class _StepBuilder:
         memo = _AcceptanceMemo()
         for case in unit.cases:
             lowering = _prepare_case_lowering(
-                case, pre_env, self.persistent, None, self.int_names
+                case, pre_env, self.persistent, None, self.int_names, self.terms
             )
             final_env = self.persistent_env(lowering.final_env)
             for path in self.before_scopes:
@@ -2166,7 +2171,12 @@ class _StepBuilder:
             owes = env_in["$o:%s" % scope]
             case = self.units.flush(frozenset({scope})).cases[0]
             lowering = _prepare_case_lowering(
-                case, self.pre_env(env), self.persistent, None, self.int_names
+                case,
+                self.pre_env(env),
+                self.persistent,
+                None,
+                self.int_names,
+                self.terms,
             )
             order = self._unit_counter
             self._unit_counter += 1

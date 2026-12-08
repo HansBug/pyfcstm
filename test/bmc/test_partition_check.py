@@ -189,6 +189,104 @@ def test_large_partition_violations_are_still_reported(leaf_source):
         verify_source_partition(leaf_source, accepted + [partial])
 
 
+@pytest.mark.unittest
+def test_a_mask_that_skips_an_earlier_case_is_not_taken_for_a_cover(leaf_source):
+    """A mask naming the first and third cases says nothing about the second."""
+    atoms = [BoolTemplate.atom("event:Root.E%d" % index) for index in range(4)]
+    cases: List[CycleCase] = []
+    for index, excluded in enumerate([(), (0,), (0, 1), (0, 2)]):
+        mask = [
+            BoolTemplate.not_(
+                BoolTemplate.or_(*[_accepted(cases[item].label) for item in excluded])
+            )
+        ]
+        cases.append(
+            _case(
+                leaf_source,
+                "transition",
+                index,
+                BoolTemplate.and_(atoms[index], *(mask if excluded else [])),
+            )
+        )
+
+    # The last case leaves out the second, so the two hold together whenever
+    # their events do and the first and third ones do not.
+    with pytest.raises(
+        BmcBuildError,
+        match=r"partition violation: overlap at assignment \{.*\}: \[1, 3\]",
+    ):
+        verify_source_partition(
+            leaf_source, cases + [_fallback(leaf_source, cases)], max_assignments=1
+        )
+
+
+@pytest.mark.unittest
+def test_masks_that_split_the_earlier_cases_between_them_still_prove_a_partition(
+    leaf_source,
+):
+    """One case may name the cases it excludes in several masks, none of them a run of its own."""
+    atoms = [BoolTemplate.atom("event:Root.E%d" % index) for index in range(4)]
+    first = _case(leaf_source, "transition", 0, atoms[0])
+    second = _case(
+        leaf_source,
+        "transition",
+        1,
+        BoolTemplate.and_(atoms[1], BoolTemplate.not_(_accepted(first.label))),
+    )
+    third = _case(
+        leaf_source,
+        "transition",
+        2,
+        BoolTemplate.and_(
+            atoms[2],
+            BoolTemplate.not_(
+                BoolTemplate.or_(_accepted(first.label), _accepted(second.label))
+            ),
+        ),
+    )
+    # The fourth case leaves out the first and the third in one mask and the
+    # second in another, so neither mask is a run of consecutive cases.
+    fourth = _case(
+        leaf_source,
+        "transition",
+        3,
+        BoolTemplate.and_(
+            atoms[3],
+            BoolTemplate.not_(
+                BoolTemplate.or_(_accepted(first.label), _accepted(third.label))
+            ),
+            BoolTemplate.not_(_accepted(second.label)),
+        ),
+    )
+    accepted = [first, second, third, fourth]
+    cases = accepted + [_fallback(leaf_source, accepted)]
+
+    reference = _independent_verdict(cases)
+    assert reference == ("partition", 5)
+    for budget in (4096, 1):
+        assert _verdict(leaf_source, cases, budget) == reference
+
+
+@pytest.mark.unittest
+def test_a_mask_naming_a_case_that_is_not_accepted_is_decided_like_the_truth_table(
+    plant_entry_source,
+):
+    """An accepted case may refer to a case of another kind; the shape check must not assume otherwise."""
+    source = plant_entry_source
+    atoms = [BoolTemplate.atom("event:Root.E%d" % index) for index in range(2)]
+    delta = _case(source, "delta", 0, atoms[1])
+    accepted = _case(
+        source,
+        "transition",
+        0,
+        BoolTemplate.and_(atoms[0], BoolTemplate.not_(_accepted(delta.label))),
+    )
+    cases = [accepted]
+    reference = _independent_verdict(cases + [delta])
+    assert _verdict(source, cases, 4096, (delta,)) == reference
+    assert _verdict(source, cases, 1, (delta,)) == reference
+
+
 def decision_list(source, size):
     """Bucket ``k`` holds when atom ``k`` is the first true atom; returns cases and the none-true condition."""
     atoms = [BoolTemplate.atom("event:Root.E%d" % index) for index in range(size)]

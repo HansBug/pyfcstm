@@ -37,6 +37,7 @@ from .errors import (
     BmcBuildLimitError,
     InvalidBmcDomain,
     InvalidBmcEncoding,
+    UnsupportedBmcModel,
 )
 from .macro import (
     ActionBlock,
@@ -404,8 +405,9 @@ class _MacroExpander:
             if previous_signature != signature:
                 continue
             if len(frontier.action_blocks) > previous_action_count:
-                raise BmcBuildError(
-                    "macro-step expansion encountered an action-dependent pseudo loop."
+                raise UnsupportedBmcModel(
+                    "the model has a loop through pseudo states whose actions run "
+                    "on every pass, so the relation cannot be bounded"
                 )
             self._remember_failed_guard_requirements(frontier)
             return _Expansion((), (frontier.condition,), ())

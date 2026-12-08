@@ -144,6 +144,28 @@ class BmcBuildError(BmcError):
     """
 
 
+class UnsupportedBmcModel(BmcBuildError):
+    """Raised when a model has a shape that the bounded relation cannot express.
+
+    Unlike :class:`BmcBuildLimitError`, no option helps: the model needs a
+    construct that bounded model checking does not unroll, so the only ways on
+    are to change the model or to check it with the simulator.  Callers that
+    want to tell the user this, instead of reporting an internal failure, catch
+    this class.
+
+    :param message: What the model contains and why it cannot be bounded.
+    :type message: str
+
+    Example::
+
+        >>> err = UnsupportedBmcModel("a loop through pseudo states")
+        >>> isinstance(err, BmcBuildError)
+        True
+        >>> isinstance(err, BmcBuildLimitError)
+        False
+    """
+
+
 class BmcBuildLimitError(BmcBuildError):
     """Raised when building the relation reaches a limit of :class:`pyfcstm.bmc.engine.BmcOptions`.
 
@@ -193,5 +215,6 @@ __all__ = [
     "InvalidBmcEncoding",
     "InvalidBmcDomain",
     "BmcBuildError",
+    "UnsupportedBmcModel",
     "BmcBuildLimitError",
 ]

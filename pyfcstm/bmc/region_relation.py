@@ -103,6 +103,9 @@ from .relation import (
     BmcStepRelation,
     BmcTraceSymbols,
     _CaseLowering,
+    _AcceptanceMemo,
+    _StepTerms,
+    eq_term,
     _LoweredBoolTemplate,
     _and,
     _append_tracked_group,
@@ -979,6 +982,9 @@ class _StepBuilder:
         priority, becomes a requirement kept in :attr:`requirements`.
         """
         self.analysis = analysis
+        # Guards and action blocks lowered over the same values are lowered once
+        # for the whole step, as in a model without regions; see _StepTerms.
+        self.terms = _StepTerms()
         # Operations that make a hot start of a model with regions fail in a cycle:
         # the start of a region that waits, and the cycle of a branch that rests in
         # a state only a cycle can leave.  Any one of them makes the whole cycle a
@@ -1171,8 +1177,8 @@ class _StepBuilder:
         values the analysis fixes, still has a solution.
         """
         if self.analysis and z3.is_int(left) and not z3.is_int(right):
-            return left == z3.ToInt(right)
-        return left == right
+            return eq_term(left, z3.ToInt(right))
+        return eq_term(left, right)
 
     def vars_equal(
         self, left: Mapping[str, z3.ArithRef], right: Mapping[str, z3.ArithRef]
@@ -1371,9 +1377,12 @@ class _StepBuilder:
         prepared_cases = []
         started_here: Dict[str, List[z3.BoolRef]] = {}
         dead_paths: Set[str] = set()
+        # The paths below one candidate share its priority mask; see
+        # _AcceptanceMemo.  Every lowering below uses this variant's lookup.
+        memo = _AcceptanceMemo()
         for case in unit.cases:
             lowering = _prepare_case_lowering(
-                case, pre_env, self.persistent, None, self.int_names
+                case, pre_env, self.persistent, None, self.int_names, self.terms
             )
             final_env = self.persistent_env(lowering.final_env)
             for path in self.before_scopes:
@@ -1403,7 +1412,7 @@ class _StepBuilder:
             terms: Dict[str, z3.BoolRef] = {}
             nested: Dict[str, Tuple[DomainConstraint, ...]] = {}
             case_tag = "%s_%s" % (tag, len(prepared_cases))
-            if _statically_false(case.condition, lowering.guard_terms):
+            if _statically_false(case.condition, lowering.guard_terms, memo):
                 # A guard on the path is already false on these values, so the
                 # path is dead and what follows it is never built.
                 terms[ATOM_REGION_ENTER] = z3.BoolVal(False)
@@ -1469,6 +1478,8 @@ class _StepBuilder:
                 active,
                 self.symbols,
                 self.step,
+                None,
+                memo,
             )
             active.remove(label)
             condition_cache[label] = value
@@ -1484,7 +1495,7 @@ class _StepBuilder:
         # condition already hold each guard to what is evaluated before it.
         if self.analysis:
             result.defs.extend(
-                self._point_requirements(unit, gate, pre_env, accepted_lookup)
+                self._point_requirements(unit, gate, pre_env, accepted_lookup, memo)
             )
         for condition in condition_cache.values():
             for item in condition.definedness_constraints:
@@ -1516,6 +1527,8 @@ class _StepBuilder:
                         set(),
                         self.symbols,
                         self.step,
+                        None,
+                        memo,
                     ).expr,
                 )
             )
@@ -1618,6 +1631,7 @@ class _StepBuilder:
         gate: z3.BoolRef,
         pre_env: Mapping[str, object],
         accepted_lookup,
+        memo: Optional[_AcceptanceMemo] = None,
     ) -> List[Tuple[z3.BoolRef, DomainConstraint]]:
         """Return what each operation the runtime evaluates in ``unit`` requires.
 
@@ -1632,6 +1646,7 @@ class _StepBuilder:
         :param gate: Condition under which the unit runs.
         :param pre_env: Values the unit starts on.
         :param accepted_lookup: Lowers the acceptance atoms of the unit's paths.
+        :param memo: Priority masks already lowered under ``accepted_lookup``.
         :return: Pairs of the condition an operation is reached under and what
             has to be defined there, in evaluation order.
         """
@@ -1683,6 +1698,8 @@ class _StepBuilder:
                 set(),
                 self.symbols,
                 self.step,
+                None,
+                memo,
             ).expr
             found.extend((_and((gate, reached)), item) for item in own)
         return found
@@ -2154,7 +2171,12 @@ class _StepBuilder:
             owes = env_in["$o:%s" % scope]
             case = self.units.flush(frozenset({scope})).cases[0]
             lowering = _prepare_case_lowering(
-                case, self.pre_env(env), self.persistent, None, self.int_names
+                case,
+                self.pre_env(env),
+                self.persistent,
+                None,
+                self.int_names,
+                self.terms,
             )
             order = self._unit_counter
             self._unit_counter += 1
@@ -2605,16 +2627,28 @@ def _implied(
     )
 
 
-def _statically_false(template, guard_terms: Mapping[str, z3.BoolRef]) -> bool:
+def _statically_false(
+    template,
+    guard_terms: Mapping[str, z3.BoolRef],
+    memo: Optional[_AcceptanceMemo] = None,
+) -> bool:
     """Return whether a path condition is false whatever the other atoms are.
 
     Guards that have already been decided on the values at hand are used; every
-    other atom is unknown.
+    other atom is unknown.  A priority mask holds acceptance atoms only, which
+    are all unknown, so with ``memo`` it is known to be undecided without being
+    walked: walking every path's masks was quadratic in the number of paths.
     """
 
     def truth(node) -> Optional[bool]:
         if node.kind == "true":
             return True
+        if (
+            memo is not None
+            and node.kind in ("not", "and", "or")
+            and memo.only_acceptances(node)
+        ):
+            return None
         if node.kind == "atom":
             name = node.name
             if name.startswith("guard:") and name[len("guard:") :] in guard_terms:

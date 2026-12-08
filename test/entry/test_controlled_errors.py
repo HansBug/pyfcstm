@@ -399,6 +399,72 @@ def test_bmc_help_lists_max_group_reentries():
     assert '--max-group-reentries' in result.stdout
 
 
+# Each model loops through pseudo states, and the actions of the loop run on every pass,
+# so the relation cannot be unrolled to a bound whatever the options say.
+PSEUDO_LOOP_MODELS = {
+    'composite-loop': """def int x = 0;
+state Root {
+    event Go;
+    [*] -> S;
+    state S { during { x = x + 1; } }
+    state Q {
+        [*] -> j effect { x = (x + 1) % 5; };
+        pseudo state j;
+        state Rest;
+        j -> [*];
+        j -> Rest;
+    }
+    state T;
+    S -> Q : Go;
+    S -> T : Go;
+    Q -> Q;
+}
+""",
+    'pseudo-self-loop': """def int x = 0;
+def int spin = 0;
+state Root {
+    state A { during { x = x + 1; } }
+    pseudo state P { during { spin = spin + 1; } }
+    [*] -> A;
+    A -> P :: Go effect { x = x + 100; };
+    P -> P;
+}
+""",
+    'region-pseudo-loop': """def int k = 0;
+state Root {
+    event Stop;
+    [*] -> S;
+    state S {
+        [*] -> W : if [k == 0];
+        [*] -> D;
+        state W { region A { [*] -> A1; state A1 { exit { k = 1; } } } }
+        state D { [*] -> X; pseudo state X; X -> [*]; }
+    }
+    !S -> S : /Stop;
+}
+""",
+}
+
+
+@pytest.mark.parametrize('name', sorted(PSEUDO_LOOP_MODELS))
+def test_bmc_pseudo_state_loop_is_one_controlled_error_not_an_internal_error(name, tmp_path):
+    source = _write(tmp_path, 'loop.fcstm', PSEUDO_LOOP_MODELS[name])
+    query = _write(tmp_path, 'loop.fbmcq', 'check reach <= 3: terminated();\n')
+    result = _run('bmc', '-i', source, '-q', query)
+    lines = _assert_controlled(result, 'Failed to compile BMC query %s: ' % query)
+    assert 'loop through pseudo states' in lines[0]
+    assert 'cannot be bounded' in lines[0]
+    assert not any(line.startswith('Hint:') for line in lines)
+
+
+@pytest.mark.parametrize('name', sorted(PSEUDO_LOOP_MODELS))
+def test_bmc_pseudo_state_loop_is_refused_the_same_way_with_json_output(name, tmp_path):
+    source = _write(tmp_path, 'loop.fcstm', PSEUDO_LOOP_MODELS[name])
+    query = _write(tmp_path, 'loop.fbmcq', 'check forbid <= 2: terminated();\n')
+    result = _run('bmc', '-i', source, '-q', query, '--json')
+    _assert_controlled(result, 'Failed to compile BMC query %s: ' % query)
+
+
 def test_bmc_depth_limit_of_the_expansion_is_one_controlled_error(tmp_path):
     source = _write(tmp_path, 'chain.fcstm', _composite_chain(66))
     query = _write(tmp_path, 'chain.fbmcq', 'check reach <= 1: active("Root.C0");\n')

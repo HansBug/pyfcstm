@@ -19,6 +19,7 @@ from pyfcstm.bmc import (
     InvalidBmcEncoding,
     MacroStepSource,
     stable_leaf_source,
+    UnsupportedBmcModel,
 )
 from pyfcstm.bmc.expand import (
     _FormalStackFrame,
@@ -786,8 +787,10 @@ def test_variable_progressing_pseudo_loop_fails_closed():
     )
     domain = build_bmc_domain(model, bound=1)
 
-    with pytest.raises(BmcBuildError, match="action-dependent pseudo loop"):
+    with pytest.raises(UnsupportedBmcModel, match="loop through pseudo states") as info:
         expand_macro_step_cases(stable_leaf_source(domain, "Root.A"))
+    # Callers that only know the general class keep catching it.
+    assert isinstance(info.value, BmcBuildError)
 
 
 @pytest.mark.unittest

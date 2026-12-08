@@ -87,6 +87,13 @@ the number of repeats and the statistic that was kept (the one timed-out
 retest point has no repeats). The original records carry the commit, a machine
 string, a ``conditions`` string with the software versions and the concurrency,
 and ``reps``; they have no separate Python or z3 fields and no statistic field.
+Every count and time on this page describes the build of the commit its record
+names, and later builds can make fewer calls for the same formula. The retest
+point with 96 regions of 4 states each (:math:`R=96`, :math:`S=4`, :math:`k=3`)
+recorded 5,212,124 Z3 calls and 26,369 formula nodes; counted again at commit
+``114ca15ae`` it makes 685,416 Z3 calls and builds the same 26,369 nodes. Read
+the formula sizes as properties of the model and the call counts and times as
+the shape of one build, as the sections below do.
 The tool
 ``tools/measure_bmc_scaling.py`` regenerates the files and checks the closed
 forms:

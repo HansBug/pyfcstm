@@ -192,6 +192,7 @@ def _compile_query(
         BmcOptions,
         BmcQueryParseError,
         InvalidBmcQuery,
+        UnsupportedBmcModel,
         UnsupportedBmcQuery,
     )
 
@@ -240,6 +241,13 @@ def _compile_query(
             hint = "pass --max-group-reentries N to unroll deeper"
         raise ClickErrorException(
             "Failed to compile BMC query %s: %s" % (where, err.summary), hint=hint
+        ) from err
+    except UnsupportedBmcModel as err:
+        # UnsupportedBmcModel: the model has a shape the bounded relation does not
+        # express (a loop through pseudo states that runs actions on every pass);
+        # no option helps, so it is the user's model to change, not a checker defect.
+        raise ClickErrorException(
+            "Failed to compile BMC query %s: %s" % (where, err)
         ) from err
     except BmcError as err:
         # Remaining BmcError classes originate in domain, encoding, relation,

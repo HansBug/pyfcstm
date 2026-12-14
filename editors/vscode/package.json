@@ -73,7 +73,7 @@
     "@types/vscode": "~1.60.0",
     "@typescript-eslint/eslint-plugin": "^8.71.0",
     "@typescript-eslint/parser": "^8.71.0",
-    "@vscode/vsce": "^3.9.2",
+    "@vscode/vsce": "^4.1.1",
     "@vue/compiler-sfc": "3.5.43",
     "esbuild": "^0.28.2",
     "eslint": "^8.0.0",

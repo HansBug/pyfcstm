@@ -39,6 +39,8 @@ jobs:
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       full_commit: ${{ steps.resolve.outputs.full_commit }}
+      native_matrix: ${{ steps.resolve.outputs.native_matrix }}
+      native_contracts: ${{ steps.resolve.outputs.native_contracts }}
     steps:
       - name: Checkout the release commit
         uses: actions/checkout@v7
@@ -71,6 +73,8 @@ jobs:
           test "$tag" = "v$version"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "full_commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
+          python tools/check_compiled_wheel_matrix.py
+          python tools/compiled_wheel_matrix.py >> "$GITHUB_OUTPUT"
           printf 'tag=%s\nfull_commit=%s\n' "$tag" "$TARGET_COMMIT"
 
   package_stage:
@@ -186,14 +190,23 @@ jobs:
           path: ${{ runner.temp }}/native-source/*
           if-no-files-found: error
 
+      - name: Render the driver test model with the staged template
+        shell: bash
+        run: python -m tools.check_native_wheel --render "$RUNNER_TEMP/wheel-model"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pyfcstm-wheel-model
+          path: ${{ runner.temp }}/wheel-model/*
+          if-no-files-found: error
+
   native_wheels:
-    name: Build and install native wheels (${{ matrix.os }})
+    name: Build and install native wheels (${{ matrix.name }})
     needs: [resolve_release_target, package_stage]
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm, windows-2022, macos-15, macos-15-intel]
+      matrix: ${{ fromJSON(needs.resolve_release_target.outputs.native_matrix) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     env:
       TARGET_TAG: ${{ needs.resolve_release_target.outputs.tag }}
       TARGET_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
@@ -205,7 +218,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve_release_target.outputs.full_commit }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        if: matrix.qemu
+        with:
+          platforms: ${{ matrix.qemu }}
       - uses: actions/download-artifact@v8
+        if: matrix.host
         with:
           name: pyfcstm-release-python
           path: main-stage
@@ -213,78 +232,96 @@ jobs:
         with:
           name: pyfcstm-release-native-source
           path: native-source
-      # Each target interpreter builds its own CPython ABI wheel. Python 3.7
-      # is only available on x64. Keep 3.11 last to run the host tooling.
+      - uses: actions/download-artifact@v8
+        with:
+          name: pyfcstm-wheel-model
+          path: wheel-model
+      # cibuildwheel provides the build interpreters. The five main hosts also
+      # install the repaired wheels with all public dependencies, offline.
       - uses: actions/setup-python@v7
         id: cp37
-        if: runner.arch == 'X64'
+        if: matrix.host && runner.arch == 'X64'
         with:
           python-version: '3.7'
       - uses: actions/setup-python@v7
         id: cp38
+        if: matrix.host
         with:
           python-version: '3.8'
       - uses: actions/setup-python@v7
         id: cp39
+        if: matrix.host
         with:
           python-version: '3.9'
       - uses: actions/setup-python@v7
         id: cp310
+        if: matrix.host
         with:
           python-version: '3.10'
       - uses: actions/setup-python@v7
         id: cp312
+        if: matrix.host
         with:
           python-version: '3.12'
       - uses: actions/setup-python@v7
         id: cp313
+        if: matrix.host
         with:
           python-version: '3.13'
       - uses: actions/setup-python@v7
         id: cp314
+        if: matrix.host
         with:
           python-version: '3.14'
       - uses: actions/setup-python@v7
         id: cp311
         with:
           python-version: '3.11'
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
-      - name: Build from the staged source and check fresh offline installations
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        if: matrix.msvc
+        with:
+          arch: ${{ matrix.msvc }}
+      - name: Build from the staged sdist with cibuildwheel and exercise every wheel
         env:
           PY37: ${{ steps.cp37.outputs.python-path }}
           PY38: ${{ steps.cp38.outputs.python-path }}
           PY39: ${{ steps.cp39.outputs.python-path }}
           PY310: ${{ steps.cp310.outputs.python-path }}
+          PY311: ${{ steps.cp311.outputs.python-path }}
           PY312: ${{ steps.cp312.outputs.python-path }}
           PY313: ${{ steps.cp313.outputs.python-path }}
           PY314: ${{ steps.cp314.outputs.python-path }}
-          PY311: ${{ steps.cp311.outputs.python-path }}
-          DRIVER_HOST: ${{ matrix.os }}
+          DRIVER_TARGET: ${{ matrix.name }}
+          TEST_PUBLIC_API: ${{ matrix.host }}
           PYFCSTM_BENCH_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
-          targets=("$PY38" "$PY39" "$PY310" "$PY311" "$PY312" "$PY313" "$PY314")
-          if [[ "$RUNNER_ARCH" == X64 ]]; then targets+=("$PY37"); fi
-          options=(--identity "$TARGET_COMMIT" "$TARGET_TAG" "$DRIVER_HOST")
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            python -m pip install auditwheel patchelf
-            options+=(--container-wheels offline)
+          (cd native-source && python -c 'import hashlib, pathlib
+          digest, size, name = pathlib.Path("artifact-sha256.txt").read_text().split()
+          data = pathlib.Path(name).read_bytes()
+          if len(data) != int(size) or hashlib.sha256(data).hexdigest() != digest:
+              raise SystemExit("driver source digest mismatch")')
+          options=(--identity "$TARGET_COMMIT" "$TARGET_TAG" "$DRIVER_TARGET")
+          if [[ "$TEST_PUBLIC_API" == true ]]; then
+            options+=(--pure main-stage/pyfcstm-*.whl --benchmark host-comparison)
+            if [[ "$RUNNER_OS" == Linux ]]; then options+=(--container-wheels offline); fi
+            options+=(--python "$PY38" "$PY39" "$PY310" "$PY311" "$PY312" "$PY313" "$PY314")
+            if [[ "$RUNNER_ARCH" == X64 ]]; then options+=("$PY37"); fi
           fi
-          python tools/build_compiled_wheels.py --output native-stage --benchmark host-comparison \
-            --source native-source/pyfcstm_native-*.tar.gz --pure main-stage/pyfcstm-*.whl \
-            --python "${targets[@]}" "${options[@]}"
+          python tools/build_compiled_wheels.py --target "$DRIVER_TARGET" --output native-stage \
+            --source native-source/pyfcstm_native-*.tar.gz --model wheel-model "${options[@]}"
       - name: Keep host measurements separate from release files
+        if: matrix.host
         uses: actions/upload-artifact@v7
         with:
-          name: native-comparison-${{ matrix.os }}
+          name: native-comparison-${{ matrix.name }}
           path: |
             host-comparison/*.csv
             host-comparison/environment.json
           if-no-files-found: error
       - name: Check Bookworm and slim with no network and a read-only root
-        if: runner.os == 'Linux'
+        if: matrix.host && runner.os == 'Linux'
         run: |
           set -euo pipefail
           for flavor in bookworm slim-bookworm; do
@@ -303,7 +340,7 @@ jobs:
           done
       - uses: actions/upload-artifact@v7
         with:
-          name: pyfcstm-release-native-${{ matrix.os }}
+          name: pyfcstm-release-native-${{ matrix.name }}
           path: native-stage/*
           if-no-files-found: error
 
@@ -1377,7 +1414,12 @@ jobs:
             "${PLANTUML_HOST%/}/" > "$reports/plantuml-readiness.txt" 2>&1
           readiness_status=$?
           set -e
-          unzip -q "$archive" -d "$root"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Git for Windows can omit unzip. The checksum step already uses Python.
+            python -m zipfile -e "$archive" "$root"
+          else
+            unzip -q "$archive" -d "$root"
+          fi
           if [ "${{ matrix.os }}" = "macos-15" ]; then
             if xattr -lr "$root" 2>/dev/null | grep -q com.apple.quarantine; then
               xattr -dr com.apple.quarantine "$root"
@@ -1725,6 +1767,8 @@ jobs:
           name: pyfcstm-release-vscode
           path: ${{ runner.temp }}/staged/vscode
       - name: Verify and collect the release assets
+        env:
+          NATIVE_CONTRACTS: ${{ needs.resolve_release_target.outputs.native_contracts }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1732,6 +1776,9 @@ jobs:
           mkdir -p release-assets pypi-dist native-dist
           python3 - "$RUNNER_TEMP/staged" release-assets pypi-dist "$TARGET_TAG" "$TARGET_COMMIT" <<'PY'
           import hashlib
+          import json
+          import os
+          import re
           import shutil
           import sys
           from pathlib import Path
@@ -1790,13 +1837,9 @@ jobs:
           ]:
               raise SystemExit("unexpected release asset set: {}".format(names))
           native = staged / "native"
-          targets = {
-              "ubuntu-22.04": ("manylinux", "_x86_64"),
-              "ubuntu-22.04-arm": ("manylinux", "_aarch64"),
-              "windows-2022": ("win_", "amd64"),
-              "macos-15": ("macosx_", "_arm64"),
-              "macos-15-intel": ("macosx_", "_x86_64"),
-          }
+          targets = json.loads(os.environ["NATIVE_CONTRACTS"])
+          if not targets or not all(targets.values()):
+              raise SystemExit("empty native release matrix")
           prefix = "pyfcstm-release-native-"
           if {p.name for p in native.iterdir()} != {prefix + p for p in [*targets, "source"]}:
               raise SystemExit("incomplete native artifact matrix")
@@ -1807,17 +1850,15 @@ jobs:
                   if [file.name for file in files] != [package + ".tar.gz"]:
                       raise SystemExit("expected a single matching native sdist")
               else:
-                  first, last = targets[platform]
-                  versions = set(range(8 if last in ("_arm64", "_aarch64") else 7, 15))
+                  required = targets[platform]
                   for file in files:
-                      base, interpreter, abi, target = file.stem.rsplit("-", 3)
-                      if (base != package or file.suffix != ".whl" or not interpreter.startswith("cp3")
-                              or abi != interpreter + ("m" if interpreter == "cp37" else "")
-                              or not all(t.startswith(first) and t.endswith(last) for t in target.split("."))):
+                      matches = [pattern for pattern in required
+                                 if re.fullmatch(re.escape(package + "-") + pattern, file.name)]
+                      if len(matches) != 1:
                           raise SystemExit("unexpected native wheel for {}: {}".format(platform, file))
-                      versions.remove(int(interpreter[3:]))
-                  if versions:
-                      raise SystemExit("missing CPython versions for {}: {}".format(platform, versions))
+                      required.remove(matches[0])
+                  if required:
+                      raise SystemExit("missing wheels for {}: {}".format(platform, required))
               for file in files:
                   if (assets / file.name).exists():
                       raise SystemExit("duplicate asset {}".format(file.name))

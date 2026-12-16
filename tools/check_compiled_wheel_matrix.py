@@ -1,0 +1,82 @@
+"""Exercise the release matrix and reject missing, mismatched or untested wheels."""
+
+import os
+from pathlib import Path
+from unittest import mock
+
+from build_compiled_wheels import _environment
+from compiled_wheel_matrix import TARGETS, contracted_patterns, identifiers, verify
+
+
+def must_reject(job, wheels, tested):
+    try:
+        verify(job, "0.8.0", wheels, tested)
+    except ValueError:
+        # ValueError: malformed wheel tags, duplicate or missing wheels and absent tests.
+        return
+    raise AssertionError(f"Accepted incomplete wheel evidence for {job}")
+
+
+def check_windows_linker():
+    """Ensure an inactive developer environment fails before installing a builder."""
+    with mock.patch.dict(os.environ, PATH="", clear=True):
+        try:
+            _environment("windows-x64")
+        except RuntimeError as err:
+            # RuntimeError: MSVC must be selected before building a Windows wheel.
+            assert "MSVC" in str(err)
+        else:
+            raise AssertionError("Missing Windows compiler did not fail before building")
+
+
+def main():
+    check_windows_linker()
+    expected = {
+        "linux-x86_64": 16, "linux-aarch64": 16, "linux-i686": 16,
+        "linux-armv7l": 12, "linux-ppc64le": 12, "linux-s390x": 12, "linux-riscv64": 12,
+        "windows-x64": 8, "windows-x86": 8, "windows-arm64": 6,
+        "macos-x86_64": 8, "macos-arm64": 7,
+    }
+    assert set(TARGETS) == set(expected)
+    assert {job for job, t in TARGETS.items() if t["host"]} == {
+        "linux-x86_64", "linux-aarch64", "windows-x64", "macos-x86_64", "macos-arm64"
+    }
+    all_wheels = set()
+    for job, count in expected.items():
+        wheels = []
+        ids = identifiers(job)
+        assert len(set(ids)) == count == len(contracted_patterns(job))
+        for identifier in ids:
+            python, platform = identifier.split("-")
+            abi = python + ("m" if python == "cp37" else "")
+            if platform.startswith("manylinux_"):
+                arch = platform.split("_", 1)[1]
+                baseline = {"riscv64": "39", "armv7l": "31"}.get(arch, "17")
+                platform = f"manylinux_2_{baseline}_{arch}"
+                if baseline == "17":
+                    platform += ".manylinux2014_" + arch
+                if arch == "i686":
+                    platform = "manylinux1_i686.manylinux2014_i686.manylinux_2_17_i686.manylinux_2_5_i686"
+                if arch == "armv7l":
+                    platform += ".manylinux_2_17_armv7l.manylinux2014_armv7l"
+            platform = platform.replace("musllinux_", "musllinux_1_2_").replace("macosx_", "macosx_11_0_")
+            wheels.append(Path(f"pyfcstm_native-0.8.0-{python}-{abi}-{platform}.whl"))
+        tested = [wheel.name for wheel in wheels]
+        verify(job, "0.8.0", wheels, tested)
+        assert all_wheels.isdisjoint(wheels)
+        all_wheels.update(wheels)
+        must_reject(job, wheels[:-1], tested[:-1])
+        must_reject(job, wheels + [wheels[-1]], tested)
+        must_reject(job, wheels, tested[:-1])
+        first = wheels[0].name
+        for change in (first.replace("-0.8.0-", "-0.8.1-"), first.replace("-cp", "-pp", 1),
+                       first.replace(".whl", ".manylinux_2_17_unknown.whl"),
+                       first[:first.rfind("-")] + "-any.whl", first.replace("-cp3", "-abi3-", 2)):
+            altered = [Path(change)] + wheels[1:]
+            must_reject(job, altered, [wheel.name for wheel in altered])
+    assert len(all_wheels) == 133
+    print(f"Validated {len(all_wheels)} wheel targets and rejection cases for {len(expected)} platforms")
+
+
+if __name__ == "__main__":
+    main()

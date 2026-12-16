@@ -1,16 +1,19 @@
-"""Build version-specific CPython wheels from one driver source distribution."""
+"""Build and exercise a driver wheel for each ABI from one staged sdist."""
 
 import argparse
 import hashlib
 import os
-import platform
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
-_CHECK = Path(__file__).resolve().with_name("check_compiled_install.py")
+from compiled_wheel_matrix import TARGETS, identifiers, verify
+
+_TOOLS = Path(__file__).resolve().parent
+_CHECK = _TOOLS / "check_compiled_install.py"
 
 
 def _one(paths):
@@ -18,57 +21,121 @@ def _one(paths):
     return path
 
 
-def _run(*args):
+def _run(*args, **kwargs):
     print("+", *args, flush=True)
-    subprocess.run([str(value) for value in args], check=True)
+    subprocess.run([str(value) for value in args], check=True, **kwargs)
 
 
-def _wheel(source, interpreter, scratch, output):
-    """Build, tag and verify a wheel using its actual target interpreter."""
-    runtime = scratch / "build"
-    _run(interpreter, "-I", "-m", "venv", runtime)
-    python = runtime / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    pip = [python, "-I", "-m", "pip", "--disable-pip-version-check"]
-    _run(*pip, "install", "-q", "--upgrade", "pip", "setuptools", "wheel", "packaging")
-    _run(*pip, "wheel", "--no-build-isolation", "--no-deps", "--no-cache-dir", "-w", scratch, source)
-    wheel = _one(scratch.glob("pyfcstm_native-*.whl"))
-    if sys.platform.startswith("linux"):
-        _run(sys.executable, "-m", "auditwheel", "repair", "--plat", "manylinux_2_34_" + platform.machine(),
-             "--wheel-dir", output, wheel)
-    else:
-        shutil.copy2(wheel, output)
-    return python
+def _venv(interpreter, directory):
+    _run(interpreter, "-I", "-m", "venv", directory)
+    return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def _matrix(source, main, output, interpreters, container_wheels, benchmark):
-    """Every produced wheel must execute in a freshly installed environment."""
-    created = {}
+def _environment(job):
+    env = dict(os.environ, CIBW_ARCHS=TARGETS[job]["arch"])
+    if TARGETS[job]["msvc"]:
+        # Git Bash prepends its own link.exe. Put the selected MSVC binaries
+        # back first. Old setuptools must not initialize vcvarsall twice.
+        compiler = shutil.which("cl.exe")
+        if not compiler or not env.get("VSCMD_VER") or not Path(compiler).with_name("link.exe").is_file():
+            raise RuntimeError("Activate the MSVC developer environment for " + job)
+        tools = Path(compiler).parent
+        env.update(PATH=str(tools) + os.pathsep + env["PATH"], DISTUTILS_USE_SDK="1", MSSdk="1")
+        print("MSVC linker", shutil.which("link.exe", path=env["PATH"]))
+    return env
+
+
+def _build(project, output, job, selections):
+    """Run cibuildwheel on the staged source and require per-wheel execution."""
+    tested = []
+    env = _environment(job)
+    # 2.23 is the last series that includes CPython 3.7 and 3.8. Keep
+    # build tools out of the package and the target Python environments.
+    for version, older in (("4.4.0", False), ("2.23.4", True)):
+        ids = [s for s in selections if s.startswith(("cp37-", "cp38-")) == older]
+        if not ids:
+            continue
+        python = _venv(sys.executable, project.parent / version)
+        _run(python, "-I", "-m", "pip", "install", "-q", "cibuildwheel==" + version)
+        env["CIBW_BUILD"] = " ".join(ids)
+        command = [str(python), "-I", "-m", "cibuildwheel", "--config-file", "cibuildwheel.toml",
+                   "--output-dir", str(output), "source"]
+        print("+", *command, env["CIBW_BUILD"], flush=True)
+        with subprocess.Popen(command, cwd=project, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as child:
+            for line in child.stdout:
+                print(line, end="", flush=True)
+                if line.strip().startswith("PYFCSTM_WHEEL_TESTED "):
+                    tested.append(line.split()[-1])
+            if child.wait():
+                raise subprocess.CalledProcessError(child.returncode, command)
+    return tested
+
+
+def _host_checks(job, main, output, interpreters, container_wheels, benchmark, project, tested):
+    """Use the exact repaired wheels for the offline public API and host comparisons."""
+    required = set(range(7 if TARGETS[job]["arch"] in ("AMD64", "x86_64") else 8, 15))
     for executable in interpreters:
-        version = subprocess.check_output(
-            [str(executable), "-I", "-c", "import sys; print('%d%d' % sys.version_info[:2])"], text=True
-        ).strip()
-        if version in created:
-            raise ValueError(f"Duplicate CPython target {version}")
+        minor = int(subprocess.check_output(
+            [str(executable), "-I", "-c", "import sys; print(sys.version_info.minor)"], text=True
+        ))
+        required.remove(minor)
+        pattern = f"pyfcstm_native-*-cp3{minor}-*.whl"
+        wheel = _one(p for p in output.glob(pattern) if "musllinux" not in p.name)
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             wheelhouse = temp / "wheels"
             wheelhouse.mkdir()
-            python = _wheel(source, executable, temp, wheelhouse)
-            wheel = _one(wheelhouse.glob(f"pyfcstm_native-*-cp{version}-*.whl"))
             shutil.copy2(main, wheelhouse)
+            shutil.copy2(wheel, wheelhouse)
+            python = _venv(executable, temp / "check")
+            pip = [python, "-I", "-m", "pip", "--disable-pip-version-check"]
+            _run(*pip, "install", "-q", "--upgrade", "pip", "packaging")
+            # cibuildwheel 2.x can build arm64 Python 3.8 from an Intel
+            # interpreter but may have to leave its test to a native Python.
+            if job == "macos-arm64" and minor == 8 and wheel.name not in tested:
+                _run(*pip, "install", "--no-index", wheel)
+                _run(python, "-I", project / "check_native_wheel.py", "--wheel", wheel, cwd=temp)
+                tested.append(wheel.name)
             command = [python, "-I", _CHECK, "--wheelhouse", wheelhouse]
             _run(*command, "--populate")
             _run(*command, "--extra", "native")
-            if version in ("37", "38", "311", "314"):
-                extra = ["--benchmark", benchmark] if version == "311" and benchmark else []
+            if minor in (7, 8, 11, 14):
+                extra = ["--benchmark", benchmark] if minor == 11 and benchmark else []
                 _run(*command, "--extra", "compiled", *extra)
-            if version == "311":
+            if minor == 11:
                 _run(*command, "--extra", "base")
                 if container_wheels:
                     shutil.copytree(wheelhouse, container_wheels)
-            shutil.copy2(wheel, output)
-            created[version] = wheel.name
-    print(f"Verified {len(created)} native distributions", created)
+    if required:
+        raise ValueError(f"Missing offline host tests for CPython minor(s) {required}")
+
+
+def build(args):
+    """Give the builder only the driver sdist, generated model and test files."""
+    output = args.output.resolve()
+    job = args.target
+    with tempfile.TemporaryDirectory() as directory:
+        project = Path(directory).resolve() / "project"
+        project.mkdir()
+        with tarfile.open(args.source) as source:
+            source.extractall(project, filter="data")
+        source_dir = _one(project.iterdir())
+        version = (source_dir / "VERSION").read_text(encoding="utf-8").strip()
+        if source_dir.name != "pyfcstm_native-" + version:
+            raise ValueError("Unexpected native source distribution " + source_dir.name)
+        if args.identity and args.identity[1:] != ["v" + version, job]:
+            raise ValueError("Staged driver source does not match the release target")
+        source_dir.rename(project / "source")
+        shutil.copytree(args.model, project / "model")
+        for filename in ("cibuildwheel.toml", "check_native_wheel.py"):
+            shutil.copy2(_TOOLS / filename, project)
+        tested = _build(project, output, job, identifiers(job, args.host_only))
+        if not args.host_only and TARGETS[job]["host"]:
+            _host_checks(job, args.pure, output, args.interpreters, args.container_wheels,
+                         args.benchmark, project, tested)
+        verify(job, version, output.glob("*.whl"), tested, args.host_only)
+        print(f"Verified {len(tested)} installed driver wheels for {job}")
 
 
 def identity(directory, commit, tag, platform_name):
@@ -91,26 +158,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--source", type=Path)
+    parser.add_argument("--model", type=Path)
+    parser.add_argument("--target", choices=TARGETS)
+    parser.add_argument("--host-only", action="store_true", help="Test only the CPython 3.11 host ABI")
     parser.add_argument("--pure", type=Path)
     parser.add_argument("--container-wheels", type=Path)
     parser.add_argument("--benchmark", type=Path)
-    parser.add_argument("--python", dest="interpreters", type=Path, nargs="+")
+    parser.add_argument("--python", dest="interpreters", type=Path, nargs="+", default=[])
     parser.add_argument("--identity", nargs=3, metavar=("COMMIT", "TAG", "PLATFORM"))
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
-    if args.interpreters:
-        if sys.platform == "darwin":
-            # A universal interpreter can build both architectures. Produce a
-            # single architecture matching the host used for the install test.
-            os.environ["ARCHFLAGS"] = "-arch " + platform.machine()
-            os.environ["_PYTHON_HOST_PLATFORM"] = "macosx-11.0-" + platform.machine()
-            os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
-        _matrix(args.source.resolve(), args.pure.resolve(), args.output.resolve(),
-                args.interpreters, args.container_wheels, args.benchmark)
+    if args.target:
+        if not args.source or not args.model or args.host_only and args.identity:
+            parser.error("Supply the source and model, and use full builds for release artifacts")
+        build(args)
+    elif not args.identity or args.identity[-1] != "source":
+        parser.error("Specify a build target or collect the driver source identity")
     if args.identity:
         identity(args.output, *args.identity)
-    if not args.interpreters and not args.identity:
-        parser.error("Specify --python to build wheels or --identity to collect artifacts")
 
 
 if __name__ == "__main__":

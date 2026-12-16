@@ -501,10 +501,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-2022, macos-15]
+        include:
+          - { os: ubuntu-22.04, target: linux-x86_64 }
+          - { os: windows-2022, target: windows-x64 }
+          - { os: macos-15, target: macos-arm64 }
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: '1'
+      DRIVER_TARGET: ${{ matrix.target }}
       SKIP_SLOW_TESTS: ''
     defaults:
       run:
@@ -526,15 +530,20 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-test.txt
           python -m pip install 'cmake>=3.28,<4' 'ninja>=1.11,<2' \
             "ziglang==0.15.2; sys_platform != 'darwin'" "ziglang==0.17.1; sys_platform == 'darwin'"
-          python -m pip wheel --no-cache-dir --no-deps --no-build-isolation -w wheelhouse wheelhouse/pyfcstm_native-*.tar.gz
-          python tools/check_compiled_install.py --wheelhouse wheelhouse --check-only
+          python tools/check_compiled_wheel_matrix.py
           python tools/check_compiled_install.py --restore wheelhouse
+          python -m tools.check_native_wheel --render wheel-model
+          python tools/build_compiled_wheels.py --target "$DRIVER_TARGET" --host-only \
+            --source wheelhouse/pyfcstm_native-*.tar.gz --model wheel-model --output native-stage
+          cp native-stage/*.whl wheelhouse/
+          python tools/check_compiled_install.py --wheelhouse wheelhouse --check-only
           python -m pip install --no-deps wheelhouse/*.whl
           python -m pip check
       - name: Load an installed model outside the checkout
         run: |
           cd "$RUNNER_TEMP"
           python -I "$GITHUB_WORKSPACE/tools/check_compiled_install.py" --smoke
+          python -I "$GITHUB_WORKSPACE/docs/source/how_to/simulation/replay_cases.py"
       - name: Exercise the native driver and the selected fixture runner
         run: |
           options=()
@@ -1567,7 +1576,12 @@ jobs:
             "${PLANTUML_HOST%/}/" > "$reports/plantuml-readiness.txt" 2>&1
           readiness_status=$?
           set -e
-          unzip -q "$archive" -d "$root"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Git for Windows can omit unzip. The checksum step already uses Python.
+            python -m zipfile -e "$archive" "$root"
+          else
+            unzip -q "$archive" -d "$root"
+          fi
           if [ "${{ matrix.os }}" = "macos-15" ]; then
             xattr -dr com.apple.quarantine "$root" 2>/dev/null || true
           fi

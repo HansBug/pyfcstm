@@ -69,6 +69,12 @@ def check_pipeline(pipeline, text):
         problems.append("release_pipeline.yml: unexpected publishing credentials")
     if "native_wheels" not in pipeline["jobs"]["release_gate"].get("needs", []):
         problems.append("release_pipeline.yml: driver wheels must pass the release gate")
+    native = pipeline["jobs"]["native_wheels"]
+    builds = [step["run"] for step in native["steps"] if "tools/build_compiled_wheels.py" in step.get("run", "")]
+    if (native["strategy"]["matrix"] != "${{ fromJSON(needs.resolve_release_target.outputs.native_matrix) }}"
+            or len(builds) != 1 or "--host-only" in builds[0]
+            or any(flag not in builds[0] for flag in ("--target", "--source", "--model", "--identity"))):
+        problems.append("release_pipeline.yml: require the complete cibuildwheel matrix from the staged sdist")
     for leak in MODE_LEAKS:
         if leak in text:
             problems.append(
@@ -240,6 +246,14 @@ def self_check(release, release_test, pipeline, text):
     mutated = copy.deepcopy(pipeline)
     mutated["jobs"]["release_gate"]["needs"].remove("native_wheels")
     expect("driver wheels", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["native_wheels"]["strategy"]["matrix"] = {"os": ["ubuntu-22.04"]}
+    expect("complete cibuildwheel", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    step = next(s for s in mutated["jobs"]["native_wheels"]["steps"]
+                if "tools/build_compiled_wheels.py" in s.get("run", ""))
+    step["run"] += " --host-only"
+    expect("complete cibuildwheel", pipeline=mutated)
     mutated = copy.deepcopy(pipeline)
     uploads = [
         step

@@ -8,3 +8,30 @@ Install `pyfcstm[native]` to use a host C compiler or `pyfcstm[compiled]`
 to also install a Zig toolchain. Import the public runtime from
 `pyfcstm.simulate`. Use trusted models, build options and local cache
 directories. Loading a compiled model executes native code.
+
+## Wheel builds
+
+The [shared release workflow](https://github.com/HansBug/pyfcstm/blob/main/.github/workflows/release_pipeline.yml)
+uses [cibuildwheel](https://cibuildwheel.pypa.io/) with the source
+distribution of this project. It checks the installed binary against
+the wheel contents and runs a generated model on every target.
+
+| Platform | Architecture | CPython with the GIL |
+| --- | --- | --- |
+| manylinux and musllinux 1.2 | x86-64, i686, AArch64 | 3.7–3.14 |
+| manylinux and musllinux 1.2 | ARMv7, ppc64le, s390x, RISC-V 64 | 3.9–3.14 |
+| Windows | x64, x86 | 3.7–3.14 |
+| Windows | ARM64 | 3.9–3.14 |
+| macOS | Intel | 3.7–3.14 |
+| macOS | Apple Silicon | 3.8–3.14 |
+
+The Linux jobs use the manylinux2014 baseline where supported, glibc
+2.31 on ARMv7 and 2.39 on RISC-V. ARMv7, PowerPC, s390x and RISC-V use
+QEMU. The build selects the [2.23 series](https://cibuildwheel.pypa.io/en/v2.23.4/)
+for Python 3.7 and 3.8. Other interpreters use a separately pinned
+current builder. [The matrix](https://github.com/HansBug/pyfcstm/blob/main/tools/compiled_wheel_matrix.py)
+determines the required interpreter, ABI and platform tags.
+
+Check the available wheels for every dependency of the main package.
+A driver wheel covers the CPython extension only. For example, the main
+package may need a source build of Z3 on Alpine or native Windows ARM64.

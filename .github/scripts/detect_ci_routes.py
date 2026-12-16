@@ -40,6 +40,8 @@ _EVENT_NAMES = ("push", "pull_request", "workflow_dispatch", "local")
 _EVENT_NAME_SET = set(_EVENT_NAMES)
 
 _CODE_PATTERNS = (
+    "native/**",
+    "benchmarks/simulation/**",
     "pyfcstm/**",
     "test/**",
     "templates/**",
@@ -622,6 +624,9 @@ def run_self_check() -> None:
     )
     _check_case(
         "python code", ["pyfcstm/model/model.py"], True, True, True, False, True
+    )
+    _check_case(
+        "compiled driver", ["native/src/pyfcstm_native/driver.c"], True, True, False, False, False
     )
     _check_case(
         "pytest fixture", ["test/model/test_model.py"], True, True, False, False, False

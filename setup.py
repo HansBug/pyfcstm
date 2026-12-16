@@ -58,6 +58,10 @@ package_data = {
     ]
     for package_name in find_packages(include=("*"))
 }
+package_data.setdefault("pyfcstm.simulate.compiled", []).extend(
+    ["assets/*.h", "assets/*.j2", "assets/*.cmake", "assets/CMakeLists.txt",
+     "assets/probe/*.c", "assets/probe/CMakeLists.txt"]
+)
 package_data.setdefault("pyfcstm.llm", []).extend(["*.md", "*.sha256"])
 package_data.setdefault("pyfcstm.diagram.assets", []).extend(
     [

@@ -55,7 +55,10 @@ _MISSING_DELTA = object()
 
 GENERATED_C_ALIGNMENT = "generated_c_alignment"
 GENERATED_C_POLL_ALIGNMENT = "generated_c_poll_alignment"
-NATIVE_ALIGNMENT_RUNNERS = (GENERATED_C_ALIGNMENT, GENERATED_C_POLL_ALIGNMENT)
+COMPILED_SIMULATION_ALIGNMENT = "compiled_simulation_alignment"
+NATIVE_ALIGNMENT_RUNNERS = (
+    GENERATED_C_ALIGNMENT, GENERATED_C_POLL_ALIGNMENT, COMPILED_SIMULATION_ALIGNMENT,
+)
 NATIVE_TEMPLATE_NAMES = ("c", "c_poll", "cpp", "cpp_poll")
 
 # Worker failures must surface as hard failures rather than being masked by
@@ -275,7 +278,7 @@ def _validate_runner_name(runner: str) -> None:
 
 def _native_utils_for_runner(runner: str):
     _validate_runner_name(runner)
-    if runner == GENERATED_C_ALIGNMENT:
+    if runner != GENERATED_C_POLL_ALIGNMENT:
         from test.template.c import _utils as native_utils
     else:
         from test.template.c_poll import _utils as native_utils
@@ -664,6 +667,17 @@ def _raw_native_alignment_case(
     runner: str, case: SemanticCase
 ) -> NativeAlignmentResult:
     _validate_runner_name(runner)
+    if runner == COMPILED_SIMULATION_ALIGNMENT:
+        from .compiled_simulation_alignment import check_compiled_case
+
+        try:
+            check_compiled_case(case)
+        except _NATIVE_RUNTIME_EXCEPTIONS as error:
+            # The shared native runner reports assertion, input and model failures.
+            return NativeAlignmentResult(
+                runner, case.id, "failed", _classify_exception(error), str(error)
+            )
+        return NativeAlignmentResult(runner, case.id, "passed", None, "passed")
     simulation_runtime, simulation_err = simulate_semantics._capture_construction(
         lambda: simulate_semantics._build_simulation_runtime(case)
     )
@@ -736,8 +750,7 @@ def run_native_alignment_case(runner: str, case: SemanticCase) -> NativeAlignmen
     """
     Execute one semantic fixture against a native generated runtime.
 
-    :param runner: Native runner name, either ``generated_c_alignment`` or
-        ``generated_c_poll_alignment``.
+    :param runner: A name from NATIVE_ALIGNMENT_RUNNERS.
     :type runner: str
     :param case: Semantic fixture to execute.
     :type case: test.testings.simulate_semantics.SemanticCase
@@ -932,7 +945,7 @@ def run_native_alignment_report(
         'generated_c_alignment'
     """
     _validate_runner_name(runner)
-    template_name = "c" if runner == GENERATED_C_ALIGNMENT else "c_poll"
+    template_name = "c_poll" if runner == GENERATED_C_POLL_ALIGNMENT else "c"
     selected_ids = list(
         case_ids
         or [case.id for case in iter_native_semantic_cases(template_name)]

@@ -11,3 +11,9 @@ CompiledSimulationBuildError
 
 .. autoclass:: CompiledSimulationBuildError
     :members: __init__
+
+
+UnsupportedSimulationFeature
+-----------------------------------------------------
+
+.. autoclass:: UnsupportedSimulationFeature

@@ -10,3 +10,10 @@ pyfcstm.simulate.compiled
     :maxdepth: 3
 
     errors
+    factory
+    runtime
+
+\_\_all\_\_
+-----------------------------------------------------
+
+.. autodata:: __all__

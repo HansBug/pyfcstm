@@ -141,8 +141,22 @@ from .runtime import (
     SimulationRuntimeTerminalStateError,
 )
 from .utils import is_state_resolve_event_path
+from .compiled import (
+    BuildInfo,
+    CompiledSimulationBuildError,
+    CompiledSimulationFactory,
+    CompiledSimulationRuntime,
+    CompilerSpec,
+    UnsupportedSimulationFeature,
+)
 
 __all__ = [
+    "BuildInfo",
+    "CompiledSimulationBuildError",
+    "CompiledSimulationFactory",
+    "CompiledSimulationRuntime",
+    "CompilerSpec",
+    "UnsupportedSimulationFeature",
     "ScalarInputPattern",
     "IntegratedInputPattern",
     "InputSourceSpec",

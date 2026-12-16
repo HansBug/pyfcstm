@@ -887,7 +887,7 @@ def _emit_expr_checks(
                 indent,
                 level + 1,
                 "%s evaluation failed: %s" % (usage, _NAN_TO_INTEGER_MESSAGE),
-                "INVALID_CONVERSION",
+                "MATH_DOMAIN",
             )
             _line(lines, indent, level, "}")
         if domain is not None:

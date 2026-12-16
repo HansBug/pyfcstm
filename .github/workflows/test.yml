@@ -27,6 +27,7 @@ jobs:
       template_matrix: ${{ steps.detect.outputs.template_matrix }}
       selected_full_count: ${{ steps.detect.outputs.selected_full_count }}
       selected_suites: ${{ steps.detect.outputs.selected_suites }}
+      compiled_simulation: ${{ steps.detect.outputs.compiled_simulation }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -136,6 +137,7 @@ jobs:
           full_count = len(matrix.get('include', []))
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
               print('template_matrix=' + json.dumps(matrix, separators=(',', ':')), file=out)
+              print('compiled_simulation=' + str('c' in selected_suites).lower(), file=out)
               print('selected_full_count=' + str(full_count), file=out)
               print('selected_suites=' + ','.join(selected_suites), file=out)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
@@ -463,6 +465,68 @@ jobs:
           echo "Running template suite '${TEMPLATE_SUITE}' selected because '${TEMPLATE_SUITE_REASON}'."
           make template_unittest TEMPLATE_UNITTEST_ARGS="--include-suites ${TEMPLATE_SUITE}"
 
+  compiled_simulation:
+    name: Compiled simulation (${{ matrix.os }})
+    needs: [detect_template_suites, detect_ci_routes]
+    if: ${{ needs.detect_template_suites.outputs.compiled_simulation == 'true' && !contains(github.event.head_commit.message, 'ci skip') && !contains(github.event.head_commit.message, 'test skip') && !contains(github.event.head_commit.message, '[python skip]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      SKIP_SLOW_TESTS: ''
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Build separate main and driver wheels
+        run: |
+          python -m pip install --upgrade pip setuptools wheel build
+          python -m pip install -r requirements.txt -r requirements-test.txt
+          python -m pip install 'cmake>=3.28,<4' 'ninja>=1.11,<2' \
+            "ziglang==0.15.2; sys_platform != 'darwin'" "ziglang==0.17.1; sys_platform == 'darwin'"
+          python tools/build_diagram_assets.py
+          python -m build --no-isolation --wheel --outdir wheelhouse .
+          python -m build --no-isolation --wheel --outdir wheelhouse native
+          python -m pip install --no-deps wheelhouse/*.whl
+          python -m pip check
+      - name: Load an installed model outside the checkout
+        run: |
+          cd "$RUNNER_TEMP"
+          python -I "$GITHUB_WORKSPACE/tools/check_compiled_install.py" --smoke
+      - name: Exercise the native driver and the selected fixture runner
+        run: |
+          options=()
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            options+=(--ignore=test/simulate/compiled/test_alignment.py)
+          fi
+          python -m pytest -q -n 3 --disable-warnings --run-native-toolchain \
+            --junitxml=compiled-tests.xml --cov=pyfcstm --cov-branch --cov-report=json:compiled-coverage.json \
+            test/simulate/compiled test/simulate/test_event_inputs.py test/simulate/test_region_event_names.py \
+            test/template/c/test_transition_observation.py test/render/test_c_runtime.py "${options[@]}"
+          python tools/check_compiled_install.py --tests compiled-tests.xml
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compiled-simulation-${{ matrix.os }}
+          path: |
+            compiled-tests.xml
+            compiled-coverage.json
+          if-no-files-found: error
+
   diagram_assets:
     name: Diagram assets (Python ${{ matrix.python-version }})
     runs-on: ubuntu-22.04
@@ -577,6 +641,7 @@ jobs:
       - unittest
       - template_representative
       - template_full
+      - compiled_simulation
       - build_cli
       - fresh_cli_selfcheck_linux
       - fresh_cli_selfcheck_nonlinux
@@ -592,6 +657,8 @@ jobs:
           UNITTEST_RESULT: ${{ needs.unittest.result }}
           REPRESENTATIVE_RESULT: ${{ needs.template_representative.result }}
           TEMPLATE_FULL_RESULT: ${{ needs.template_full.result }}
+          COMPILED_REQUESTED: ${{ needs.detect_template_suites.outputs.compiled_simulation }}
+          COMPILED_RESULT: ${{ needs.compiled_simulation.result }}
           BUILD_CLI_RESULT: ${{ needs.build_cli.result }}
           FRESH_CLI_LINUX_RESULT: ${{ needs.fresh_cli_selfcheck_linux.result }}
           FRESH_CLI_NONLINUX_RESULT: ${{ needs.fresh_cli_selfcheck_nonlinux.result }}
@@ -685,6 +752,9 @@ jobs:
                       failures.append('template representative job result is {0}'.format(representative))
               else:
                   print('CI route detector marked Python/template side as Code Test unrelated; skipped unittest and representative template jobs are accepted.')
+
+              if is_true(os.environ.get('COMPILED_REQUESTED')) and os.environ['COMPILED_RESULT'] != 'success':
+                  failures.append('compiled simulation job result is ' + os.environ['COMPILED_RESULT'])
 
               if selected_count == 0:
                   if template_full not in ('success', 'skipped'):

@@ -27,12 +27,13 @@ typedef struct {
 } Run;
 
 /**
- * Append the current journal to the output row without the GIL.
+ * Append a nonempty journal without the GIL. The caller publishes the
+ * row boundary only after the copy succeeds.
  *
  * The result owns the growable buffer. A failed resize preserves its
  * previous contents. Return 1 on success or FC_NOMEM on overflow or failure.
  */
-static int save_transitions(Run *run, size_t row)
+static int save_transitions(Run *run)
 {
     Results *out = run->out;
     const FCTaken *items = run->state->journal.items;
@@ -48,10 +49,8 @@ static int save_transitions(Run *run, size_t row)
         out->capacity = next;
         out->taken = grown;
     }
-    out->offsets[row] = out->size;
-    if (n) memcpy(out->taken + out->size, items, n * sizeof(*items));
+    memcpy(out->taken + out->size, items, n * sizeof(*items));
     out->size += n;
-    out->offsets[row + 1] = out->size;
     return 1;
 }
 
@@ -67,14 +66,20 @@ static int observed(Run *run, const Case *item, size_t row, size_t end)
     const FCModel *api = run->api;
     Results *out = run->out;
     size_t i;
+    /* A new segment may follow uncommitted rows after an early stop.
+     * Within this segment each end offset also starts the next row. */
+    if (out->offsets) out->offsets[row] = out->size;
     for (; row < end && !*run->state->ended; ++row) {
         size_t at = packet->offsets[row];
         int ok = api->advance(run->state, packet->events + at, packet->offsets[row + 1] - at,
                               packet->inputs + row * api->ninputs, out->offsets ? FC_OBSERVE : 0);
         if (ok <= 0) return ok;
-        if (out->offsets && save_transitions(run, row) < 0) {
-            api->restore(run->state);
-            return FC_NOMEM;
+        if (out->offsets) {
+            if (run->state->journal.size && save_transitions(run) < 0) {
+                api->restore(run->state);
+                return FC_NOMEM;
+            }
+            out->offsets[row + 1] = out->size;
         }
         if (out->deltas && row >= item->steps) {
             out->deltas[row] = (uint8_t)*run->state->delta;

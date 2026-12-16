@@ -250,3 +250,29 @@ def test_hot_start_and_failed_initialization(library):
     assert batch.item(0)[:4] == (3, 0, 0, None)
     assert batch.item(0)[7] == 0
     assert batch.item(1)[:4] == (1, 0, 1, (6.0, 100))
+
+
+def test_sparse_transition_rows_after_termination_and_failure(library):
+    stop = ((-2, 1.0), ())
+    wait = ((-3, 1.0), ())
+    bad = ((0, 1.0), ())
+    pulse = (_ROW[0], (0,))
+    hot = ("Meter.A", (3.0, 99), (4,))
+    # The input suffixes after stop and bad never commit. A case beginning
+    # with an empty journal must start after the previous case's last entry.
+    packet = library.pack((
+        (_START, 0, (_ROW, stop, pulse, pulse)),
+        (_START, 2, (wait, _ROW, _ROW, pulse, bad, pulse)),
+        (hot, 0, (_ROW, _ROW, pulse)),
+    ), True)
+    batch = library.run_cases(packet, (), False, True, False)
+    assert batch.first_error == 1
+    ended, failed, resumed = (batch.item(i) for i in range(3))
+    assert ended[:3] == (2, 0, 2)
+    assert failed[:3] == (3, 2, 2)
+    assert resumed[:3] == (1, 0, 3)
+    assert tuple(map(len, ended[6])) == (1, 1)
+    assert tuple(map(len, failed[6])) == (0, 1, 0, 1)
+    assert tuple(map(len, resumed[6])) == (0, 0, 1)
+    assert failed[6][1] == ended[6][0]
+    assert failed[6][-1] == resumed[6][-1] and resumed[6][-1][0][1] == 0

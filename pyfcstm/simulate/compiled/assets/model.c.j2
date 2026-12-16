@@ -41,13 +41,24 @@ typedef struct {
     {{ M }} machine;
     {{ M }}Inputs previous;
     int started, had_inputs, delta;
+    void *allocation;
 } FCSession;
 
 static FCState *fc_create(void)
 {
-    FCSession *session = (FCSession *)calloc(1, sizeof(FCSession));
+    /* Replay repeatedly touches the same fields in the machine and its
+     * snapshot. Keep their placement stable across allocator page offsets.
+     * A single padded allocation also works with C99 and the Windows CRT.
+     * Only the original address may be passed to free. */
+    const size_t alignment = 256;
+    unsigned char *storage = (unsigned char *)calloc(1, sizeof(FCSession) + alignment - 1);
+    size_t padding;
+    FCSession *session;
     _{{ M }}Priv *p;
-    if (!session) return NULL;
+    if (!storage) return NULL;
+    padding = (alignment - (uintptr_t)storage % alignment) % alignment;
+    session = (FCSession *)(void *)(storage + padding);
+    session->allocation = storage;
     p = _{{ M }}_priv(&session->machine);
     session->state.vars = &p->ctx.vars;
     session->state.params = &p->parameters;
@@ -63,7 +74,7 @@ static void fc_destroy(FCState *state)
 {
     FCSession *s = (FCSession *)state;
     free(state->journal.items);
-    free(s);
+    free(s->allocation);
 }
 
 static int fc_start(FCState *state, const FCStart *start)

@@ -30,6 +30,15 @@ int main(void)
     refuse = 1;
     REQUIRE(!api->create());
     refuse = 0;
+    /* Independent allocations must preserve the replay alignment even
+     * when adjacent sessions live and are destroyed in a different order. */
+    FCState *sessions[16];
+    for (size_t i = 0; i < 16; ++i) {
+        sessions[i] = api->create();
+        REQUIRE(sessions[i] && (uintptr_t)sessions[i] % 256 == 0);
+        REQUIRE(api->start(sessions[i], &hot));
+    }
+    for (size_t i = 16; i; --i) api->destroy(sessions[i - 1]);
     state = api->create();
     REQUIRE(state && !api->start(state, &cold));
     REQUIRE(api->error(state, &kind) && kind == FC_DIVISION_BY_ZERO);

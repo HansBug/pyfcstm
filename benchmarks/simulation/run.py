@@ -39,13 +39,18 @@ def build_control(model, root, compiler, trace=False):
     ninja_bin = Path(ninja.BIN_DIR) / ("ninja" + suffix)
     # FindPython3 forwards paths through a CMake macro. Backslashes in a
     # Windows build path would become escape sequences on the second parse.
-    subprocess.run([cmake_bin, "-S", str(HERE), "-B", str(build), "-G", "Ninja",
-                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + ninja_bin.as_posix(),
-                    "-DCMAKE_C_COMPILER:FILEPATH=" + Path(compiler).as_posix(),
-                    "-DSOURCE:PATH=" + src.absolute().as_posix(),
-                    "-DPython3_EXECUTABLE:FILEPATH=" + Path(sys.executable).as_posix(),
-                    "-DINCLUDE_TRACE=" + ("ON" if trace else "OFF")], check=True)
-    subprocess.run([cmake_bin, "--build", str(build)], check=True)
+    # MSVC's resource compiler also needs a short CMake scratch path.
+    # Keep the final controls in the output directory so that loading a
+    # DLL never holds a file in the temporary tree open during cleanup.
+    with TemporaryDirectory() as scratch:
+        subprocess.run([cmake_bin, "-S", str(HERE), "-B", scratch, "-G", "Ninja",
+                        "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + ninja_bin.as_posix(),
+                        "-DCMAKE_C_COMPILER:FILEPATH=" + Path(compiler).as_posix(),
+                        "-DCONTROL_DIR:PATH=" + build.absolute().as_posix(),
+                        "-DSOURCE:PATH=" + src.absolute().as_posix(),
+                        "-DPython3_EXECUTABLE:FILEPATH=" + Path(sys.executable).as_posix(),
+                        "-DINCLUDE_TRACE=" + ("ON" if trace else "OFF")], check=True)
+        subprocess.run([cmake_bin, "--build", scratch], check=True)
     location = (build / "_control.txt").read_text("utf-8")
     spec = importlib.util.spec_from_file_location("_control", location)
     module = importlib.util.module_from_spec(spec)

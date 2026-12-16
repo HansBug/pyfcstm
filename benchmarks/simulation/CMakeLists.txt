@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.28...3.31)
 project(SimulationControls C)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+set(CONTROL_DIR "${CMAKE_BINARY_DIR}" CACHE PATH "Persistent directory for the direct controls")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CONTROL_DIR}")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CONTROL_DIR}")
 Python3_add_library(_control MODULE WITH_SOABI "${SOURCE}/direct.c")
 
 function(native_options name)
@@ -16,7 +19,7 @@ function(native_options name)
         target_link_libraries(${name} PRIVATE m)
     endif()
     set_target_properties(${name} PROPERTIES C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/${name}.txt" CONTENT "$<TARGET_FILE:${name}>")
+    file(GENERATE OUTPUT "${CONTROL_DIR}/${name}.txt" CONTENT "$<TARGET_FILE:${name}>")
 endfunction()
 
 native_options(_control)

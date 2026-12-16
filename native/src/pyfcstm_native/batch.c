@@ -1,10 +1,22 @@
-/* Shared execution loop. A chunk never uses the Python C API while the GIL
- * is released. All Python objects backing its borrowed data stay referenced.
+/**
+ * @file
+ * Execute continuous and independent cases with bounded GIL-free chunks.
+ *
+ * Only execute and the two Python entry points use the Python C API. The
+ * four chunk helpers work on pinned buffers and use the C allocator. They
+ * return positive for progress, zero for a model fault and negative for a
+ * driver failure. Model faults become case data before leaving chunk.
  */
 #include "replay.h"
 
 #define CHUNK_SIZE 8192
 
+/**
+ * Cursor for one call. The call holds the packet and library alive. State
+ * belongs to the session or to execute. Only this run writes its results.
+ * Index resumes the current case after a signal check. Stop skips later
+ * cases after a recorded model failure.
+ */
 typedef struct {
     const FCModel *api;
     FCState *state;
@@ -14,6 +26,12 @@ typedef struct {
     int stop;
 } Run;
 
+/**
+ * Append the current journal to the output row without the GIL.
+ *
+ * The result owns the growable buffer. A failed resize preserves its
+ * previous contents. Return 1 on success or FC_NOMEM on overflow or failure.
+ */
 static int save_transitions(Run *run, size_t row)
 {
     Results *out = run->out;
@@ -37,6 +55,12 @@ static int save_transitions(Run *run, size_t row)
     return 1;
 }
 
+/**
+ * Advance rows [row, end) of item without the GIL until an error or termination.
+ *
+ * Prefix rows contribute transitions only. If copying the journal fails,
+ * restore just that tick. Return 1 on success or the first failing status.
+ */
 static int observed(Run *run, const Case *item, size_t row, size_t end)
 {
     const Packet *packet = run->packet;
@@ -61,6 +85,12 @@ static int observed(Run *run, const Case *item, size_t row, size_t end)
     return 1;
 }
 
+/**
+ * Copy the model's transient error before the next case resets the state.
+ *
+ * The result owns the diagnostic. Record the failure phase and the first
+ * failing index without the GIL. Return 1 or FC_NOMEM if the copy failed.
+ */
 static int fail_case(Run *run, Outcome *result, int phase)
 {
     const char *message = run->api->error(run->state, &result->error_kind);
@@ -76,6 +106,14 @@ static int fail_case(Run *run, Outcome *result, int phase)
     return 1;
 }
 
+/**
+ * Advance a bounded number of rows or case boundaries without the GIL.
+ *
+ * The committed count determines where to resume, even after an early end.
+ * Independent cases reuse one state with a fresh start. Stop-on-error leaves
+ * later outcomes untouched. Return 1 to check signals or a negative status
+ * to abort the call. A model fault belongs to its individual case.
+ */
 static int chunk(Run *run)
 {
     const Packet *packet = run->packet;
@@ -131,6 +169,15 @@ next:
     return 1;
 }
 
+/**
+ * Validate the replay request and alternate native chunks with signal checks.
+ *
+ * @param library Pinned owner of the model API used for this run.
+ * @param session Live state for continuous replay, or NULL to own a temporary state.
+ * @param args Packet, selected fields, recording flags and stop policy.
+ * @return New independent results, or NULL on validation, driver or signal
+ *     failure. A live state retains its committed prefix on interruption.
+ */
 static PyObject *execute(Library *library, Session *session, PyObject *args)
 {
     Run run;
@@ -171,6 +218,10 @@ static PyObject *execute(Library *library, Session *session, PyObject *args)
     return (PyObject *)run.out;
 }
 
+/**
+ * Reserve an idle session across GIL releases and return its continuous
+ * results. Clear the busy flag on every exit, including Python exceptions.
+ */
 PyObject *fc_run_many(Session *session, PyObject *args)
 {
     PyObject *result;
@@ -181,6 +232,7 @@ PyObject *fc_run_many(Session *session, PyObject *args)
     return result;
 }
 
+/** Run independent starts against one library and return per-case results. */
 PyObject *fc_run_cases(Library *library, PyObject *args)
 {
     return execute(library, NULL, args);

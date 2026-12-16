@@ -1,10 +1,12 @@
 """Exercise the release matrix and reject missing, mismatched or untested wheels."""
 
 import os
+import shutil
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
-from build_compiled_wheels import _environment
+from build_compiled_wheels import _environment, check_staged_tests, tested_wheels
 from compiled_wheel_matrix import TARGETS, contracted_patterns, identifiers, verify
 
 
@@ -29,8 +31,42 @@ def check_windows_linker():
             raise AssertionError("Missing Windows compiler did not fail before building")
 
 
+def check_test_distribution():
+    """Missing, stale and partial test suites must fail before building wheels."""
+    native = Path(__file__).resolve().parents[1] / "native"
+    check_staged_tests(native)
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        for missing in (True, False):
+            if not missing:
+                shutil.copytree(native / "test", root / "test")
+                (root / "test" / "test_driver.py").write_text("", encoding="utf-8")
+            try:
+                check_staged_tests(root)
+            except ValueError:
+                # ValueError: either the test directory or the driver cases are missing.
+                continue
+            raise AssertionError("Accepted an incomplete unit test distribution")
+
+
+def check_execution_records():
+    """A filename alone cannot prove that pytest exercised a wheel."""
+    first = dict(wheel="first.whl", pytest="7.4.4", passed=3, compile_seconds=0.3, test_seconds=0.1)
+    second = dict(first, wheel="second.whl", pytest="8.4.2")
+    assert tested_wheels([first, second]) == ["first.whl", "second.whl"]
+    for records in ([], [dict(first, passed=0)], [first, dict(second, passed=1)]):
+        try:
+            tested_wheels(records)
+        except ValueError:
+            # ValueError: missing, empty or inconsistent unit test results.
+            continue
+        raise AssertionError("Accepted incomplete native unit tests")
+
+
 def main():
     check_windows_linker()
+    check_execution_records()
+    check_test_distribution()
     expected = {
         "linux-x86_64": 16, "linux-aarch64": 16, "linux-i686": 16,
         "linux-armv7l": 12, "linux-ppc64le": 12, "linux-s390x": 12, "linux-riscv64": 12,

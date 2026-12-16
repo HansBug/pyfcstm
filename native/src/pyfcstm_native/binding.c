@@ -1,6 +1,17 @@
-/* A built-in METH_O function keeps the hot path to one CPython call. */
+/**
+ * @file
+ * Feedback through a single METH_O call. The GIL stays held. The Python
+ * wrapper has already resolved names and verified a permutation of inputs.
+ */
 #include "driver.h"
 
+/**
+ * Binding owned by the built-in function as its self argument.
+ *
+ * The session and most recent integer slot are strong references. Order
+ * maps argument positions to model input columns. Selected points inside
+ * the owned choices array, or is NULL for a tick without an event.
+ */
 typedef struct {
     PyObject_HEAD
     Session *session;
@@ -14,6 +25,7 @@ typedef struct {
 
 static PyTypeObject BindingType = {PyVarObject_HEAD_INIT(NULL, 0)};
 
+/** Drop both references and release the two arrays, including after a failed bind. */
 static void binding_dealloc(Binding *self)
 {
     Py_DECREF(self->session);
@@ -23,6 +35,13 @@ static void binding_dealloc(Binding *self)
     PyObject_Del(self);
 }
 
+/**
+ * Advance once using a borrowed tuple and return the selected scalar.
+ *
+ * Validate the whole row and optional event slot before touching model
+ * state. A model error rolls back the tick. Boxing the return value takes
+ * place after commit. An ended state keeps its last value.
+ */
 static PyObject *step(Binding *self, PyObject *row)
 {
     Session *session = self->session;
@@ -76,9 +95,38 @@ static PyObject *step(Binding *self, PyObject *row)
     return fc_number(fc_read(state->vars, self->output), self->output.type);
 }
 
-static PyMethodDef step_method = {"step", (PyCFunction)step, METH_O,
-                                  "Advance one tuple of inputs and return one scalar."};
+PyDoc_STRVAR(binding_doc,
+    "Resolved input order, event choices and output for one live session.\n"
+    "\n"
+    "The bound callable owns this object. It retains the session even after\n"
+    "the caller drops its original reference, until the callable is released.");
 
+PyDoc_STRVAR(step_doc,
+    "step($self, row, /)\n"
+    "--\n"
+    "\n"
+    "Advance the bound session and return one persistent value.\n"
+    "\n"
+    ":param row: Exact tuple in the bound input order. When choices were\n"
+    "    bound, append an integer slot or ``-1`` for no event.\n"
+    ":type row: tuple\n"
+    ":return: Selected scalar after committing the tick, or its final value\n"
+    "    without advancing again if the model has already terminated.\n"
+    ":rtype: int or float\n"
+    ":raises RuntimeError: The session is closed, busy or fast calls are disabled.\n"
+    ":raises TypeError: An input or event slot has the wrong numeric type.\n"
+    ":raises ValueError: The row width, event slot or model expression is invalid.\n"
+    ":raises OverflowError: A number or tick counter exceeds the native range.");
+
+static PyMethodDef step_method = {"step", (PyCFunction)step, METH_O,
+                                  step_doc};
+
+/**
+ * Resolve an output index, input permutation and event choices once.
+ *
+ * The new callable owns the binding and pins the session. The temporary
+ * binding reference is dropped even when validation or allocation fails.
+ */
 PyObject *fc_bind(Session *session, PyObject *args)
 {
     const FCModel *api;
@@ -120,9 +168,11 @@ done:
     return callable;
 }
 
+/** Ready the private binding type. Return 0 on success or -1 with a Python error. */
 int fc_init_binding(void)
 {
     BindingType.tp_name = "pyfcstm_native.Binding";
+    BindingType.tp_doc = binding_doc;
     BindingType.tp_basicsize = sizeof(Binding);
     BindingType.tp_flags = Py_TPFLAGS_DEFAULT;
     BindingType.tp_dealloc = (destructor)binding_dealloc;

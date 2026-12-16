@@ -14,7 +14,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 _SOURCE = _ROOT / "native" / "src" / "pyfcstm_native"
 _ASSETS = _ROOT / "pyfcstm" / "simulate" / "compiled" / "assets"
 _SUPPORT = _ROOT / "test" / "testings" / "compiled_native"
-_REQUIRED = {source.name for source in _SOURCE.glob("*.c")} | {"driver.h", "model.c", "machine.c"}
+_DRIVER = {source.name for source in _SOURCE.glob("*.c")} | {"driver.h"}
+_REQUIRED = _DRIVER | {"model.c", "machine.c"}
 _WINDOWS = os.name == "nt"
 
 
@@ -64,10 +65,14 @@ def _observer_branches(path, branches):
     return [branch for branch in branches if start <= branch[0] <= end]
 
 
-def _report(work, binary, profiles):
+def _report(work, binary, profiles, html=None):
     """Record source locations so a platform-exclusive branch cannot disappear in a mean."""
     combined = work / (binary.stem + ".profdata")
     _run([_tool("llvm-profdata"), "merge", "-sparse", *profiles, "-o", combined], os.environ)
+    if html:
+        _run([_tool("llvm-cov"), "show", binary, "-instr-profile=" + str(combined),
+              "-format=html", "-output-dir=" + str(html), "-show-branches=count",
+              *(_SOURCE / name for name in sorted(_DRIVER))], os.environ)
     command = [_tool("llvm-cov"), "export", str(binary), "-instr-profile=" + str(combined)]
     data = json.loads(subprocess.check_output(command))["data"][0]
     sources = {path.resolve(): path.name for path in [*_SOURCE.glob("*.c"), _SOURCE / "driver.h",
@@ -97,7 +102,7 @@ def _report(work, binary, profiles):
     return summaries, outcomes
 
 
-def measure(output):
+def measure(output, html=None):
     """Build the isolated extension and execute the release sources against real models."""
     sys.path.insert(0, str(_ROOT))
     from pyfcstm.model import load_state_machine_from_file
@@ -110,31 +115,49 @@ def measure(output):
         driver, stub, adapter = _compile(work, env)
         env["LLVM_PROFILE_FILE"] = (work / "adapter.profraw").as_posix()
         _run([adapter], env)
+        # Measure the pytest suite used for each repaired wheel first.
+        # The later profiles include injection and public API integration tests.
+        pytest = [sys.executable, "-X", "faulthandler", "-m", "pytest", "-q", "--disable-warnings",
+                  "--run-native-toolchain", "--tb=short"]
+        suite = "test/simulate/compiled"
+        units = "native/test"
+        env["LLVM_PROFILE_FILE"] = (work / "driver-unit-%p-%m.profraw").as_posix()
+        _run([sys.executable, "-X", "faulthandler", "-m", "pytest", "-q", "--tb=short", units], env)
+        unit_files, unit_outcomes = _report(work, driver, list(work.glob("driver-unit-*.profraw")),
+                                            html / "units" if html else None)
         env["LLVM_PROFILE_FILE"] = (work / "driver-%p-%m.profraw").as_posix()
         _run([sys.executable, "-X", "faulthandler", "-m", "test.testings.compiled_native.exercise", stub], env)
-        _run([sys.executable, "-X", "faulthandler", "-m", "pytest", "-q", "--disable-warnings",
-              "--run-native-toolchain", "test/simulate/compiled", "--ignore=test/simulate/compiled/test_alignment.py",
-              "-n", "3", "--tb=short"], env)
-        summaries, outcomes = _report(work, driver, list(work.glob("driver-*.profraw")))
+        _run([*pytest, suite, "--ignore=" + suite + "/test_alignment.py", "-n", "3"], env)
+        summaries, outcomes = _report(work, driver, list(work.glob("driver-*.profraw")),
+                                      html / "combined" if html else None)
         adapter_summary, adapter_outcomes = _report(work, adapter, [work / "adapter.profraw"])
         summaries.update(adapter_summary)
         outcomes.update(adapter_outcomes)
-    data = dict(platform=sys.platform, files=summaries, outcomes=outcomes)
+    data = dict(platform=sys.platform, files=summaries, outcomes=outcomes,
+                units=dict(files=unit_files, outcomes=unit_outcomes))
     output.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if _REQUIRED - summaries.keys():
         raise SystemExit(f"Missing native coverage: {sorted(_REQUIRED - summaries.keys())}")
 
 
-def check(reports, required_platforms=()):
+def check(reports, required_platforms=(), summary=None, *, verbose=True):
     platforms = {report["platform"] for report in reports}
     if set(required_platforms) - platforms:
         raise ValueError(f"Missing LLVM platform reports: {sorted(set(required_platforms) - platforms)}")
     seen = set()
     hits = set()
+    unit_hits = set()
     for report in reports:
         files = {key.split(":", 1)[0] for key in report["outcomes"]}
         if _REQUIRED - report["files"].keys() or files != _REQUIRED:
             raise ValueError("Missing driver or adapter coverage")
+        units = report.get("units", {})
+        covered = {key for key, count in units.get("outcomes", {}).items() if count > 0}
+        expected = {key for key in report["outcomes"] if key.split(":", 1)[0] in _DRIVER}
+        if (set(units.get("files", ())) != _DRIVER or set(units.get("outcomes", ())) != expected
+                or {key.split(":", 1)[0] for key in covered} != _DRIVER):
+            raise ValueError("Missing pytest driver coverage")
+        unit_hits.update(covered)
         for key, count in report["outcomes"].items():
             seen.add(key)
             if count > 0:
@@ -144,17 +167,37 @@ def check(reports, required_platforms=()):
     missing = seen - hits
     if missing:
         raise ValueError(f"Missing native branch outcomes: {sorted(missing)}")
-    print(f"Native source branch outcomes: {len(hits)}/{len(seen)}")
+    total = sum(key.split(":", 1)[0] in _DRIVER for key in seen)
+    if verbose:
+        print(f"Driver branches exercised by native/test: {len(unit_hits)}/{total}")
+        print(f"All native source branch outcomes: {len(hits)}/{len(seen)}")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            print("### LLVM source branch coverage across platforms\n", file=stream)
+            print("| Source | Wheel unit tests | All native tests |", file=stream)
+            print("| --- | ---: | ---: |", file=stream)
+            for name in sorted(_REQUIRED):
+                points = {key for key in seen if key.startswith(name + ":")}
+                unit = f"{len(points & unit_hits)}/{len(points)}" if name in _DRIVER else "adapter"
+                print(f"| `{name}` | {unit} | {len(points & hits)}/{len(points)} |", file=stream)
+            print(f"| Total | {len(unit_hits)}/{total} | {len(hits)}/{len(seen)} |", file=stream)
 
 
 def self_check():
     outcomes = {name + ":1,2,3,4:true": 1 for name in _REQUIRED}
     point = "driver.c:1,2,3,4:false"
     left = dict(platform="linux", files=dict.fromkeys(_REQUIRED), outcomes={**outcomes, point: 0})
+    left["units"] = {"files": {name: {} for name in _REQUIRED - {"model.c", "machine.c"}},
+                     "outcomes": {k: v for k, v in left["outcomes"].items()
+                                  if not k.startswith(("model.c:", "machine.c:"))}}
     right = dict(left, platform="win32", outcomes={**outcomes, point: 3})
-    check([left, right], ["linux", "win32"])
+    check([left, right], ["linux", "win32"], verbose=False)
     for reports, needed in (([], []), ([left], []), ([right], ["linux"]),
-                            ([dict(right, files={})], []), ([right, dict(left, outcomes={})], [])):
+                            ([dict(right, files={})], []), ([right, dict(left, outcomes={})], []),
+                            ([dict(right, units={})], []),
+                            ([dict(right, units=dict(left["units"], outcomes={}))], []),
+                            ([dict(right, units=dict(left["units"], outcomes=dict.fromkeys(
+                                left["units"]["outcomes"], 0)))], [])):
         try:
             check(reports, needed)
         except ValueError:
@@ -169,14 +212,16 @@ def main():
     actions.add_argument("--output", type=Path)
     actions.add_argument("--combine", type=Path, nargs="+")
     parser.add_argument("--require", nargs="+")
+    parser.add_argument("--html", type=Path, help="Write driver source and branch reports")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if args.check:
         self_check()
     if args.output:
-        measure(args.output)
+        measure(args.output, args.html)
     elif args.combine:
-        check([json.loads(path.read_text(encoding="utf-8")) for path in args.combine], args.require or ())
+        check([json.loads(path.read_text(encoding="utf-8")) for path in args.combine], args.require or (),
+              os.environ.get("GITHUB_STEP_SUMMARY"))
     elif not args.check:
         parser.error("Supply --check, --output or --combine")
 

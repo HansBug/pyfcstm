@@ -310,7 +310,14 @@ jobs:
             if [[ "$RUNNER_ARCH" == X64 ]]; then options+=("$PY37"); fi
           fi
           python tools/build_compiled_wheels.py --target "$DRIVER_TARGET" --output native-stage \
-            --source native-source/pyfcstm_native-*.tar.gz --model wheel-model "${options[@]}"
+            --source native-source/pyfcstm_native-*.tar.gz --model wheel-model \
+            --test-report wheel-tests.json "${options[@]}"
+      - name: Keep per-wheel pytest counts and timings
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-unit-tests-${{ matrix.name }}
+          path: wheel-tests.json
+          if-no-files-found: error
       - name: Keep host measurements separate from release files
         if: matrix.host
         uses: actions/upload-artifact@v7

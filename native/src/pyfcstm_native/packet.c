@@ -1,8 +1,17 @@
-/* Compact independent cases into a single input matrix and event stream. */
+/**
+ * @file
+ * Build immutable inputs under the GIL. Validate all case boundaries before
+ * sizing buffers, then convert each scalar once for reuse across runs.
+ */
 #include "replay.h"
 
 PyTypeObject PacketType = {PyVarObject_HEAD_INIT(NULL, 0)};
 
+/**
+ * Allocate a zeroed n by columns table of width-byte elements.
+ * Check the element product before fc_array checks its byte size. Return
+ * NULL on failure. The caller releases the result with PyMem_Free.
+ */
 void *fc_table(size_t n, size_t columns, size_t width)
 {
     if (columns && n > (size_t)PY_SSIZE_T_MAX / columns) {
@@ -12,6 +21,7 @@ void *fc_table(size_t n, size_t columns, size_t width)
     return fc_array(n * columns, width);
 }
 
+/** Release the pinned model, start tuples and all fully or partly built arrays. */
 static void packet_dealloc(Packet *self)
 {
     Py_DECREF(self->owner);
@@ -25,7 +35,13 @@ static void packet_dealloc(Packet *self)
     PyObject_Del(self);
 }
 
-/* Validate the complete shape before allocating the row and event buffers. */
+/**
+ * Validate borrowed case tuples and populate row boundaries and event counts.
+ *
+ * The packet keeps each start tuple alive for its UTF-8 position pointer.
+ * @return Zero on success or -1 with an invalid shape or overflow error.
+ *     The caller owns the partial packet on every exit.
+ */
 static int dimensions(Packet *self, PyObject *data)
 {
     size_t i, j;
@@ -67,6 +83,13 @@ too_large:
     return -1;
 }
 
+/**
+ * Use the sizes from dimensions to allocate and fill the packet's arrays.
+ *
+ * The input tuple stays unchanged between passes. Event offsets partition
+ * one contiguous ID stream. Return 0 on success or -1 with a Python error.
+ * The packet owns all allocations immediately, including on failure.
+ */
 static int fill(Packet *self, PyObject *data)
 {
     const FCModel *api = self->owner->api;
@@ -98,6 +121,12 @@ static int fill(Packet *self, PyObject *data)
     return 0;
 }
 
+/**
+ * Pack the borrowed case sequence and independence flag for a specific library.
+ *
+ * A continuous run has exactly one segment and uses the live session's
+ * state. Return an immutable packet or release all partial data on failure.
+ */
 PyObject *fc_pack(Library *library, PyObject *args)
 {
     Packet *self;
@@ -124,9 +153,18 @@ PyObject *fc_pack(Library *library, PyObject *args)
     return (PyObject *)self;
 }
 
+PyDoc_STRVAR(packet_doc,
+    "Read-only input storage created by :meth:`Library.pack`.\n"
+    "\n"
+    "The packet holds a model reference, case boundaries, initial states,\n"
+    "typed input rows and event offsets. Replaying it never resamples the\n"
+    "caller or mutates the packed input.");
+
+/** Ready the packet type. Return 0 on success or -1 with a Python error. */
 int fc_init_packets(void)
 {
     PacketType.tp_name = "pyfcstm_native.Packet";
+    PacketType.tp_doc = packet_doc;
     PacketType.tp_basicsize = sizeof(Packet);
     PacketType.tp_flags = Py_TPFLAGS_DEFAULT;
     PacketType.tp_dealloc = (destructor)packet_dealloc;

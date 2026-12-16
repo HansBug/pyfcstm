@@ -1,7 +1,8 @@
 [tool.cibuildwheel]
 # Run from the isolated staging directory containing the unpacked sdist,
 # test driver and rendered model. No repository import or base dependencies.
-test-command = 'python -I "{project}/check_native_wheel.py" --wheel "{wheel}"'
+test-requires = ["pytest>=7.4.4,<9"]
+test-command = 'python -I -m pytest -q -p no:cacheprovider --tb=short "{package}/test" --driver-model "{project}/model" --driver-wheel "{wheel}"'
 container-engine = "docker; disable-host-mount: true"
 manylinux-x86_64-image = "manylinux2014"
 manylinux-i686-image = "manylinux2014"

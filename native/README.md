@@ -35,3 +35,64 @@ determines the required interpreter, ABI and platform tags.
 Check the available wheels for every dependency of the main package.
 A driver wheel covers the CPython extension only. For example, the main
 package may need a source build of Z3 on Alpine or native Windows ARM64.
+
+## Driver unit tests
+
+Run the [pytest suite](https://github.com/HansBug/pyfcstm/tree/main/native/test)
+from a repository checkout with the main project and its test dependencies
+available. Activate the MSVC development environment on Windows or provide
+`cc` on Linux and macOS.
+
+```sh
+python -m pip install ./native
+python -m pytest -q native/test
+```
+
+The fixture renders `native/test/driver.fcstm` with the bundled C template
+and compiles a single shared library per test session. Each test creates
+its own model sessions. Tests cover startup, typed inputs, event selection,
+commit and rollback, bound feedback, packet reuse, independent resets,
+errors, chunk boundaries, termination and result lifetimes. They also check
+the positional signatures and run the examples exposed by `help()`.
+
+For wheel builds, the staging job runs
+`python -m tools.check_native_wheel --render wheel-model` once. The native
+sdist carries the test directory. The installed wheel has no dependency on
+pytest or the main package. After repair and installation, cibuildwheel's
+[test command](https://cibuildwheel.pypa.io/en/stable/options/#test-command)
+runs the following equivalent command in its isolated test environment.
+Here `source` is the unpacked sdist and `$WHEEL` is the repaired wheel.
+
+```sh
+python -I -m pytest -q -p no:cacheprovider --tb=short source/test \
+  --driver-model wheel-model --driver-wheel "$WHEEL"
+```
+
+With `--driver-wheel` the fixture checks that the imported extension is
+inside the active environment and byte-identical to the wheel member.
+An empty, skipped or deselected suite fails the build. The job records
+the pytest version, pass count, model compilation time and remaining test
+time for every wheel. If the Intel builder cannot run the macOS ARM64
+Python 3.8 wheel, the same suite runs on the native ARM64 interpreter.
+
+## Measuring C coverage
+
+The Code Test workflow builds a separate instrumented copy with
+[Clang source-based coverage](https://clang.llvm.org/docs/SourceBasedCodeCoverage.html).
+The release wheels use the normal compiler flags. To reproduce one Linux
+report, install matching versions of Clang, llvm-profdata and llvm-cov.
+Use `LLVM_DIR` for their bin directory when they are absent from PATH.
+
+```sh
+python tools/check_compiled_native.py --output native.json --html native-html
+python tools/check_compiled_native.py --combine native.json
+```
+
+`native-html/units` shows the driver unit suite alone.
+`native-html/combined` adds allocation and ABI failure injection, Python
+integration and retry tests. The JSON report also includes the generated
+model adapter and the transition observer. CI groups true and false
+outcomes by source location and requires every outcome to run on Linux
+or Windows. A single host can leave platform-specific branches uncovered.
+The ordinary Python branch gate and the opt-in semantic fixture run are
+separate checks.

@@ -1,8 +1,16 @@
-/* Materialize individual case observations only when Python requests them. */
+/**
+ * @file
+ * Copy completed cases to Python on demand. All functions require the GIL.
+ * The caller may release the packet, state and library before decoding.
+ */
 #include "replay.h"
 
 static PyTypeObject ResultType = {PyVarObject_HEAD_INIT(NULL, 0)};
 
+/**
+ * Free diagnostics and the transition vector with the C allocator, then
+ * release the fixed PyMem arrays. Handles partial construction and interruption.
+ */
 static void results_dealloc(Results *self)
 {
     size_t i;
@@ -20,6 +28,15 @@ static void results_dealloc(Results *self)
     PyObject_Del(self);
 }
 
+/**
+ * Allocate result storage before the first GIL-free chunk.
+ *
+ * @param packet Borrowed input supplying sizes and model descriptors.
+ * @param selection Tuple of persistent variable indices in requested order.
+ * @param record Allocate per-step columns and delta bytes when nonzero.
+ * @param transitions Allocate row boundaries for the transition journal when nonzero.
+ * @return New results with copied descriptors, or NULL on selection or sizing failure.
+ */
 Results *fc_results(const Packet *packet, PyObject *selection, int record, int transitions)
 {
     const FCModel *api = packet->owner->api;
@@ -58,6 +75,10 @@ fail:
     return NULL;
 }
 
+/**
+ * Return the last committed values at a checked case index, or None for
+ * an unstarted case or failed initialization.
+ */
 static PyObject *last_values(Results *self, size_t index)
 {
     Outcome *item = self->items + index;
@@ -78,6 +99,10 @@ static PyObject *last_values(Results *self, size_t index)
     return values;
 }
 
+/**
+ * Copy recorded steps, excluding the prefix, into one native-endian bytes
+ * object per field. Return None when the caller only requested final values.
+ */
 static PyObject *columns(Results *self, Outcome *item)
 {
     size_t i;
@@ -98,6 +123,10 @@ static PyObject *columns(Results *self, Outcome *item)
     return values;
 }
 
+/**
+ * Copy per-tick transition and event pairs for committed prefix and step rows.
+ * Return None if transition recording was disabled.
+ */
 static PyObject *transitions(Results *self, Outcome *item)
 {
     size_t i, j, n = item->prefix + item->steps;
@@ -124,6 +153,12 @@ fail:
     return NULL;
 }
 
+/**
+ * Decode one nonnegative case index into the tuple documented by Results.item.
+ *
+ * All returned values are copies. A conversion failure leaves the original
+ * results intact and releases the partial tuple and its components.
+ */
 static PyObject *get_result(Results *self, PyObject *key)
 {
     Py_ssize_t index = PyNumber_AsSsize_t(key, PyExc_IndexError);
@@ -152,24 +187,55 @@ static PyObject *get_result(Results *self, PyObject *key)
     return result;
 }
 
+/** Box the first failing case index, or -1 if no case failed. */
 static PyObject *first_error(Results *self, void *unused)
 {
     return PyLong_FromSsize_t(self->first_error);
 }
 
+PyDoc_STRVAR(results_doc,
+    "Input-order replay results with independently owned storage.\n"
+    "\n"
+    "A result can outlive its session, input packet and model library.\n"
+    ":meth:`item` materializes Python values for just one case at a time.");
+
+PyDoc_STRVAR(item_doc,
+    "item($self, index, /)\n"
+    "--\n"
+    "\n"
+    "Materialize one case, including the lengths actually committed.\n"
+    "\n"
+    ":param index: Nonnegative zero-based case index.\n"
+    ":type index: int\n"
+    ":return: Status, prefix length, test length, last values, columns,\n"
+    "    Delta bytes, transitions, error phase, error kind and error message.\n"
+    "    Status codes 0 through 3 indicate unstarted, completed, ended and\n"
+    "    failed. Phase codes 0 through 2 denote initialization, prefix and\n"
+    "    test steps. Read the phase and kind only when a message is present.\n"
+    ":rtype: tuple\n"
+    ":raises TypeError: The index does not implement the integer protocol.\n"
+    ":raises IndexError: The index lies outside the batch.");
+
+PyDoc_STRVAR(first_error_doc,
+    "Index of the first failed case, or ``-1`` if none failed.\n"
+    "\n"
+    ":type: int");
+
 static PyMethodDef methods[] = {
-    {"item", (PyCFunction)get_result, METH_O, NULL},
+    {"item", (PyCFunction)get_result, METH_O, item_doc},
     {NULL}
 };
 
 static PyGetSetDef properties[] = {
-    {"first_error", (getter)first_error, NULL, NULL, NULL},
+    {"first_error", (getter)first_error, NULL, first_error_doc, NULL},
     {NULL}
 };
 
+/** Ready the results type. Return 0 on success or -1 with a Python error. */
 int fc_init_results(void)
 {
     ResultType.tp_name = "pyfcstm_native.Results";
+    ResultType.tp_doc = results_doc;
     ResultType.tp_basicsize = sizeof(Results);
     ResultType.tp_flags = Py_TPFLAGS_DEFAULT;
     ResultType.tp_methods = methods;

@@ -534,7 +534,8 @@ jobs:
           python tools/check_compiled_install.py --restore wheelhouse
           python -m tools.check_native_wheel --render wheel-model
           python tools/build_compiled_wheels.py --target "$DRIVER_TARGET" --host-only \
-            --source wheelhouse/pyfcstm_native-*.tar.gz --model wheel-model --output native-stage
+            --source wheelhouse/pyfcstm_native-*.tar.gz --model wheel-model --output native-stage \
+            --test-report compiled-wheel-tests.json
           cp native-stage/*.whl wheelhouse/
           python tools/check_compiled_install.py --wheelhouse wheelhouse --check-only
           python -m pip install --no-deps wheelhouse/*.whl
@@ -568,7 +569,7 @@ jobs:
               fi
             done
           fi
-          python tools/check_compiled_native.py --output compiled-native.json
+          python tools/check_compiled_native.py --output compiled-native.json --html compiled-native-html
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -577,6 +578,8 @@ jobs:
             compiled-tests.xml
             compiled-coverage.json
             compiled-native.json
+            compiled-wheel-tests.json
+            compiled-native-html/
           if-no-files-found: error
 
   compiled_coverage:

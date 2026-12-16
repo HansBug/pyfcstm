@@ -1,3 +1,13 @@
+/**
+ * @file
+ * Shared ownership and conversion rules for the CPython model driver.
+ *
+ * Unless explicitly marked as GIL-free, functions require the GIL, borrow
+ * Python arguments for the call and return new references or NULL with a
+ * Python exception. Only the model may destroy an FCState. Use PyMem_Free
+ * for buffers allocated by fc_array or fc_table. The GIL-free replay loop
+ * uses malloc and free for buffers that can grow while Python is unlocked.
+ */
 #ifndef PYFCSTM_NATIVE_DRIVER_H
 #define PYFCSTM_NATIVE_DRIVER_H
 
@@ -7,6 +17,11 @@
 #include <string.h>
 #include "model_api.h"
 
+/**
+ * A loaded model owns its platform handle. The handle pins the read-only
+ * function table and field descriptors in the image. Weak references let
+ * the cache share an image without keeping an unused one mapped.
+ */
 typedef struct {
     PyObject_HEAD
     PyObject *weakrefs;
@@ -14,6 +29,14 @@ typedef struct {
     const FCModel *api;
 } Library;
 
+/**
+ * One mutable machine, with a strong reference to its library until close.
+ *
+ * The input array is scratch space. The model owns the last committed
+ * inputs in state. A pending tick can be inspected or rolled back. A busy
+ * session is executing a batch or copying a snapshot. Both flags exclude
+ * other writers. Fast feedback also requires history to be disabled.
+ */
 typedef struct {
     PyObject_HEAD
     Library *library;
@@ -40,6 +63,13 @@ PyObject *fc_pack(Library *library, PyObject *args);
 PyObject *fc_bind(Session *session, PyObject *args);
 PyObject *fc_values(const FCField *fields, size_t n, const void *base);
 
+/**
+ * Read a scalar at the byte offset supplied by the model. GIL-free.
+ *
+ * @param base Start of the model-owned variable, parameter or input block.
+ * @param field Descriptor for a full FCValue in that block.
+ * @return A copy independent of alignment and effective type.
+ */
 static inline FCValue fc_read(const void *base, FCField field)
 {
     FCValue value;
@@ -47,11 +77,20 @@ static inline FCValue fc_read(const void *base, FCField field)
     return value;
 }
 
+/** Box an FCValue as an int for type 'i' or a float for type 'd'. */
 static inline PyObject *fc_number(FCValue value, char type)
 {
     return type == 'i' ? PyLong_FromLongLong(value.i) : PyFloat_FromDouble(value.d);
 }
 
+/**
+ * Convert an exact Python scalar without invoking user conversion hooks.
+ *
+ * @param[out] value Destination slot. Discard it on failure.
+ * @param kind Model field type, 'i' for signed 64-bit or 'd' for double.
+ * @param number Borrowed int or float. Integer fields accept only ints.
+ * @return Zero on success, -1 for a type, range or finiteness error.
+ */
 static inline int fc_store(FCValue *value, char kind, PyObject *number)
 {
     if (kind == 'i') {

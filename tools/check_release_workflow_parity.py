@@ -73,7 +73,7 @@ def check_pipeline(pipeline, text):
     builds = [step["run"] for step in native["steps"] if "tools/build_compiled_wheels.py" in step.get("run", "")]
     if (native["strategy"]["matrix"] != "${{ fromJSON(needs.resolve_release_target.outputs.native_matrix) }}"
             or len(builds) != 1 or "--host-only" in builds[0]
-            or any(flag not in builds[0] for flag in ("--target", "--source", "--model", "--identity"))):
+            or any(flag not in builds[0] for flag in ("--target", "--source", "--model", "--identity", "--test-report"))):
         problems.append("release_pipeline.yml: require the complete cibuildwheel matrix from the staged sdist")
     for leak in MODE_LEAKS:
         if leak in text:
@@ -252,7 +252,10 @@ def self_check(release, release_test, pipeline, text):
     mutated = copy.deepcopy(pipeline)
     step = next(s for s in mutated["jobs"]["native_wheels"]["steps"]
                 if "tools/build_compiled_wheels.py" in s.get("run", ""))
-    step["run"] += " --host-only"
+    original = step["run"]
+    step["run"] = original.replace("--test-report", "--omit-report")
+    expect("complete cibuildwheel", pipeline=mutated)
+    step["run"] = original + " --host-only"
     expect("complete cibuildwheel", pipeline=mutated)
     mutated = copy.deepcopy(pipeline)
     uploads = [

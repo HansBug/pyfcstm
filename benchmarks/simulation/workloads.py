@@ -38,6 +38,7 @@ def expected(profile):
             required.add(("cases", name, f"{count}x{size}"))
         if profile == "release":
             required.add(("observed", name, "256x16-step-trace"))
+            required.add(("observed", name, "256x16-step-trace-repeated"))
             for count, size in EXTRA:
                 required.add(("small", name, f"{count}x{size or 'mix'}"))
             for compiler in COMPILERS:

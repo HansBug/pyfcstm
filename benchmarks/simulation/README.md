@@ -16,6 +16,10 @@ an MSVC developer shell for the interpreter's architecture. On macOS use
 the Xcode command line tools. For the full Linux comparison install GCC
 and Clang in addition to the tools in the `compiled` extra.
 
+CMake probes for the direct controls use the system temporary directory.
+On Windows, use a short writable `TEMP` path for the MSVC resource compiler.
+The control binaries remain in the requested output tree.
+
 Check a source tree quickly with an environment that already contains
 the two packages, the compiled extra and the built-in template archives.
 
@@ -117,8 +121,12 @@ A failure in any row fails the release comparison even if all averages
 look good. Keep the original output when investigating a failure. The
 additional 120 small or mixed comparisons use an 8,192-step target, with
 batch sizes from 1 to 4,096 and lengths of 1, 16, 128 or a rotation that
-includes empty traces. Another 10 comparisons record all steps and
-transitions for 256 cases × 16 steps. These additional measurements show
+includes empty traces. Another 20 comparisons record every step and
+transition for 256 cases × 16 steps. Each model runs one batch and a
+separate series of 256 batches per timed segment. The series covers
+1,048,576 test steps plus the prefixes. All three implementations repeat
+the same input and return the final batch for per-case validation after
+timing. These additional measurements show
 where object handling, recording or the Python call boundary dominate.
 
 ## Reading the output

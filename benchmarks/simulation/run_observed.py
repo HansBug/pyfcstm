@@ -2,6 +2,7 @@
 
 import ctypes as c
 import hashlib
+import math
 from time import perf_counter_ns
 
 from pyfcstm.model import load_state_machine_from_file
@@ -10,7 +11,7 @@ from pyfcstm.simulate import CompiledSimulationFactory
 
 from .run import inputs
 from .run_batch import Number, Table, controls
-from .workloads import FIXTURES
+from .workloads import FIXTURES, PROFILES
 
 
 class Trace(c.Structure):
@@ -38,7 +39,7 @@ def _read(table, batch, watch):
     return bytes(observed)
 
 
-def measure(model, rows, events, watch, factory, root, name, rounds, core):
+def measure(model, rows, events, watch, factory, root, name, rounds, core, repeat=1):
     """Compare 256 cases with two prefix ticks and 16 observed ticks each."""
     table = Table(model, rows, events, watch, [16] * 256, False)
     exe, control = controls(root / "control", "_trace")
@@ -50,16 +51,19 @@ def measure(model, rows, events, watch, factory, root, name, rounds, core):
     expected = bytes(trace)
     for pair in range(rounds):
         times = {"A": [], "B": []}
-        standalone_a = table.standalone(exe, 1, trace)
+        standalone_a = table.standalone(exe, repeat, trace)
         for side in ("ABBA" if pair % 2 == 0 else "BAAB"):
             start = perf_counter_ns()
             if side == "A":
-                status = control(*table.args, trace)
+                for _ in range(repeat):
+                    if control(*table.args, trace):
+                        raise ValueError("Direct observation failed")
                 elapsed = perf_counter_ns() - start
-                if status or bytes(trace) != expected:
+                if bytes(trace) != expected:
                     raise ValueError("Non-deterministic transition control")
             else:
-                batch = factory.run_cases(packed, observe=(watch,), record="steps", transitions=True)
+                for _ in range(repeat):
+                    batch = factory.run_cases(packed, observe=(watch,), record="steps", transitions=True)
                 elapsed = perf_counter_ns() - start
                 read = perf_counter_ns()
                 materialized = tuple(batch)
@@ -69,9 +73,10 @@ def measure(model, rows, events, watch, factory, root, name, rounds, core):
                 if seen != expected:
                     raise ValueError(f"Transition or value mismatch for {name}")
             times[side].append(elapsed)
-        standalone_b = table.standalone(exe, 1, trace)
-        yield dict(model=name, kind="observed", workload="256x16-step-trace", core=core, pair=pair,
-                   repeat=1, ticks=table.nrows, committed=committed, prefix_ticks=512,
+        standalone_b = table.standalone(exe, repeat, trace)
+        workload = "256x16-step-trace" if repeat == 1 else "256x16-step-trace-repeated"
+        yield dict(model=name, kind="observed", workload=workload, core=core, pair=pair,
+                   repeat=repeat, ticks=table.nrows, committed=committed, prefix_ticks=512,
                    candidate_a=times["B"][0], candidate_b=times["B"][1], reference_a=times["A"][0],
                    reference_b=times["A"][1], standalone_a=standalone_a, standalone_b=standalone_b,
                    materialize_ns=read_ns, digest=hashlib.sha256(seen).hexdigest(),
@@ -83,4 +88,8 @@ def measure_model(root, name, rounds, core):
     watch = next(iter(model.output_variables or model.persistent_variables))
     events = tuple(event_paths(model))
     with CompiledSimulationFactory(model, cache_dir=root / "cache") as factory:
-        yield from measure(model, inputs(model, events), events, watch, factory, root, name, rounds, core)
+        rows = inputs(model, events)
+        # Retain the one-batch cost and measure sustained recording with
+        # the same test-step budget as independent replay without tracing.
+        for repeat in (1, math.ceil(PROFILES["release"][2] / (256 * 16))):
+            yield from measure(model, rows, events, watch, factory, root, name, rounds, core, repeat)

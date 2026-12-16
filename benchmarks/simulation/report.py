@@ -55,6 +55,14 @@ def _check_evidence():
         _must_reject(check_work, dict(dict(kind="cases", cases=256, length=16, workload="256x16",
                                           ticks=4608, prefix_ticks=512, repeat=256), **change), 1 << 20)
 
+    single = dict(kind="observed", workload="256x16-step-trace", ticks=4608, prefix_ticks=512, repeat=1)
+    repeated = dict(single, workload="256x16-step-trace-repeated", repeat=256)
+    check_work(single, 1 << 20)
+    check_work(repeated, 1 << 20)
+    for change in (dict(repeat=1), dict(repeat=255), dict(ticks=4096), dict(prefix_ticks=0)):
+        _must_reject(check_work, dict(repeated, **change), 1 << 20)
+    _must_reject(check_work, dict(single, repeat=256), 1 << 20)
+
 
 def self_check():
     """A missing pair or failure must remain visible even when the mean looks good."""
@@ -216,6 +224,8 @@ def check_work(row, steps):
                         "create_ns", "first_tick_ns", "reuse_ns", "executable_ns"))
     elif kind == "observed":
         ticks, prefix = 256 * 18, 256 * 2
+        if row["workload"] == "256x16-step-trace-repeated":
+            repeat = math.ceil(steps / (ticks - prefix))
     elif kind in ("binding", "many"):
         ticks = steps
     else:

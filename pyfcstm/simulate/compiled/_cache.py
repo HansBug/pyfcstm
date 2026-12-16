@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import sysconfig
+from contextlib import nullcontext
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -134,8 +135,12 @@ def _configured(config, key):
             config["signature"] == _signature(config["dependencies"]))
 
 
-def _configuration(request, spec, folder, built, key):
+def _configuration(request, spec, folder, built, key, temporary):
     paths = _dependency_paths(request, spec, folder / "build", built)
+    if temporary:
+        # No generated build rules survive. Keep checking all external
+        # inputs, including the compiler, package assets and toolchain.
+        paths = [name for name in paths if folder not in Path(name).parents]
     # CMake tracks include() and CMAKE_CONFIGURE_DEPENDS. External commands
     # and undeclared file reads in a custom toolchain cannot be inferred.
     opaque = re.compile(r"(?im)^\s*(?:execute_process|file|try_run)\s*\(")
@@ -188,15 +193,40 @@ def _retire(entry, current):
                 _LOG.debug("Deferring removal of mapped model image %s", previous)
 
 
+def _needs_short_workspace(folder):
+    """Leave half of MAX_PATH for CMake's probe and compiler scratch paths.
+
+    Windows counts UTF-16 code units. Even with long paths enabled for
+    Python, cl.exe can reject the nested CMakeScratch/TryCompile sources.
+    """
+    return os.name == "nt" and len(str(folder).encode("utf-16-le", "surrogatepass")) > 2 * 128
+
+
+def _compile(request, spec, key, folder, configured, staging):
+    """Build in the cache or use a private short path for legacy Windows tools."""
+    temporary = _needs_short_workspace(folder)
+    with (TemporaryDirectory() if temporary else nullcontext(str(folder))) as name:
+        work = Path(name)
+        source = private(work / "src")
+        build = work / "build"
+        if not configured and build.exists():
+            shutil.rmtree(str(build))
+        transfer = shutil.copyfile if temporary else os.replace
+        for filename in _SOURCES:
+            transfer(str(staging / filename), str(source / filename))
+        built = build_model(source, request, build)
+        config = _configuration(request, spec, work, built, key, temporary)
+        if temporary:
+            # The cache can be on a different volume from TEMP. Keep the
+            # atomic publication below entirely on the cache volume.
+            local = staging / built.path.name
+            shutil.copyfile(str(built.path), str(local))
+            built = replace(built, path=local)
+        return built, config
+
+
 def _build(request, spec, key, folder, configured, staging, entry, layout, load):
-    source = private(folder / "src")
-    build = folder / "build"
-    if not configured and build.exists():
-        shutil.rmtree(str(build))
-    for name in _SOURCES:
-        os.replace(str(staging / name), str(source / name))
-    built = build_model(source, request, build)
-    config = _configuration(request, spec, folder, built, key)
+    built, config = _compile(request, spec, key, folder, configured, staging)
     destination = entry / (uuid4().hex + built.path.suffix)
     os.replace(str(built.path), str(destination))
     built = replace(built, path=destination)

@@ -5,7 +5,9 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -98,16 +100,23 @@ def test_cmake_resolves_an_alias_of_the_bundled_selector(model, tmp_path, monkey
         assert second.build_info.library.build_seconds == 0
 
 
-def test_same_name_different_region_order(load_case, tmp_path):
+@pytest.fixture
+def short_directory():
+    """Keep CMake's persistent workspace below the Windows tool path limit."""
+    with tempfile.TemporaryDirectory() as folder:
+        yield Path(folder)
+
+
+def test_same_name_different_region_order(load_case, short_directory):
     original = load_case("region_controller_interlock_prototype_trace")
     swapped = load_case("region_controller_interlock_swapped_order_stops_one_cycle_later")
-    with CompiledSimulationFactory(original, cache_dir=tmp_path) as first:
-        with CompiledSimulationFactory(swapped, cache_dir=tmp_path) as second:
+    with CompiledSimulationFactory(original, cache_dir=short_directory) as first:
+        with CompiledSimulationFactory(swapped, cache_dir=short_directory) as second:
             assert second.build_info.cache == "miss"
             assert second.build_info.library.configure_seconds == 0
             assert second.build_info.library.path != first.build_info.library.path
             assert second.pack_steps([]).model_key != first.pack_steps([]).model_key
-        with CompiledSimulationFactory(original, cache_dir=tmp_path) as third:
+        with CompiledSimulationFactory(original, cache_dir=short_directory) as third:
             assert third.build_info.library.path == first.build_info.library.path
 
 
@@ -322,14 +331,56 @@ def test_delayed_retirement_is_logged(tmp_path, monkeypatch, caplog):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows DLL loader path limit")
-def test_load_and_reopen_cached_library_beyond_win32_path_limit(tmp_path, model):
-    # The working directory is usable by CMake. The two cache keys and
-    # unique library name take the published DLL beyond MAX_PATH.
-    folder = tmp_path / ("workspace " + "x" * max(1, 161 - len(str(tmp_path))))
+@pytest.mark.parametrize("compiler", ["system", "cl.exe"])
+def test_load_and_reopen_cached_library_beyond_win32_path_limit(tmp_path, model, compiler):
+    # CMake and cl.exe create long paths during their ABI checks. The
+    # published image itself also crosses MAX_PATH.
+    folder = tmp_path / ("workspace " + "x" * max(1, 175 - len(str(tmp_path))))
     for expected in ("miss", "disk"):
-        with CompiledSimulationFactory(model, cache_dir=folder) as factory:
-            assert len(str(factory.build_info.library.path)) > 260
-            assert factory.build_info.cache == expected
+        with CompiledSimulationFactory(model, compiler=compiler, cache_dir=folder) as factory:
+            info = factory.build_info
+            assert len(str(info.library.path)) > 260
+            assert folder in info.library.path.parents
+            assert info.cache == expected
+            assert info.library.origin == ("system-only" if compiler == "system" else "explicit")
             with factory.create(input_source={"x": 3}) as rt:
                 rt.cycle()
                 assert rt.outputs["y"] == 6
+
+
+def test_short_build_workspace_keeps_only_the_published_cache(model, tmp_path, short_directory, monkeypatch):
+    from pyfcstm.simulate.compiled import _cache
+
+    # Exercise the Windows workspace strategy on every host, with a real
+    # compiler. A failed publication must clean both temporary directories.
+    cache, temp = tmp_path / "private", short_directory / "scratch"
+    temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    monkeypatch.setattr(_cache, "_needs_short_workspace", lambda folder: True)
+    real_build = _cache.build_model
+
+    def checked_build(sources, request, build_dir):
+        assert temp in sources.parents and temp in build_dir.parents
+        return real_build(sources, request, build_dir)
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_cache, "build_model", checked_build)
+    with monkeypatch.context() as patch:
+        patch.setattr(_cache, "_load_checked", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            CompiledSimulationFactory(model, cache_dir=cache).prepare()
+    assert not list(temp.iterdir())
+    assert not list(cache.rglob("index.json"))
+    with CompiledSimulationFactory(model, cache_dir=cache) as factory:
+        assert factory.build_info.cache == "miss"
+        path = factory.build_info.library.path
+        assert cache in path.parents
+    assert not list(temp.iterdir())
+    assert not list(cache.rglob("build.ninja"))
+    with CompiledSimulationFactory(model, cache_dir=cache) as reopened:
+        assert reopened.build_info.cache == "disk"
+        assert reopened.build_info.library.path == path
+        assert reopened.build_info.library.configure_seconds == reopened.build_info.library.build_seconds == 0
+    assert not list(temp.iterdir())

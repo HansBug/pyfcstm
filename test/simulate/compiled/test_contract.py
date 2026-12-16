@@ -1,0 +1,76 @@
+"""Public behavior of the ordinary runtime in a base installation."""
+
+import subprocess
+import sys
+
+import pytest
+
+import pyfcstm.simulate as sim
+
+pytestmark = pytest.mark.unittest
+
+
+def test_python_contract_keeps_existing_defaults(controller, off):
+    rt = sim.SimulationRuntime(controller, input_source=off)
+    assert isinstance(rt, sim.SimulationRuntimeBase)
+    assert rt.history_size is None and rt.last_inputs is None
+    assert rt.cycle() == sim.CycleResult(inputs=off)
+    assert rt.cycle_count == len(rt.history) == 1
+    assert str(rt.configuration) == "Controller.Idle"
+    assert {"trace", "handlers", "diagnostics", "input_sources"} <= rt.capabilities
+    assert "bind_step" not in rt.capabilities
+    with pytest.raises(TypeError):
+        sim.SimulationRuntimeBase()
+
+
+def test_import_without_native_tools():
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import sys
+import pyfcstm.simulate as sim
+assert issubclass(sim.SimulationRuntime, sim.SimulationRuntimeBase)
+assert not set(sys.modules).intersection({"pyfcstm_native", "cmake", "ninja", "ziglang"})
+""",
+        ],
+        check=True,
+    )
+
+
+def test_event_order_and_duplicates(load_case):
+    rt = sim.SimulationRuntime(
+        load_case("event_duplicate_inputs_preserve_public_state")
+    )
+    rt.cycle()
+    events = ("Root.A.Tick", "Root.A.Noise", "Root.A.Tick")
+    result = rt.cycle(events)
+    assert result.input_events == events
+    assert result.consumed_events == events[:1]
+    assert result.unconsumed_events == events[1:]
+
+
+def test_terminal_noop_precedes_event_parsing(load_case):
+    rt = sim.SimulationRuntime(load_case("ended_runtime_ignores_event_inputs"))
+    rt.cycle()
+    rt.cycle("Root.A.End")
+    assert rt.is_ended
+    assert rt.cycle("Missing") == sim.CycleResult()
+    assert rt.cycle_count == 2
+
+
+def test_foreign_event_and_instance_attribute_rejected_before_advancing(controller, off):
+    from types import SimpleNamespace
+
+    from pyfcstm.model import Event
+
+    rt = sim.SimulationRuntime(controller, input_source=off)
+    for event in (
+        "/Missing",
+        Event(name="Go", state_path=("Unknown",)),
+        SimpleNamespace(path_name="Controller.Start"),
+    ):
+        with pytest.raises(sim.SimulationRuntimeEventError):
+            rt.cycle(event)
+        assert rt.cycle_count == 0

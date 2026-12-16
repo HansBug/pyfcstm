@@ -106,6 +106,7 @@ Abstract handler registration::
     runtime.register_handlers_from_object(handlers)
 """
 
+from .base import SimulationRuntimeBase
 from .inputs import (
     ScalarInputPattern,
     IntegratedInputPattern,
@@ -165,6 +166,7 @@ __all__ = [
     "CycleResult",
     "ExecutionTraceEntry",
     "ReadOnlyExecutionContext",
+    "SimulationRuntimeBase",
     "SimulationRuntime",
     "SimulationRuntimeActionReferenceError",
     "SimulationRuntimeDfsError",

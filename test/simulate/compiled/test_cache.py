@@ -80,6 +80,24 @@ def test_hits_do_not_invoke_tools(model, tmp_path, monkeypatch):
         assert third.build_info.library.configure_seconds == 0
 
 
+def test_cmake_resolves_an_alias_of_the_bundled_selector(model, tmp_path, monkeypatch):
+    """A Windows venv can see an 8.3 name where CMake reports the full path."""
+    from pyfcstm.simulate.compiled import _cache, _render, _toolchain
+
+    # Use equivalent spellings accepted everywhere, even on filesystems
+    # with short names disabled. CMake normalizes the parent component.
+    alias = _render.ASSETS / ".." / _render.ASSETS.name
+    for module in (_cache, _render, _toolchain):
+        monkeypatch.setattr(module, "ASSETS", alias)
+    with CompiledSimulationFactory(model, cache_dir=tmp_path) as first:
+        original = first.build_info.library.path
+    with CompiledSimulationFactory(model, cache_dir=tmp_path) as second:
+        assert second.build_info.cache == "disk"
+        assert second.build_info.library.path == original
+        assert second.build_info.library.configure_seconds == 0
+        assert second.build_info.library.build_seconds == 0
+
+
 def test_same_name_different_region_order(load_case, tmp_path):
     original = load_case("region_controller_interlock_prototype_trace")
     swapped = load_case("region_controller_interlock_swapped_order_stops_one_cycle_later")
@@ -207,7 +225,8 @@ def test_missing_declared_dependency_is_not_a_hit(model, tmp_path):
 
 
 def test_opaque_toolchain_inputs_are_not_reused(model, tmp_path):
-    toolchain = tmp_path / "dynamic.cmake"
+    # A custom file with the bundled selector's name is still opaque.
+    toolchain = tmp_path / "select.cmake"
     toolchain.write_text('file(READ "${CMAKE_CURRENT_LIST_FILE}" local_self)\n', encoding="utf-8")
     spec = CompilerSpec(toolchain_file=toolchain, env={"CC": None})
     with CompiledSimulationFactory(model, compiler=spec, cache_dir=tmp_path) as first:

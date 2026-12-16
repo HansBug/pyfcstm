@@ -139,8 +139,11 @@ def _configuration(request, spec, folder, built, key):
     # CMake tracks include() and CMAKE_CONFIGURE_DEPENDS. External commands
     # and undeclared file reads in a custom toolchain cannot be inferred.
     opaque = re.compile(r"(?im)^\s*(?:execute_process|file|try_run)\s*\(")
+    # CMake expands Windows 8.3 paths even when the venv imports through a
+    # short path. Only the bundled selector may run our known host probes.
+    selector = ASSETS / "select.cmake"
     custom = [Path(name) for name in paths if name.endswith(".cmake") and
-              "Modules" not in Path(name).parts and Path(name).parent != ASSETS]
+              "Modules" not in Path(name).parts and not Path(name).samefile(selector)]
     reusable = not any(opaque.search(path.read_text(encoding="utf-8", errors="replace"))
                        for path in custom)
     return dict(request=key, dependencies=paths, signature=_signature(paths),

@@ -546,6 +546,20 @@ jobs:
             test/simulate/compiled test/simulate/test_event_inputs.py test/simulate/test_region_event_names.py \
             test/template/c/test_transition_observation.py test/render/test_c_runtime.py "${options[@]}"
           python tools/check_compiled_install.py --tests compiled-tests.xml
+      - name: Collect driver and generated adapter coverage
+        if: runner.os != 'macOS'
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export LLVM_DIR='C:/Program Files/LLVM/bin'
+          else
+            for folder in /usr/lib/llvm-{18,17,16,15,14}/bin; do
+              if [[ -x "$folder/llvm-cov" && -x "$folder/llvm-profdata" && -x "$folder/clang" ]]; then
+                export LLVM_DIR="$folder"
+                break
+              fi
+            done
+          fi
+          python tools/check_compiled_native.py --output compiled-native.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -553,6 +567,7 @@ jobs:
           path: |
             compiled-tests.xml
             compiled-coverage.json
+            compiled-native.json
           if-no-files-found: error
 
   compiled_coverage:
@@ -579,6 +594,8 @@ jobs:
           fi
           python3 tools/check_compiled_coverage.py --check --base "$base" \
             reports/compiled-simulation-{ubuntu-22.04,windows-2022,macos-15}/compiled-coverage.json
+          python3 tools/check_compiled_native.py --check --require linux win32 --combine \
+            reports/compiled-simulation-{ubuntu-22.04,windows-2022}/compiled-native.json
 
   diagram_assets:
     name: Diagram assets (Python ${{ matrix.python-version }})

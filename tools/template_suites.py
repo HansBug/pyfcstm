@@ -116,6 +116,7 @@ _PATH_RULES = (  # type: Tuple[PathRule, ...]
     (
         (
             "native/**", "test/simulate/compiled/**", "benchmarks/simulation/**",
+            "test/testings/compiled_native/**", "tools/build_compiled_wheels.py",
             "test/testings/compiled_simulation_alignment.py", "tools/check_compiled_*.py",
         ),
         ("c",),
@@ -853,6 +854,8 @@ def _run_self_check_cases() -> None:
         ("test/simulate/compiled/test_cycle.py", ["c"]),
         ("native/src/pyfcstm_native/driver.c", ["c"]),
         ("test/testings/compiled_simulation_alignment.py", ["c"]),
+        ("test/testings/compiled_native/inject.c", ["c"]),
+        ("tools/build_compiled_wheels.py", ["c"]),
         ("tools/check_compiled_install.py", ["c"]),
         ("tools/check_compiled_coverage.py", ["c"]),
         ("pyfcstm/utils/text.py", c_family),

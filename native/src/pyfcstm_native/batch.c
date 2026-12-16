@@ -160,7 +160,10 @@ static PyObject *execute(Library *library, Session *session, PyObject *args)
         Py_END_ALLOW_THREADS
         if (status < 0 || PyErr_CheckSignals() < 0) {
             if (status < 0) fc_execution_error(run.api, run.state, status);
-            Py_CLEAR(run.out);
+            /* fc_results succeeded before entering the loop. Its deallocator
+             * touches only the owned buffers and cannot call back into Python. */
+            Py_DECREF(run.out);
+            run.out = NULL;
             break;
         }
     }

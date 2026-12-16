@@ -1252,3 +1252,5 @@ junit.xml
 
 # Local demo fixtures (mirrored in jsfcstm test fixtures, see editors/jsfcstm/test/diagnostics-showcase-demos.test.ts)
 /demo/
+!/test/testings/compiled_native/*.c
+!/test/testings/compiled_native/*.h

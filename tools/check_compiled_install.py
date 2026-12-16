@@ -116,7 +116,8 @@ def offline(wheelhouse, extra, no_system):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
         env = root / "venv"
-        venv.EnvBuilder(with_pip=True).create(str(env))
+        # A copied relocatable interpreter may lose its relative libpython path.
+        venv.EnvBuilder(with_pip=True, symlinks=os.name != "nt").create(str(env))
         python = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         pip = [str(python), "-I", "-m", "pip", "--isolated", "--disable-pip-version-check"]
         install = pip + ["install", "--no-index", "--no-cache-dir", "--only-binary=:all:",

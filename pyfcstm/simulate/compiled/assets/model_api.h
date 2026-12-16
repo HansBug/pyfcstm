@@ -57,6 +57,15 @@ typedef struct {
 } FCModel;
 
 typedef const FCModel *(*FCLoadModel)(void);
-const FCModel *pyfcstm_model_api(void);
+/* MSVC requires the prototype and definition to use identical linkage.
+ * The driver resolves this symbol at runtime and never exports it. */
+#if defined(_WIN32) && defined(FC_BUILD_MODEL)
+#define FC_MODEL_PUBLIC __declspec(dllexport)
+#elif defined(FC_BUILD_MODEL)
+#define FC_MODEL_PUBLIC __attribute__((visibility("default")))
+#else
+#define FC_MODEL_PUBLIC
+#endif
+FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void);
 
 #endif

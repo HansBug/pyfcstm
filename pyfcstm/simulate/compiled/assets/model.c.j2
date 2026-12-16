@@ -1,5 +1,6 @@
 {% set M = machine_class_name(model) -%}
 {% macro member(item) -%}{{ 'i' if item.type == 'int' else 'd' }}{%- endmacro %}
+#define FC_BUILD_MODEL
 #include "model_api.h"
 #include "stamp.h"
 #include <stdlib.h>
@@ -230,9 +231,4 @@ static const FCModel fc_api = {
     fc_position, fc_observations, fc_error
 };
 
-#if defined(_WIN32)
-__declspec(dllexport)
-#else
-__attribute__((visibility("default")))
-#endif
-const FCModel *pyfcstm_model_api(void) { return &fc_api; }
+FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void) { return &fc_api; }

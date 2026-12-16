@@ -260,20 +260,29 @@ jobs:
           PY313: ${{ steps.cp313.outputs.python-path }}
           PY314: ${{ steps.cp314.outputs.python-path }}
           PY311: ${{ steps.cp311.outputs.python-path }}
-          PLATFORM: ${{ matrix.os }}
+          DRIVER_HOST: ${{ matrix.os }}
+          PYFCSTM_BENCH_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
           targets=("$PY38" "$PY39" "$PY310" "$PY311" "$PY312" "$PY313" "$PY314")
           if [[ "$RUNNER_ARCH" == X64 ]]; then targets+=("$PY37"); fi
-          options=()
+          options=(--identity "$TARGET_COMMIT" "$TARGET_TAG" "$DRIVER_HOST")
           if [[ "$RUNNER_OS" == Linux ]]; then
             python -m pip install auditwheel patchelf
             options+=(--container-wheels offline)
           fi
-          python tools/build_compiled_wheels.py --output native-stage \
+          python tools/build_compiled_wheels.py --output native-stage --benchmark host-comparison \
             --source native-source/pyfcstm_native-*.tar.gz --pure main-stage/pyfcstm-*.whl \
-            --python "${targets[@]}" --identity "$TARGET_COMMIT" "$TARGET_TAG" "$PLATFORM" "${options[@]}"
+            --python "${targets[@]}" "${options[@]}"
+      - name: Keep host measurements separate from release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-comparison-${{ matrix.os }}
+          path: |
+            host-comparison/*.csv
+            host-comparison/environment.json
+          if-no-files-found: error
       - name: Check Bookworm and slim with no network and a read-only root
         if: runner.os == 'Linux'
         run: |

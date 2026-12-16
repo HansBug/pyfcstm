@@ -40,7 +40,7 @@ def _wheel(source, interpreter, scratch, output):
     return python
 
 
-def _matrix(source, main, output, interpreters, container_wheels):
+def _matrix(source, main, output, interpreters, container_wheels, benchmark):
     """Every produced wheel must execute in a freshly installed environment."""
     created = {}
     for executable in interpreters:
@@ -60,7 +60,8 @@ def _matrix(source, main, output, interpreters, container_wheels):
             _run(*command, "--populate")
             _run(*command, "--extra", "native")
             if version in ("37", "38", "311", "314"):
-                _run(*command, "--extra", "compiled")
+                extra = ["--benchmark", benchmark] if version == "311" and benchmark else []
+                _run(*command, "--extra", "compiled", *extra)
             if version == "311":
                 _run(*command, "--extra", "base")
                 if container_wheels:
@@ -92,6 +93,7 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--pure", type=Path)
     parser.add_argument("--container-wheels", type=Path)
+    parser.add_argument("--benchmark", type=Path)
     parser.add_argument("--python", dest="interpreters", type=Path, nargs="+")
     parser.add_argument("--identity", nargs=3, metavar=("COMMIT", "TAG", "PLATFORM"))
     args = parser.parse_args()
@@ -104,7 +106,7 @@ def main():
             os.environ["_PYTHON_HOST_PLATFORM"] = "macosx-11.0-" + platform.machine()
             os.environ["MACOSX_DEPLOYMENT_TARGET"] = "11.0"
         _matrix(args.source.resolve(), args.pure.resolve(), args.output.resolve(),
-                args.interpreters, args.container_wheels)
+                args.interpreters, args.container_wheels, args.benchmark)
     if args.identity:
         identity(args.output, *args.identity)
     if not args.interpreters and not args.identity:

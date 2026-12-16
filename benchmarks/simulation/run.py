@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import importlib.util
 import os
 import random
@@ -22,19 +23,10 @@ from pyfcstm.render.c_kernel import event_paths
 from pyfcstm.simulate import CompiledSimulationFactory, SimulationRuntime
 from pyfcstm.template import extract_template
 
-
-HERE = Path(__file__).resolve().parent
-FIXTURES = HERE.parents[1] / "test" / "fixtures" / "simulate_semantics" / "cases"
-MODELS = (
-    "region_controller_interlock_prototype_trace",
-    "input_calculation",
-    "multiple_inputs_latched_output",
-    "region_inputs_are_sampled_once_for_all_regions",
-    "event_duplicate_inputs_preserve_public_state",
-)
+from .workloads import FIXTURES, HERE, MODELS, PROFILES
 
 
-def build_control(model, root, compiler):
+def build_control(model, root, compiler, trace=False):
     """Render the direct control separately using the same packaged template."""
     src, build = root / "reference", root / "control"
     with TemporaryDirectory(dir=str(root)) as parent:
@@ -48,7 +40,8 @@ def build_control(model, root, compiler):
     subprocess.run([cmake_bin, "-S", str(HERE), "-B", str(build), "-G", "Ninja",
                     "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM=" + ninja_bin,
                     "-DCMAKE_C_COMPILER=" + str(compiler), "-DSOURCE=" + str(src),
-                    "-DPython3_EXECUTABLE=" + sys.executable], check=True)
+                    "-DPython3_EXECUTABLE=" + sys.executable,
+                    "-DINCLUDE_TRACE=" + ("ON" if trace else "OFF")], check=True)
     subprocess.run([cmake_bin, "--build", str(build)], check=True)
     location = (build / "_control.txt").read_text("utf-8")
     spec = importlib.util.spec_from_file_location("_control", location)
@@ -57,11 +50,11 @@ def build_control(model, root, compiler):
     return module
 
 
-def inputs(model, events):
+def inputs(model, events, seed=18733, size=4096):
     """Precompute the same choices for all participants, outside timed regions."""
-    randomizer = random.Random(18733)
+    randomizer = random.Random(seed)
     rows = []
-    for _ in range(4096):
+    for _ in range(size):
         row = [randomizer.randrange(2) if item.type == "int" else randomizer.randrange(4097) / 1024
                for item in model.inputs.values()]
         if events:
@@ -70,22 +63,26 @@ def inputs(model, events):
     return rows
 
 
-def snapshot(runtime):
+def snapshot(runtime, delta=None):
     return (runtime.cycle_count, "" if runtime.is_ended else str(runtime.configuration),
-            runtime.last_cycle_was_delta, tuple(runtime.vars.values()))
+            runtime.last_cycle_was_delta if delta is None else delta, tuple(runtime.vars.values()))
 
 
 def validate(model, factory, direct, rows, watch, events, source):
     """Check every scalar and the final position before measuring throughput."""
     python = SimulationRuntime(model, history_size=0, input_source=source)
-    with factory.create(history_size=0, input_source=source) as rt:
+    with factory.create(history_size=0, input_source=source) as rt, \
+            factory.create(history_size=0, input_source=source) as ordinary_rt:
         direct.reset()
         bound = rt.bind_step(watch, event_choices=events)
         for row in rows[:2048]:
             supplied = events[row[-1]] if events and row[-1] >= 0 else ()
             frame = dict(zip(model.inputs, row))
             result = python.cycle(supplied, inputs=frame)
+            ordinary_result = ordinary_rt.cycle(supplied, inputs=frame)
             expected = python.vars[watch]
+            if ordinary_result != result or snapshot(ordinary_rt) != snapshot(python, result.delta):
+                raise ValueError("Ordinary cycle records differ")
             if direct.step(tuple(row)) != expected or bound(tuple(row)) != expected:
                 raise ValueError("Scalar disagreement")
             if (snapshot(rt) != direct.snapshot() or rt.vars != python.vars or
@@ -100,7 +97,6 @@ def drive(step, rows, count):
     for index in range(count):
         last = step(tuple(rows[(index + (int(last) & 1)) & 4095]))
     return perf_counter_ns() - start, last
-
 
 
 def ordinary(runtime, rows, names, events, watch):
@@ -129,7 +125,36 @@ def measure_prefix(model, factory, rows, watch, events, source):
                 raise ValueError("Bound simulation prefix disagrees")
     return dict(python_ns=python_ns, cycle_ns=compiled_ns, bound_ns=bound_ns)
 
-def measure(name, root, count, rounds):
+
+def memory_prefix(model, factory, rows, watch, events, source):
+    """Measure Python allocations separately so tracing cannot bias timings."""
+    import tracemalloc
+    peaks = {}
+    reference = SimulationRuntime(model, input_source=source, history_size=0)
+    with factory.create(input_source=source, history_size=0) as compiled, \
+            factory.create(input_source=source, history_size=0) as feedback:
+        bound = feedback.bind_step(watch, event_choices=events)
+        for label, runtime in (("python", reference), ("cycle", compiled), ("bound", None)):
+            tracemalloc.start()
+            try:
+                if runtime is None:
+                    drive(bound, rows, 2048)
+                else:
+                    ordinary(runtime, rows, tuple(model.inputs), events, watch)
+                peaks[label + "_peak_traced_bytes"] = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+        if reference.vars != compiled.vars or snapshot(feedback) != snapshot(compiled):
+            raise ValueError("Memory measurement diverged")
+    return peaks
+
+
+def fingerprint(state, scalar):
+    count, position, delta, values = state
+    return hashlib.sha256(repr((count, position, bool(delta), values, scalar)).encode()).hexdigest()
+
+
+def measure(name, root, count, rounds, core=0, memory=False):
     root = root.absolute()
     root.mkdir(parents=True, exist_ok=True)
     model = load_state_machine_from_file(str(FIXTURES / (name + ".fcstm")))
@@ -141,9 +166,13 @@ def measure(name, root, count, rounds):
         direct = build_control(model, root, factory.build_info.library.compiler)
         validate(model, factory, direct, rows, watch, events, source)
         prefix = measure_prefix(model, factory, rows, watch, events, source)
+        if memory:
+            prefix.update(memory_prefix(model, factory, rows, watch, events, source))
+        library = factory.build_info.library
         for pair in range(rounds):
             values = {}
             last = []
+            digests = {}
             for mark in ("ABBA" if pair % 2 == 0 else "BAAB"):
                 if mark == "A":
                     direct.reset()
@@ -155,21 +184,31 @@ def measure(name, root, count, rounds):
                         state = snapshot(rt)
                 values.setdefault(mark, []).append(elapsed)
                 last.append((state, out))
+                digests[mark] = fingerprint(state, out)
             if len(set(last)) != 1 or last[0][0][0] != count:
                 raise ValueError("One of the timed loops executed different work")
-            yield dict(model=name, pair=pair, count=count,
+            yield dict(model=name, kind="binding", workload="feedback", core=core, pair=pair, ticks=count,
+                       repeat=1, committed=last[0][0][0], prefix_ticks=0,
                        reference_a=values["A"][0], reference_b=values["A"][1],
-                       binding_a=values["B"][0], binding_b=values["B"][1],
-                       ratio=sum(values["A"]) / sum(values["B"]), final=repr(last[0]), **prefix)
+                       candidate_a=values["B"][0], candidate_b=values["B"][1],
+                       ratio=sum(values["A"]) / sum(values["B"]), reference_digest=digests["A"],
+                       digest=digests["B"], prefix_count=2048, compiler_id=library.compiler_id,
+                       compiler_version=library.version, origin=library.origin, **prefix)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=PROFILES)
+    parser.add_argument("--cores", nargs="+", type=int)
     parser.add_argument("--model", choices=MODELS, action="append")
     parser.add_argument("--steps", type=int, default=1 << 20)
     parser.add_argument("--rounds", type=int, default=9)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.profile:
+        from .suite import run
+        run(args.profile, args.output.resolve(), args.cores)
+        return
     writer = None
     with args.output.open("w", encoding="utf-8", newline="") as stream:
         for name in args.model or MODELS:

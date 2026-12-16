@@ -592,6 +592,7 @@ jobs:
           if [[ "$base" == "$(git rev-parse HEAD)" && -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
             base="$BEFORE_SHA"
           fi
+          python3 -m benchmarks.simulation.report --check
           python3 tools/check_compiled_coverage.py --check --base "$base" \
             reports/compiled-simulation-{ubuntu-22.04,windows-2022,macos-15}/compiled-coverage.json
           python3 tools/check_compiled_native.py --check --require linux win32 --combine \

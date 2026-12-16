@@ -86,7 +86,9 @@ def populate(wheelhouse):
     """Resolve dependencies only when creating the offline wheelhouse."""
     main, driver = _check_wheels(wheelhouse)
     subprocess.run(
-        [sys.executable, "-m", "pip", "wheel", "--wheel-dir", str(wheelhouse),
+        # Some CPython 3.8 ARM hosts have wheels for an earlier compatible
+        # lxml release. Do not select a newer sdist requiring XML headers.
+        [sys.executable, "-m", "pip", "wheel", "--only-binary=lxml", "--wheel-dir", str(wheelhouse),
          "pip", "pyfcstm[compiled] @ " + main.as_uri(), str(driver)], check=True,
     )
     for path in sorted(wheelhouse.glob("*.whl")):
@@ -106,7 +108,18 @@ def restore(wheelhouse):
                 archive.extract(name, str(_ROOT))
 
 
-def offline(wheelhouse, extra, no_system):
+def _benchmark(python, root, output):
+    """Give the target interpreter only its installed packages and benchmark inputs."""
+    import shutil
+
+    for folder in ("benchmarks/simulation", "test/fixtures/simulate_semantics/cases"):
+        shutil.copytree(_ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
+    env = dict(os.environ, PYTHONPATH="", PYTHONNOUSERSITE="1")
+    subprocess.run([str(python), "-m", "benchmarks.simulation.run", "--profile", "host",
+                    "--output", str(output.resolve())], env=env, cwd=str(root), check=True)
+
+
+def offline(wheelhouse, extra, no_system, benchmark=None):
     """Create a fresh environment and install only this wheelhouse's packages."""
     main, metadata = _pure(wheelhouse)
     version = metadata["Version"]
@@ -131,6 +144,8 @@ def offline(wheelhouse, extra, no_system):
         if no_system:
             cmd.append("--no-system")
         subprocess.run(cmd, cwd=str(root), check=True)
+        if benchmark is not None:
+            _benchmark(python, root, benchmark)
         print(f"Verified offline installation of {label} from {main.name} in {elapsed:.3f} s")
 
 
@@ -257,6 +272,7 @@ def main():
     choices.add_argument("--restore", type=Path)
     parser.add_argument("--extra", choices=("base", "native", "compiled"), default="compiled")
     parser.add_argument("--no-system", action="store_true")
+    parser.add_argument("--benchmark", type=Path)
     parser.add_argument("--populate", action="store_true")
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args()
@@ -271,7 +287,7 @@ def main():
     elif args.check_only:
         _check_wheels(args.wheelhouse.resolve())
     else:
-        offline(args.wheelhouse.resolve(), args.extra, args.no_system)
+        offline(args.wheelhouse.resolve(), args.extra, args.no_system, args.benchmark)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,18 @@ group_requirements = {
     if item.group(1) not in _REQ_BLACKLIST
 }
 
+# Only explicit compiled simulation installs need the CPython extension.
+# Its model ABI is private to the matching pyfcstm release.
+group_requirements["native"] = [
+    "pyfcstm-native==" + meta["__VERSION__"],
+    "cmake>=3.28,<4",
+    "ninja>=1.11,<2",
+]
+group_requirements["compiled"] = group_requirements["native"] + [
+    'ziglang==0.15.2; sys_platform != "darwin"',
+    'ziglang==0.17.1; sys_platform == "darwin"',
+]
+
 with open("README.md", "r", encoding="utf-8") as f:
     readme = f.read()
 

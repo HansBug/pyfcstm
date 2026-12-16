@@ -465,10 +465,39 @@ jobs:
           echo "Running template suite '${TEMPLATE_SUITE}' selected because '${TEMPLATE_SUITE_REASON}'."
           make template_unittest TEMPLATE_UNITTEST_ARGS="--include-suites ${TEMPLATE_SUITE}"
 
-  compiled_simulation:
-    name: Compiled simulation (${{ matrix.os }})
+  compiled_packages:
+    name: Stage compiled simulation packages
     needs: [detect_template_suites, detect_ci_routes]
     if: ${{ needs.detect_template_suites.outputs.compiled_simulation == 'true' && !contains(github.event.head_commit.message, 'ci skip') && !contains(github.event.head_commit.message, 'test skip') && !contains(github.event.head_commit.message, '[python skip]') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Build the platform-independent wheel and both source distributions
+        run: |
+          python -m pip install --upgrade pip setuptools wheel build
+          make build_assets
+          python -m build --no-isolation --sdist --outdir staged .
+          python -m build --no-isolation --sdist --outdir staged native
+          python -m pip wheel --no-cache-dir --no-deps --no-build-isolation -w staged staged/pyfcstm-[0-9]*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: compiled-packages
+          path: |
+            staged/pyfcstm-*.whl
+            staged/pyfcstm_native-*.tar.gz
+          if-no-files-found: error
+
+  compiled_simulation:
+    name: Compiled simulation (${{ matrix.os }})
+    needs: compiled_packages
     strategy:
       fail-fast: false
       matrix:
@@ -482,25 +511,24 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '24'
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
-      - name: Build separate main and driver wheels
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiled-packages
+          path: wheelhouse
+      - name: Build the host driver from the staged source distribution
         run: |
-          python -m pip install --upgrade pip setuptools wheel build
+          python -m pip install --upgrade pip setuptools wheel
           python -m pip install -r requirements.txt -r requirements-test.txt
           python -m pip install 'cmake>=3.28,<4' 'ninja>=1.11,<2' \
             "ziglang==0.15.2; sys_platform != 'darwin'" "ziglang==0.17.1; sys_platform == 'darwin'"
-          python tools/build_diagram_assets.py
-          python -m build --no-isolation --wheel --outdir wheelhouse .
-          python -m build --no-isolation --wheel --outdir wheelhouse native
+          python -m pip wheel --no-cache-dir --no-deps --no-build-isolation -w wheelhouse wheelhouse/pyfcstm_native-*.tar.gz
+          python tools/check_compiled_install.py --wheelhouse wheelhouse --check-only
+          python tools/check_compiled_install.py --restore wheelhouse
           python -m pip install --no-deps wheelhouse/*.whl
           python -m pip check
       - name: Load an installed model outside the checkout
@@ -526,6 +554,31 @@ jobs:
             compiled-tests.xml
             compiled-coverage.json
           if-no-files-found: error
+
+  compiled_coverage:
+    name: Compiled simulation coverage
+    needs: compiled_simulation
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: compiled-simulation-*
+          path: reports
+      - name: Require every changed line and branch across actual platforms
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          base=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+          if [[ "$base" == "$(git rev-parse HEAD)" && -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+            base="$BEFORE_SHA"
+          fi
+          python3 tools/check_compiled_coverage.py --check --base "$base" \
+            reports/compiled-simulation-{ubuntu-22.04,windows-2022,macos-15}/compiled-coverage.json
 
   diagram_assets:
     name: Diagram assets (Python ${{ matrix.python-version }})
@@ -642,6 +695,7 @@ jobs:
       - template_representative
       - template_full
       - compiled_simulation
+      - compiled_coverage
       - build_cli
       - fresh_cli_selfcheck_linux
       - fresh_cli_selfcheck_nonlinux
@@ -658,6 +712,7 @@ jobs:
           REPRESENTATIVE_RESULT: ${{ needs.template_representative.result }}
           TEMPLATE_FULL_RESULT: ${{ needs.template_full.result }}
           COMPILED_REQUESTED: ${{ needs.detect_template_suites.outputs.compiled_simulation }}
+          COMPILED_COVERAGE: ${{ needs.compiled_coverage.result }}
           COMPILED_RESULT: ${{ needs.compiled_simulation.result }}
           BUILD_CLI_RESULT: ${{ needs.build_cli.result }}
           FRESH_CLI_LINUX_RESULT: ${{ needs.fresh_cli_selfcheck_linux.result }}
@@ -755,6 +810,9 @@ jobs:
 
               if is_true(os.environ.get('COMPILED_REQUESTED')) and os.environ['COMPILED_RESULT'] != 'success':
                   failures.append('compiled simulation job result is ' + os.environ['COMPILED_RESULT'])
+
+              if is_true(os.environ.get('COMPILED_REQUESTED')) and os.environ['COMPILED_COVERAGE'] != 'success':
+                  failures.append('compiled simulation coverage is ' + os.environ['COMPILED_COVERAGE'])
 
               if selected_count == 0:
                   if template_full not in ('success', 'skipped'):

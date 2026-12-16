@@ -63,12 +63,14 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         self._packer = prepared.packer
         self._library = prepared.library
         self._events = self._packer.events
-        self._sources = _InputSources(model.inputs, input_source)
-        self._constants = not self._layout.input_names or (
-            isinstance(input_source, Mapping)
-            and all(type(input_source[key]) in (int, float) for key in self._layout.input_names)
+        # Bind from a single snapshot of a mapping. Even an integrated
+        # provider with zero input slots still has get/cycle callbacks.
+        source = dict(input_source) if isinstance(input_source, Mapping) else input_source
+        self._sources = _InputSources(model.inputs, source)
+        self._constants = self._sources.integrated is None and all(
+            type(source[key]) in (int, float) for key in self._layout.input_names
         )
-        self._closed = self._advancing = False
+        self._closed = self._advancing = self._packing = False
         self.history = []
         self.history_size = history_size
         start = start_options(model, self._layout, initial_state, initial_vars, parameters)
@@ -95,12 +97,14 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
     def _current(self):
         if not self._advancing:
             self._check()
-            if self._session.count != self._snapshot.count:
-                self._snapshot = self._read()
+        # Fast paths defer materialization. A generator packing the next
+        # segment may read the last commit, but may not advance the session.
+        if (not self._advancing or self._packing) and self._session.count != self._snapshot.count:
+            self._snapshot = self._read()
         return self._snapshot
 
     def _get_history_size(self):
-        """Maximum number of retained cycles, None for unlimited history."""
+        """Maximum retained cycles. None is unlimited and zero releases existing entries."""
         return self._history_size
 
     def _set_history_size(self, value):
@@ -108,6 +112,8 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         if value is not None and (type(value) is not int or value < 0):
             raise ValueError("history_size must be None or a nonnegative integer")
         self._history_size = value
+        if value == 0:
+            self.history = []
         if hasattr(self, "_session"):
             self._session.enable_fast(self._fast)
 
@@ -194,7 +200,7 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
 
     @property
     def _fast(self):
-        return self.history_size == 0 and self._constants and not self._closed
+        return self.history_size == 0 and self._constants and not self._closed and not self.is_error_state
 
     @property
     def capabilities(self):
@@ -279,12 +285,14 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         try:
             self._advancing = True
             self._session.enable_fast(False)
+            self._packing = True
             view = _Observations(self._layout, observe, record, transitions)
             packed = self._packer.steps(self._library, steps)
+            self._packing = False
             result = self._session.run_many(packed._packet, *view.args)
             return view.describe(result.item(0))
         finally:
-            self._advancing = False
+            self._packing = self._advancing = False
             self._session.enable_fast(self._fast)
 
     def _history(self, snapshot, events):

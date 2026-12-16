@@ -2,7 +2,9 @@
 {% macro member(item) -%}{{ 'i' if item.type == 'int' else 'd' }}{%- endmacro %}
 #define FC_BUILD_MODEL
 #include "model_api.h"
-#include "stamp.h"
+/* Do not expose private preprocessor names to user-defined C fields. */
+#undef FC_BUILD_MODEL
+#undef PYFCSTM_MODEL_API_H
 #include <stdlib.h>
 #include <string.h>
 
@@ -82,6 +84,9 @@ static int fc_start(FCState *state, const FCStart *start)
     FCSession *s = (FCSession *)state;
     {{ M }}InitOptions options;
     int ok;
+    /* Independent starts share storage. A failed hot start may only set
+     * a message, so it must not inherit a previous expression error. */
+    _{{ M }}_clear_error(&s->machine);
     state->count = 0;
     state->journal.size = 0;
     memset(&options, 0, sizeof(options));
@@ -213,6 +218,7 @@ static const FCField fc_{{ name }}[] = {
 };
 {% endfor %}
 
+#include "stamp.h"
 static const FCModel fc_api = {
     FC_MODEL_ABI, sizeof(FCModel), FC_MODEL_KEY, FC_LAYOUT,
     {{ model.persistent_variables | length }}, {{ model.parameters | length }},
@@ -222,4 +228,4 @@ static const FCModel fc_api = {
     fc_position, fc_error
 };
 
-FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void) { return &fc_api; }
+FC_MODEL_PUBLIC() const FCModel *pyfcstm_model_api(void) { return &fc_api; }

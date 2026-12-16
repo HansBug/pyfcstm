@@ -126,3 +126,26 @@ def test_row_validation_reports_structural_position(controller, tmp_path, off):
             with pytest.raises(BatchInputError):
                 runtime.run_many([off], observe=None)
             assert runtime.cycle_count == 0
+
+
+@pytest.mark.parametrize("previous", ["bound", "packed"])
+def test_generator_reads_the_last_fast_commit(tmp_path, load_case, previous):
+    with CompiledSimulationFactory(load_case("input_calculation"), cache_dir=tmp_path) as factory:
+        with factory.create(input_source={"pressure": 0.0}, history_size=0) as rt:
+            step = rt.bind_step("reading")
+            if previous == "bound":
+                step((2.5,))
+            else:
+                rt.run_many(factory.pack_steps([{"pressure": 2.5}]))
+
+            def rows():
+                # Reading state is allowed, advancing it while packing is not.
+                assert rt.cycle_count == 1
+                assert rt.last_inputs == {"pressure": 2.5}
+                with pytest.raises(RuntimeError):
+                    step((3.0,))
+                yield {"pressure": rt.outputs["reading"]}
+
+            result = rt.run_many(rows(), observe=("reading",))
+            assert result.last == {"reading": 10.0}
+            assert rt.cycle_count == 2

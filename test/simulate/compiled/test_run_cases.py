@@ -217,3 +217,36 @@ def test_default_start_is_prepared_once_without_sharing_case_state(dividing, mon
     with pytest.raises(BatchInputError) as failure:
         dividing.pack_cases([[], SimulationCase([], parameters={"unknown": 0})])
     assert failure.value.case_index == 1
+
+
+def test_independent_initialization_errors_do_not_share_a_kind(tmp_path):
+    model = load_state_machine_from_text("""
+        output float x = 1.0 / 0.0;
+        state Root {
+            region First { [*] -> A; state A; A -> [*]; }
+            region Second { [*] -> B; state B; B -> [*]; }
+        }
+    """)
+    invalid = SimulationCase([], initial_state="Root{First: [done], Second: [done]}", initial_vars={"x": 0})
+    with CompiledSimulationFactory(model, cache_dir=tmp_path) as factory:
+        alone = factory.run_cases([invalid])[0]
+        mixed = factory.run_cases([[], invalid])
+    assert alone.error.phase == "init" and alone.error.kind == "initialization"
+    assert mixed[0].error.kind == "division_by_zero"
+    assert mixed[1].error.kind == alone.error.kind
+    assert mixed[1].error.message == alone.error.message
+
+
+def test_private_adapter_names_are_legal_model_fields(tmp_path):
+    names = (
+        "FC_OVERFLOW", "FC_NOMEM", "FC_MODEL_ABI", "FC_OBSERVE",
+        "FC_MODEL_KEY", "FC_LAYOUT", "FC_BUILD_MODEL", "FC_MODEL_PUBLIC", "PYFCSTM_MODEL_API_H",
+    )
+    values = {name: i for i, name in enumerate(names)}
+    declarations = [f"output int {name} = {value};" for name, value in values.items()]
+    model = load_state_machine_from_text("\n".join(declarations + ["state Root { [*] -> A; state A; }"]))
+    with CompiledSimulationFactory(model, cache_dir=tmp_path) as factory:
+        with factory.create() as rt:
+            rt.cycle()
+            assert rt.outputs == values
+        assert factory.run_cases([[{}]], observe=names)[0].last == values

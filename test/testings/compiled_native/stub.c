@@ -70,7 +70,7 @@ static size_t position(FCState *state, char *buffer, size_t size)
 
 static const char *error(FCState *state, int32_t *kind) { *kind = 0; return NULL; }
 
-FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void)
+FC_MODEL_PUBLIC() const FCModel *pyfcstm_model_api(void)
 {
     static FCModel api = {
         FC_MODEL_ABI, sizeof(FCModel), "stub", "field", 1, 0, 0, 0,

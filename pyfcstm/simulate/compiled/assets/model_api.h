@@ -8,10 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FC_MODEL_ABI 3u
-#define FC_OBSERVE 1u
-#define FC_NOMEM (-1)
-#define FC_OVERFLOW (-2)
+/* Enum values do not rewrite fields with the same name in a generated model. */
+enum { FC_MODEL_ABI = 3, FC_OBSERVE = 1, FC_NOMEM = -1, FC_OVERFLOW = -2 };
 
 /* Lower values are reserved for the C kernel's control-flow errors. */
 enum {
@@ -70,12 +68,12 @@ typedef const FCModel *(*FCLoadModel)(void);
 /* MSVC requires the prototype and definition to use identical linkage.
  * The driver resolves this symbol at runtime and never exports it. */
 #if defined(_WIN32) && defined(FC_BUILD_MODEL)
-#define FC_MODEL_PUBLIC __declspec(dllexport)
+#define FC_MODEL_PUBLIC() __declspec(dllexport)
 #elif defined(FC_BUILD_MODEL)
-#define FC_MODEL_PUBLIC __attribute__((visibility("default")))
+#define FC_MODEL_PUBLIC() __attribute__((visibility("default")))
 #else
-#define FC_MODEL_PUBLIC
+#define FC_MODEL_PUBLIC()
 #endif
-FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void);
+FC_MODEL_PUBLIC() const FCModel *pyfcstm_model_api(void);
 
 #endif

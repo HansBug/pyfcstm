@@ -159,3 +159,50 @@ def test_terminal_noop_and_independent_factory_lifetime(tmp_path, load_case):
         rt.cycle()
     with pytest.raises(RuntimeError, match="closed"):
         factory.create()
+
+
+def test_empty_integrated_source_still_requires_ordinary_cycles(tmp_path, load_case):
+    class EmptySource:
+        input_names = ()
+        reads = 0
+        advances = 0
+
+        def get(self):
+            self.reads += 1
+            return {}
+
+        def cycle(self):
+            self.advances += 1
+            raise ValueError("source advance failed")
+
+    source = EmptySource()
+    model = load_case("ended_runtime_ignores_event_inputs")
+    with CompiledSimulationFactory(model, cache_dir=tmp_path) as factory:
+        with factory.create(history_size=0, input_source=source) as rt:
+            assert not {"run_many", "bind_step"} & rt.capabilities
+            with pytest.raises(UnsupportedSimulationFeature):
+                rt.bind_step("x")
+            with pytest.raises(UnsupportedSimulationFeature):
+                rt.run_many([{}])
+            assert (source.reads, source.advances) == (0, 0)
+            with pytest.raises(SimulationRuntimeInputSourceError) as error:
+                rt.cycle()
+            assert rt.input_source_error is error.value
+            assert rt.is_error_state and rt.cycle_count == 0
+            with pytest.raises(UnsupportedSimulationFeature):
+                rt.run_many([{}])
+            rt.cycle()
+            assert (source.reads, source.advances) == (1, 1)
+
+
+@pytest.mark.parametrize("mode", ["bound", "many"])
+def test_disabling_history_releases_previous_entries(factory, off, mode):
+    with factory.create(input_source=off, history_size=3) as rt:
+        rt.cycle()
+        assert len(rt.history) == 1
+        rt.history_size = 0
+        if mode == "bound":
+            rt.bind_step("motor")((0, 0))
+        else:
+            rt.run_many([off])
+        assert rt.cycle_count == 2 and rt.history == []

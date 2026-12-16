@@ -5,6 +5,7 @@ factory across sessions to share the loaded code while keeping each
 simulation's variables and position independent.
 """
 
+import ntpath
 import os
 import shutil
 from dataclasses import dataclass
@@ -57,12 +58,27 @@ def _require_driver():
         ) from error
 
 
+def _windows_image_path(path):
+    """Pass the absolute cache path to LoadLibraryExW in extended form.
+
+    Normalize separators and parent components before adding the prefix.
+    An extended path skips that Win32 normalization and has its own UNC
+    spelling. Leave an existing device namespace intact.
+    """
+    name = ntpath.normpath(str(path))
+    if name.startswith(("\\\\?\\", "\\\\.\\")):
+        return name
+    if name.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + name[2:]
+    return "\\\\?\\" + name
+
+
 def _load(built: BuiltLibrary, layout: ModelLayout):
     _driver = _require_driver()
     try:
         if os.name == "nt":
             # Windows locks the image until the final session releases it.
-            return _driver.open_model(str(built.path), layout.key, layout.digest)
+            return _driver.open_model(_windows_image_path(built.path), layout.key, layout.digest)
         # A truncated file still mapped on POSIX can cause SIGBUS. Map a
         # verified private copy, immediately unlinking it after dlopen.
         with TemporaryDirectory(dir=str(built.path.parent)) as temp:

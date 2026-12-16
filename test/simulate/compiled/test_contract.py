@@ -74,3 +74,17 @@ def test_foreign_event_and_instance_attribute_rejected_before_advancing(controll
         with pytest.raises(sim.SimulationRuntimeEventError):
             rt.cycle(event)
         assert rt.cycle_count == 0
+
+
+@pytest.mark.parametrize(("source", "expected"), [
+    (r"D:\deep folder\case\..\state.dll", r"\\?\D:\deep folder\state.dll"),
+    (r"\\server\share\model.dll", r"\\?\UNC\server\share\model.dll"),
+    (r"\\?\D:\cache\module.dll", r"\\?\D:\cache\module.dll"),
+    (r"\\.\C:\model.dll", r"\\.\C:\model.dll"),
+])
+def test_windows_loader_uses_an_absolute_extended_path(source, expected):
+    from pathlib import PureWindowsPath
+
+    from pyfcstm.simulate.compiled.factory import _windows_image_path
+
+    assert _windows_image_path(PureWindowsPath(source)) == expected

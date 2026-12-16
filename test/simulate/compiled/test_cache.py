@@ -319,3 +319,17 @@ def test_delayed_retirement_is_logged(tmp_path, monkeypatch, caplog):
         assert old.name in caplog.text
     _cache._retire(tmp_path, current)
     assert current.exists() and not old.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows DLL loader path limit")
+def test_load_and_reopen_cached_library_beyond_win32_path_limit(tmp_path, model):
+    # The working directory is usable by CMake. The two cache keys and
+    # unique library name take the published DLL beyond MAX_PATH.
+    folder = tmp_path / ("workspace " + "x" * max(1, 161 - len(str(tmp_path))))
+    for expected in ("miss", "disk"):
+        with CompiledSimulationFactory(model, cache_dir=folder) as factory:
+            assert len(str(factory.build_info.library.path)) > 260
+            assert factory.build_info.cache == expected
+            with factory.create(input_source={"x": 3}) as rt:
+                rt.cycle()
+                assert rt.outputs["y"] == 6

@@ -384,3 +384,49 @@ def test_short_build_workspace_keeps_only_the_published_cache(model, tmp_path, s
         assert reopened.build_info.library.path == path
         assert reopened.build_info.library.configure_seconds == reopened.build_info.library.build_seconds == 0
     assert not list(temp.iterdir())
+
+
+@pytest.mark.parametrize("prefix", ["toolchains", "cmakeFiles"])
+def test_corrupt_cmake_reply_reconfigures_before_changing_model(prefix, model, short_directory):
+    with CompiledSimulationFactory(model, cache_dir=short_directory):
+        pass
+    reply, = short_directory.rglob(prefix + "-v1-*.json")
+    reply.write_text("{", encoding="utf-8")
+    other = load_state_machine_from_text(TEXT.replace("x * gain", "x + gain"))
+    with CompiledSimulationFactory(other, cache_dir=short_directory) as factory:
+        assert factory.build_info.library.configure_seconds > 0
+        with factory.create(input_source={"x": 7}) as rt:
+            rt.cycle()
+            assert rt.outputs["y"] == 9
+
+
+def test_toolchain_launcher_changes_invalidate_the_loaded_model(model, short_directory):
+    launcher = short_directory / "custom launcher.py"
+    launcher.write_text("import subprocess, sys\nsys.exit(subprocess.call(sys.argv[1:]))\n", encoding="utf-8")
+    toolchain = short_directory / "host.cmake"
+    toolchain.write_text(
+        f'set(CMAKE_C_COMPILER_LAUNCHER "{Path(sys.executable).as_posix()};{launcher.as_posix()}")\n',
+        encoding="utf-8",
+    )
+    compiler = CompilerSpec(toolchain_file=toolchain, env={"CC": None})
+    with CompiledSimulationFactory(model, compiler=compiler, cache_dir=short_directory) as first:
+        with first.create(input_source={"x": 5}) as running:
+            with CompiledSimulationFactory(model, compiler=compiler, cache_dir=short_directory) as same:
+                assert same.build_info.cache == "memory"
+            launcher.write_text("raise SystemExit(73)\n", encoding="utf-8")
+            with pytest.raises(CompiledSimulationBuildError):
+                CompiledSimulationFactory(model, compiler=compiler, cache_dir=short_directory).prepare()
+            running.cycle()
+            assert running.outputs["y"] == 10
+
+
+@pytest.mark.skipif(os.name == "nt", reason="GCC/Clang forced includes")
+def test_nested_forced_include_change_is_not_a_cache_hit(model, tmp_path):
+    top, config = tmp_path / "prelude.h", tmp_path / "config.h"
+    top.write_text('#include "config.h"\n', encoding="utf-8")
+    config.write_text("#define ENABLE_MEASUREMENT 1\n", encoding="utf-8")
+    spec = CompilerSpec("cc", compile_options=("-include", top))
+    with CompiledSimulationFactory(model, compiler=spec, cache_dir=tmp_path):
+        config.write_text("#error CHANGED_CONFIGURATION\n", encoding="utf-8")
+        with pytest.raises(CompiledSimulationBuildError, match="CHANGED_CONFIGURATION"):
+            CompiledSimulationFactory(model, compiler=spec, cache_dir=tmp_path).prepare()

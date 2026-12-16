@@ -101,9 +101,13 @@ def _read(path):
 def _dependency_paths(request, spec, build, built):
     """Use CMake's file API to include configuration inputs beyond the root file."""
     reply = build / ".cmake" / "api" / "v1" / "reply"
-    project = json.loads(next(reply.glob("cmakeFiles-v1-*.json")).read_text(encoding="utf-8"))
-    tools = json.loads(next(reply.glob("toolchains-v1-*.json")).read_text(encoding="utf-8"))
+    project_file = next(reply.glob("cmakeFiles-v1-*.json"))
+    tools_file = next(reply.glob("toolchains-v1-*.json"))
+    launchers = build / "launchers.txt"
+    project = json.loads(project_file.read_text(encoding="utf-8"))
+    tools = json.loads(tools_file.read_text(encoding="utf-8"))
     paths = {built.compiler, request.cmake, request.ninja, Path(sys.executable),
+             project_file, tools_file, launchers, build / "CMakeCache.txt",
              build / "build.ninja", build / "CMakeFiles" / "rules.ninja",
              build / "identity.txt", build / "model-path.txt",
              ASSETS / "probe" / "CMakeLists.txt", ASSETS / "probe" / "probe.c"}
@@ -117,11 +121,14 @@ def _dependency_paths(request, spec, build, built):
         value = request.env.get(name, request.env.get(name.upper()))
         if value:
             paths.add(Path(value))
-    tokens = spec.launcher + spec.compile_options + spec.link_options
+    tokens = spec.compile_options + spec.link_options
     if isinstance(spec.compiler, tuple):
         tokens += spec.compiler[1:]
-    if spec.launcher:
-        paths.add(Path(shutil.which(spec.launcher[0], path=request.env.get("PATH")) or spec.launcher[0]))
+    for line in launchers.read_text(encoding="utf-8").splitlines():
+        if line:
+            program, *args = line.split(";")
+            paths.add(Path(shutil.which(program, path=request.env.get("PATH")) or program))
+            tokens += tuple(args)
     paths.update(Path(arg).absolute() for arg in tokens if not arg.startswith("-") and Path(arg).is_file())
     return sorted(map(str, paths))
 
@@ -149,8 +156,14 @@ def _configuration(request, spec, folder, built, key, temporary):
     selector = ASSETS / "select.cmake"
     custom = [Path(name) for name in paths if name.endswith(".cmake") and
               "Modules" not in Path(name).parts and not Path(name).samefile(selector)]
-    reusable = not any(opaque.search(path.read_text(encoding="utf-8", errors="replace"))
-                       for path in custom)
+    # Forced includes and response files can open more files than CMake
+    # reports. Do not reuse a library based on the first header alone.
+    indirect = re.compile(r"""(?:^|[\s"',;=])(?:-include|-imacros|/FI|@|--config\b)""")
+    flags = " ".join((*spec.compile_options, *spec.link_options, built.compiler_args,
+                      request.env.get("CL", ""), request.env.get("_CL_", "")))
+    cache = (folder / "build" / "CMakeCache.txt").read_text(encoding="utf-8", errors="replace")
+    reusable = not (indirect.search(flags) or indirect.search(cache) or
+                    any(opaque.search(path.read_text(encoding="utf-8", errors="replace")) for path in custom))
     return dict(request=key, dependencies=paths, signature=_signature(paths),
                 reusable=reusable, tool=[built.origin, str(built.compiler), built.compiler_args,
                                          built.compiler_id, built.version, built.target])

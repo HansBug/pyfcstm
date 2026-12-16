@@ -9,7 +9,8 @@ include(select.cmake)
 # there is no linker or developer kit on PATH. Custom requests always take
 # the normal compiler identification and target path.
 set(simple TRUE)
-if(FC_COMPILE_OPTIONS OR FC_LINK_OPTIONS OR CMAKE_C_COMPILER_LAUNCHER OR
+if(FC_COMPILE_OPTIONS OR FC_LINK_OPTIONS OR CMAKE_C_COMPILER_LAUNCHER OR CMAKE_C_LINKER_LAUNCHER OR
+   NOT "$ENV{CMAKE_C_COMPILER_LAUNCHER}" STREQUAL "" OR NOT "$ENV{CMAKE_C_LINKER_LAUNCHER}" STREQUAL "" OR
    CMAKE_TOOLCHAIN_FILE OR NOT "$ENV{CFLAGS}" STREQUAL "" OR
    NOT "$ENV{LDFLAGS}" STREQUAL "" OR NOT "$ENV{SDKROOT}" STREQUAL "")
     set(simple FALSE)
@@ -26,7 +27,22 @@ if(FC_SELECTED MATCHES "^(explicit-zig|pip-zig-fallback)$" AND simple)
         OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 else()
     enable_language(C)
-    if(NOT CMAKE_SIZEOF_VOID_P EQUAL FC_POINTER_SIZE)
+    if(NOT CMAKE_SIZEOF_VOID_P)
+        # Toolchain files can skip ABI detection. CMake can also accept
+        # a working MSVC compiler after its ABI executable failed to link.
+        # Check the target width without running or linking an executable.
+        include(CheckCSourceCompiles)
+        set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+        check_c_source_compiles(
+            "typedef char check_width[sizeof(void *) == ${FC_POINTER_SIZE} ? 1 : -1];"
+            FC_POINTER_SIZE_MATCHES)
+    else()
+        set(FC_POINTER_SIZE_MATCHES FALSE)
+        if(CMAKE_SIZEOF_VOID_P EQUAL FC_POINTER_SIZE)
+            set(FC_POINTER_SIZE_MATCHES TRUE)
+        endif()
+    endif()
+    if(NOT FC_POINTER_SIZE_MATCHES)
         message(FATAL_ERROR "C compiler and Python have different pointer sizes")
     endif()
     set(driver "${CMAKE_C_COMPILER}")
@@ -42,6 +58,7 @@ endif()
 file(WRITE "${CMAKE_BINARY_DIR}/identity.txt"
     "${FC_SELECTED}\n${driver}\n${required}\n${kind}\n${version}\n${FC_HOST}\n")
 if(quick)
+    file(WRITE "${CMAKE_BINARY_DIR}/launchers.txt" "")
     if(CMAKE_HOST_WIN32)
         set(out model.dll)
         set(shared -shared)
@@ -74,6 +91,9 @@ else()
         target_link_libraries(model PRIVATE m)
     endif()
     set_target_properties(model PROPERTIES C_STANDARD_REQUIRED YES C_EXTENSIONS NO PREFIX "" NO_SONAME YES)
+    # Include launchers supplied by toolchain files and the environment.
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/launchers.txt"
+        CONTENT "$<TARGET_GENEX_EVAL:model,$<TARGET_PROPERTY:model,C_COMPILER_LAUNCHER>>\n$<TARGET_GENEX_EVAL:model,$<TARGET_PROPERTY:model,C_LINKER_LAUNCHER>>\n")
     target_compile_options(model PRIVATE ${FC_COMPILE_OPTIONS})
     target_link_options(model PRIVATE ${FC_LINK_OPTIONS})
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/model-path.txt" CONTENT "$<TARGET_FILE:model>")

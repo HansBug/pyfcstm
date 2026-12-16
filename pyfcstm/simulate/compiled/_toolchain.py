@@ -2,6 +2,7 @@
 
 import importlib.util
 import os
+import shlex
 import shutil
 import struct
 import subprocess
@@ -164,7 +165,13 @@ def resolve(spec) -> BuildRequest:
         ("FC_LINK_OPTIONS", spec.link_options),
     ):
         if tokens:
-            args.append("-D" + key + ":STRING=" + ";".join(tokens))
+            # CMake de-duplicates target options before it expands SHELL:
+            # groups. Keep the caller's complete argument list as one group,
+            # including repeated switches with distinct operands.
+            value = ";".join(tokens) if key == "CMAKE_C_COMPILER_LAUNCHER" else (
+                "SHELL:" + " ".join(shlex.quote(token) for token in tokens)
+            )
+            args.append("-D" + key + ":STRING=" + value)
     try:
         import cmake
         import ninja

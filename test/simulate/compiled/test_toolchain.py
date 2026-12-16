@@ -153,3 +153,36 @@ def test_tool_disappears_between_discovery_and_configure(tmp_path):
         build_model(tmp_path, request, tmp_path / "build")
     assert failure.value.stage == "configure"
     assert isinstance(failure.value.__cause__, OSError)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="GCC/Clang forced includes")
+def test_repeated_option_groups_preserve_arguments_and_order(sources, tmp_path):
+    first = tmp_path / "first header.h"
+    second = tmp_path / "second header.h"
+    first.write_text("#define FIRST_HEADER 1\n", encoding="utf-8")
+    second.write_text("#ifndef FIRST_HEADER\n#error wrong order\n#endif\n#define SECOND_HEADER 1\n", encoding="utf-8")
+    with (sources / "model.c").open("a", encoding="utf-8") as out:
+        out.write("\n#ifndef SECOND_HEADER\n#error second header missing\n#endif\n")
+    spec = CompilerSpec("cc", compile_options=("-include", first, "-include", second))
+    assert build_model(sources, spec, tmp_path / "tree").path.is_file()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="GNU-compatible linker switches")
+def test_repeated_linker_switch_preserves_both_operands(sources, tmp_path):
+    spec = CompilerSpec("cc", link_options=("-Xlinker", "--as-needed", "-Xlinker", "--no-as-needed"))
+    assert build_model(sources, spec, tmp_path / "tree").path.is_file()
+
+
+def test_compiler_without_cmake_abi_metadata_checks_pointer_size(sources, tmp_path):
+    from dataclasses import replace
+    from pyfcstm.simulate.compiled._toolchain import resolve
+
+    # Some toolchain files skip CMake's built-in ABI check. A probe with
+    # no size information also occurs on an otherwise functional MSVC host.
+    toolchain = tmp_path / "preconfigured.cmake"
+    toolchain.write_text("set(CMAKE_C_COMPILER_FORCED TRUE)\n", encoding="utf-8")
+    request = resolve(CompilerSpec(toolchain_file=toolchain, env={"CC": None}))
+    assert build_model(sources, request, tmp_path / "matching").path.is_file()
+    wrong = replace(request, args=request.args + ("-DFC_POINTER_SIZE=1",))
+    with pytest.raises(CompiledSimulationBuildError, match="pointer sizes"):
+        build_model(sources, wrong, tmp_path / "wrong")

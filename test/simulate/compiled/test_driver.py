@@ -1,17 +1,13 @@
 """Validate the private driver boundary used by every public execution path."""
 
-import os
 import signal
 
 import pytest
 
 from pyfcstm.simulate import CompiledSimulationFactory
+from test.testings.compiled_native.meter import METER_ROW, METER_START
 
 pytestmark = [pytest.mark.native_toolchain, pytest.mark.unittest]
-
-_START = (None, (None, None), (None,))
-_ROW = ((2, 3.0), ())
-_CONTINUOUS = ((None, 0, (_ROW,)),)
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +22,7 @@ def library(driver_factory):
 
 
 def test_driver_rejects_another_model_packet(library, tmp_path, load_case):
-    packed = library.pack(((_START, 0, (_ROW,)),), True)
+    packed = library.pack(((METER_START, 0, (METER_ROW,)),), True)
     with CompiledSimulationFactory(load_case("input_calculation"), cache_dir=tmp_path) as different:
         with pytest.raises(ValueError, match="model"):
             different._get().library.run_cases(packed, (), False, False, False)
@@ -34,16 +30,16 @@ def test_driver_rejects_another_model_packet(library, tmp_path, load_case):
 
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="requires POSIX interval timers")
 def test_native_busy_while_other_code_runs(library):
-    session = library.create(_START)
+    session = library.create(METER_START)
     session.enable_fast(True)
     bound = session.bind(0, (0, 1), ())
-    packed = library.pack(((None, 0, (_ROW,) * 262144),), False)
+    packed = library.pack(((None, 0, (METER_ROW,) * 262144),), False)
 
     def signal_handler(*args):
         with pytest.raises(RuntimeError, match="running"):
             _ = session.count
         with pytest.raises(RuntimeError):
-            bound(_ROW[0])
+            bound(METER_ROW[0])
         raise KeyboardInterrupt
 
     previous = signal.getsignal(signal.SIGALRM)

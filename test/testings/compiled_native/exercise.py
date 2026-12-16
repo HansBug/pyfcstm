@@ -8,10 +8,9 @@ from unittest.mock import patch
 
 import pytest
 
-from pyfcstm.model import load_state_machine_from_text
 from pyfcstm.simulate import CompiledSimulationFactory
 from pyfcstm_native import _driver
-from test.simulate.compiled.test_driver import _CONTINUOUS, _MODEL, _ROW, _START
+from .meter import METER_ROW, METER_START, load_meter
 
 _hooks = ctypes.PyDLL(_driver.__file__)
 _hooks.fail_after.argtypes = [ctypes.c_int]
@@ -44,20 +43,20 @@ def exercise_factory(factory):
     layout = factory._get().layout
     filename = str(factory.build_info.library.path)
     library = sweep("load", lambda: _driver.open_model(filename, layout.key, layout.digest))
-    session = sweep("create", lambda: library.create(_START))
+    session = sweep("create", lambda: library.create(METER_START))
     sweep("bind", lambda: session.bind(0, (0, 1), (0,)))
-    sweep("begin", lambda: session.begin(*_ROW))
+    sweep("begin", lambda: session.begin(*METER_ROW))
     assert session.snapshot()[0] == 1
     snapshot = sweep("snapshot", session.snapshot)
     assert snapshot[0] == 1 and len(snapshot[-1]) == 1
     session.finish(False)
     assert session.count == 0
-    data = ((_START, 0, (_ROW,)),)
+    data = ((METER_START, 0, (METER_ROW,)),)
     packet = sweep("pack", lambda: library.pack(data, True))
     batch = sweep("run_cases", lambda: library.run_cases(packet, (0, 1), True, True, False))
     result = sweep("read_result", lambda: batch.item(0))
     assert result[2] == 1 and len(result[6]) == 1
-    continuous = library.pack(_CONTINUOUS, False)
+    continuous = library.pack(((None, 0, (METER_ROW,)),), False)
     sweep("run_many", lambda: session.run_many(continuous, (0,), True, True, False))
     assert session.count == 1
     session.close()
@@ -69,11 +68,11 @@ def exercise_size_guards(library):
     try:
         _hooks.set_limit(1024)
         with pytest.raises(OverflowError, match="rows or events"):
-            library.pack(((None, 0, (_ROW,) * 1025),), False)
+            library.pack(((None, 0, (METER_ROW,) * 1025),), False)
         with pytest.raises(OverflowError, match="rows or events"):
-            library.pack(((None, 0, ((_ROW[0], (0,) * 1025),)),), False)
+            library.pack(((None, 0, ((METER_ROW[0], (0,) * 1025),)),), False)
         with pytest.raises(OverflowError, match="addressable"):
-            library.pack(((None, 0, (_ROW,) * 128),), False)
+            library.pack(((None, 0, (METER_ROW,) * 128),), False)
     finally:
         _hooks.set_limit(0)
 
@@ -144,7 +143,7 @@ def main():
     if len(sys.argv) != 2:
         raise SystemExit("Pass the test model library path")
     with tempfile.TemporaryDirectory() as folder:
-        with CompiledSimulationFactory(load_state_machine_from_text(_MODEL), cache_dir=folder) as factory:
+        with CompiledSimulationFactory(load_meter(), cache_dir=folder) as factory:
             exercise_factory(factory)
             exercise_size_guards(factory._get().library)
     exercise_abi(str(Path(sys.argv[1]).resolve()))

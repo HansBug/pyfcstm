@@ -2,7 +2,15 @@
 
 
 class CompiledSimulationBuildError(RuntimeError):
-    """A discovery, configure, build or load error with bounded diagnostics."""
+    """Failure to prepare a compiled simulation, with bounded diagnostics.
+
+    :param stage: Preparation operation that failed.
+    :type stage: str
+    :param log: Diagnostic output. Only the last 8,192 characters are kept.
+    :type log: str
+    :param compiler: Compiler request or executable when known.
+    :type compiler: str or os.PathLike or sequence, optional
+    """
 
     def __init__(self, stage: str, log: str, compiler=None):
         self.stage = stage
@@ -45,7 +53,17 @@ def _execution_error(code, text):
 
 
 class BatchInputError(ValueError):
-    """Invalid input detected before starting a continuous segment or batch."""
+    """Invalid input detected before starting a continuous segment or batch.
+
+    :param case_index: Zero-based case index, or ``None`` outside one case.
+    :type case_index: int, optional
+    :param phase: ``"init"``, ``"prefix"`` or ``"steps"``.
+    :type phase: str
+    :param step_index: Zero-based row in the phase, or ``None`` outside a row.
+    :type step_index: int, optional
+    :param message: Validation diagnostic.
+    :type message: str
+    """
 
     def __init__(self, case_index, phase, step_index, message):
         self.case_index = case_index

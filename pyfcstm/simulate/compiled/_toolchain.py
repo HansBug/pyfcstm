@@ -32,13 +32,33 @@ def _arguments(items) -> Tuple[str, ...]:
 class CompilerSpec:
     """Configure CMake without changing the parent environment.
 
-    :param compiler: "auto", "system", "zig", an executable name, a path,
-        or a sequence beginning with a driver and its required arguments.
-    :param toolchain_file: Optional CMake toolchain file for automatic mode.
-    :param launcher: Command prefix for compilation, for example ("ccache",).
-    :param compile_options: Additional C compiler arguments.
-    :param link_options: Additional linker arguments.
-    :param env: Child environment overrides. None removes a variable.
+    Automatic mode lets CMake select and probe a host compiler, then
+    considers the installed ``ziglang`` driver. An explicit compiler or
+    toolchain failure is reported to the caller. Use only trusted tools
+    and configuration files.
+
+    :param compiler: ``"auto"``, ``"system"``, ``"zig"``, an executable
+        name or path, or a sequence beginning with the driver followed
+        by its fixed arguments. Use a wrapper for arguments with spaces.
+    :type compiler: str or os.PathLike or list or tuple
+    :param toolchain_file: CMake toolchain file for automatic mode.
+    :type toolchain_file: str or os.PathLike, optional
+    :param launcher: Command prefix for compilation, such as ``("ccache",)``.
+    :type launcher: sequence of str
+    :param compile_options: Additional compiler arguments, one per entry.
+    :type compile_options: sequence of str
+    :param link_options: Additional linker arguments, one per entry.
+    :type link_options: sequence of str
+    :param env: Child environment overrides. ``None`` removes a variable.
+    :type env: mapping, optional
+    :raises ValueError: Conflicting configuration or invalid arguments.
+
+    Select an executable without changing the calling process::
+
+        >>> from pyfcstm.simulate import CompilerSpec
+        >>> options = CompilerSpec("clang", env={"CC": None})
+        >>> options.compiler
+        'clang'
     """
 
     compiler: object

@@ -46,8 +46,25 @@ class SimulationRuntimeBase(_EventInputs, ABC):
         inputs: Optional[_Values] = None,
         diagnostics: bool = False,
     ) -> "_simulate.CycleResult":
-        """Return a :class:`~pyfcstm.simulate.CycleResult` for one logical cycle.
+        """Return a :class:`~pyfcstm.simulate.runtime.CycleResult` for one logical cycle.
 
         Implementations validate supported options before reading input sources.
         A successful cycle includes a Delta or the step that terminates the machine.
+
+        :param events: One event name or model event, a collection of events,
+            or ``None``. Use a sequence to preserve ordering and duplicates.
+        :type events: str or ~pyfcstm.model.model.Event or iterable, optional
+        :param trace: Request an execution trace when supported.
+        :type trace: bool
+        :param inputs: Per-cycle overrides for declared input sources.
+        :type inputs: mapping, optional
+        :param diagnostics: Request transition diagnostics when supported.
+        :type diagnostics: bool
+        :return: Input, consumed and remaining events, sampled values and Delta
+            status. An ended machine returns an empty result.
+        :rtype: ~pyfcstm.simulate.runtime.CycleResult
+        :raises SimulationRuntimeEventError: An event does
+            not resolve against this model and its active configuration.
+        :raises UnsupportedSimulationFeature: The runtime
+            cannot provide a requested observation.
         """

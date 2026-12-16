@@ -1,4 +1,11 @@
-"""Explicit inputs and read-only native replay results."""
+"""Concrete inputs and read-only results for deterministic replay.
+
+:class:`SimulationStep` describes one input frame. :class:`SimulationCase`
+groups a startup snapshot, a warm-up prefix and measured steps. Use
+:class:`PackedSteps` to continue a live session, or :class:`PackedCases`
+to repeat independent experiments. Only the inputs need to be serialized
+to reproduce a failure on the same model.
+"""
 
 from dataclasses import dataclass, field
 from operator import index as integer_index
@@ -18,7 +25,25 @@ def _freeze(values):
 
 @dataclass(frozen=True)
 class SimulationStep:
-    """One complete input frame and its ordered, possibly repeated events."""
+    """One complete input frame and its ordered, possibly repeated events.
+
+    :param inputs: Numeric value for every declared input, copied on construction.
+        Use an empty mapping for a model without inputs.
+    :type inputs: mapping
+    :param events: One canonical name or model event, or an ordered sequence.
+        Names are resolved against the model when packing the input.
+    :type events: str or ~pyfcstm.model.model.Event or iterable
+    :raises TypeError: Inputs are not a mapping or events are unordered.
+
+    Reusing an input dictionary does not mutate an earlier frame::
+
+        >>> from pyfcstm.simulate import SimulationStep
+        >>> values = {"request": 0}
+        >>> row = SimulationStep(values, "Root.Start")
+        >>> values["request"] = 1
+        >>> row.inputs["request"], row.events
+        (0, ('Root.Start',))
+    """
 
     inputs: Mapping
     events: tuple = ()
@@ -41,7 +66,31 @@ def _steps(rows):
 
 @dataclass(frozen=True, init=False)
 class SimulationCase:
-    """A concrete startup request, optional warm-up prefix and test segment."""
+    """A concrete startup request, optional warm-up prefix and test segment.
+
+    :param steps: Complete input mappings or :class:`SimulationStep` objects.
+    :type steps: iterable
+    :param prefix: Warm-up rows run before the measured segment. They
+        contribute to the state and have their own committed count.
+    :type prefix: iterable
+    :param initial_state: Hot start path, state or parallel configuration.
+        Omit it to start before the root initialization transition.
+    :type initial_state: str or tuple or State or Configuration, optional
+    :param initial_vars: Persistent variable overrides. A hot start
+        requires a complete mapping, even when it is empty.
+    :type initial_vars: mapping, optional
+    :param parameters: Parameter overrides. Supply every declared
+        parameter for a hot start.
+    :type parameters: mapping, optional
+
+    Round-trip the concrete case without loading a driver::
+
+        >>> import json
+        >>> from pyfcstm.simulate import SimulationCase
+        >>> case = SimulationCase([{"request": 1}], prefix=[{"request": 0}])
+        >>> SimulationCase.from_dict(json.loads(json.dumps(case.to_dict()))) == case
+        True
+    """
 
     steps: Tuple[SimulationStep, ...]
     prefix: Tuple[SimulationStep, ...]
@@ -57,7 +106,12 @@ class SimulationCase:
         object.__setattr__(self, "parameters", _freeze(parameters))
 
     def to_dict(self):
-        """Export the concrete inputs and positions as JSON-compatible data."""
+        """Export the concrete inputs and positions for JSON serialization.
+
+        :return: Copied input mappings and startup values with model events
+            and positions expressed as paths.
+        :rtype: dict
+        """
         def rows(items):
             return [
                 {"inputs": dict(row.inputs),
@@ -80,7 +134,14 @@ class SimulationCase:
 
     @classmethod
     def from_dict(cls, data):
-        """Reconstruct a case for replay on another instance of the same model."""
+        """Reconstruct a case for replay on the same model.
+
+        :param data: A mapping with the fields produced by :meth:`to_dict`.
+        :type data: mapping
+        :return: Concrete case. Packing validates it against the selected model.
+        :rtype: SimulationCase
+        :raises KeyError: A required case field is missing.
+        """
         return cls(
             [SimulationStep(**step) for step in data["steps"]],
             prefix=[SimulationStep(**step) for step in data["prefix"]],
@@ -91,7 +152,12 @@ class SimulationCase:
 
 @dataclass(frozen=True)
 class PackedSteps:
-    """Immutable native input buffer for a continuous run."""
+    """Read-only input for continuous replay on a matching model.
+
+    Use :meth:`~pyfcstm.simulate.compiled.factory.CompiledSimulationFactory.pack_steps`.
+    Applying the packet again continues from the session's new position.
+    ``len(packet)`` counts input rows.
+    """
 
     model_key: str
     _length: int
@@ -103,7 +169,12 @@ class PackedSteps:
 
 @dataclass(frozen=True)
 class PackedCases:
-    """Concrete, replayable case boundaries and model-specific typed buffers."""
+    """Independent cases and model-specific typed input buffers.
+
+    Use :meth:`~pyfcstm.simulate.compiled.factory.CompiledSimulationFactory.pack_cases`.
+    ``len(packet)`` counts cases. Retrieve a single failing input with
+    :meth:`case`, even after closing the factory.
+    """
 
     model_key: str
     _cases: tuple = field(repr=False)
@@ -113,12 +184,27 @@ class PackedCases:
         return len(self._cases)
 
     def case(self, index):
-        """Recover the concrete case without contacting an input source."""
+        """Recover one concrete case for saving or individual replay.
+
+        :param index: Position in the original batch. Negative indices count
+            from the end.
+        :type index: int
+        :return: The selected case, including its prefix and initialization.
+        :rtype: SimulationCase
+        :raises IndexError: The position is outside the batch.
+        """
         return self._cases[integer_index(index)]
 
 
 class RunError(NamedTuple):
-    """Zero-based position of a rejected initialization, prefix or test step."""
+    """Location and cause of the first model failure in a run.
+
+    :ivar case_index: Zero-based input index, or ``None`` for a continuous run.
+    :ivar phase: ``"init"``, ``"prefix"`` or ``"steps"``.
+    :ivar step_index: Zero-based index within the phase, or ``None`` at startup.
+    :ivar kind: Failure category, such as ``"division_by_zero"``.
+    :ivar message: Diagnostic copied from the model before its next reset.
+    """
 
     case_index: Optional[int]
     phase: str
@@ -128,7 +214,12 @@ class RunError(NamedTuple):
 
 
 class CommittedTransition(NamedTuple):
-    """A transition ID in this model, plus its triggering event when present."""
+    """A committed transition within one model.
+
+    :ivar transition_id: Model-specific transition index.
+    :ivar event_id: Triggering event index, or ``None`` for an automatic transition.
+    :ivar event: Canonical triggering event path, or ``None``.
+    """
 
     transition_id: int
     event_id: Optional[int]
@@ -137,7 +228,19 @@ class CommittedTransition(NamedTuple):
 
 @dataclass(frozen=True)
 class RunResult:
-    """Committed prefix and segment lengths, observations and any first failure."""
+    """Committed work and observations for one case or continuous segment.
+
+    :ivar status: ``"completed"``, ``"ended"``, ``"error"`` or ``"not_run"``.
+    :ivar prefix_committed: Number of committed warm-up ticks.
+    :ivar committed: Number of committed test ticks, excluding the prefix.
+    :ivar last: Selected values at the last commit or initial position.
+        ``None`` when the case did not start or initialization failed.
+    :ivar columns: Read-only observations per test tick for ``record="steps"``.
+    :ivar delta_flags: Delta indicators aligned with recorded test ticks.
+    :ivar prefix_transitions: Ordered transitions per prefix tick if requested.
+    :ivar transitions: Ordered transitions per test tick if requested.
+    :ivar error: First :class:`RunError`, or ``None``.
+    """
 
     status: str
     prefix_committed: int
@@ -152,7 +255,12 @@ class RunResult:
 
 @dataclass(frozen=True)
 class BatchResult(Sequence):
-    """Input-order result sequence. Indexing materializes just one result."""
+    """Input-order sequence of :class:`RunResult` objects.
+
+    Indexing materializes just one result. Slicing returns a tuple. To
+    locate a failure without materializing each row, inspect
+    :attr:`first_error` and pass its case index to :meth:`PackedCases.case`.
+    """
 
     _size: int
     _view: object

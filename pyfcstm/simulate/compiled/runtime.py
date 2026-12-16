@@ -40,7 +40,16 @@ def _configuration(model, text, cold):
 
 
 class CompiledSimulationRuntime(SimulationRuntimeBase):
-    """One independent simulation. Use CompiledSimulationFactory.create to construct it."""
+    """One independent simulation of a prepared model.
+
+    Use :meth:`~pyfcstm.simulate.compiled.factory.CompiledSimulationFactory.create` to
+    construct it. The ordinary :meth:`cycle` and the fast paths share the
+    same position, counter and values. Read :attr:`capabilities` before
+    requesting an optional operation. Use a separate session per worker.
+
+    A context manager closes the session on exit. Previously returned
+    snapshots remain readable after closing it.
+    """
 
     _common = frozenset({"history", "input_sources", "multi_event", "short_events"})
 
@@ -195,10 +204,28 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         return self._common
 
     def bind_step(self, observe, *, inputs=None, event_choices=()):
-        """Bind one scalar result and a complete input permutation.
+        """Resolve one scalar observation and all input positions once.
 
-        The returned function takes a tuple. If event choices were provided,
-        append a zero-based choice index or -1 for a cycle with no event.
+        The returned function accepts one exact tuple per tick. Supply
+        built-in integers for integer inputs and finite numbers for real
+        inputs. With event choices, append a zero-based slot or ``-1``
+        for no event. For example, ``step((7, 0))`` supplies one numeric
+        input and selects the first event. An ended machine returns the
+        final scalar without advancing.
+
+        :param observe: Persistent variable or output to read after each tick.
+        :type observe: str
+        :param inputs: Every input name exactly once. Defaults to declaration order.
+        :type inputs: iterable of str, optional
+        :param event_choices: Distinct canonical event paths or model events.
+        :type event_choices: iterable
+        :return: A callable bound to this session. Closing the session or
+            enabling history prevents further calls.
+        :rtype: callable
+        :raises UnsupportedSimulationFeature: The model
+            has no persistent variable, history is enabled, or an input
+            needs a stateful provider.
+        :raises ValueError: An input, observation or event selection is invalid.
         """
         self._check()
         if "bind_step" not in self.capabilities:
@@ -222,6 +249,25 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
 
         The first failed step stops the segment and leaves the last commit
         available. An interrupt also preserves every completed step.
+        Prepack repeated segments with
+        :meth:`~pyfcstm.simulate.compiled.factory.CompiledSimulationFactory.pack_steps`.
+
+        :param steps: Complete mappings, simulation steps or a matching packet.
+        :type steps: iterable or PackedSteps
+        :param observe: Distinct persistent variable names in result order.
+        :type observe: iterable of str
+        :param record: ``"last"`` for the final values, or ``"steps"`` to
+            include per-step columns and Delta flags.
+        :type record: str
+        :param transitions: Collect ordered committed transitions for each tick.
+        :type transitions: bool
+        :return: Counts and observations for this segment. A model failure
+            is available as ``result.error``.
+        :rtype: ~pyfcstm.simulate.compiled.batch.RunResult
+        :raises UnsupportedSimulationFeature: History is
+            enabled or input providers are not numeric constants.
+        :raises BatchInputError: Invalid inputs or observations.
+        :raises ValueError: Invalid recording options.
         """
         self._check()
         if not self._fast:
@@ -255,7 +301,35 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         return history if self.history_size is None else history[-self.history_size:]
 
     def cycle(self, events=None, *, trace=False, inputs=None, diagnostics=False) -> CycleResult:
-        """Commit a step only after its result and external input sources are ready."""
+        """Sample input sources and commit one ordinary simulation cycle.
+
+        The first cycle performs cold initialization unless the session
+        was created with a hot snapshot. Use short event names here when
+        the active state supplies the scope. An input advancement failure
+        rolls the model back and requires a new session with fresh sources.
+
+        :param events: One event name or model event, a collection of events,
+            or ``None``. Use a sequence to preserve ordering and duplicates.
+        :type events: str or ~pyfcstm.model.model.Event or iterable, optional
+        :param trace: Request an execution trace when supported.
+        :type trace: bool
+        :param inputs: Per-cycle overrides for declared input sources.
+        :type inputs: mapping, optional
+        :param diagnostics: Request transition diagnostics when supported.
+        :type diagnostics: bool
+        :return: Input, consumed and remaining events, sampled values and Delta
+            status. An ended machine returns an empty result.
+        :rtype: ~pyfcstm.simulate.runtime.CycleResult
+        :raises UnsupportedSimulationFeature: Trace or
+            diagnostics were requested. Both require the Python runtime.
+        :raises SimulationRuntimeEventError: The model
+            cannot resolve an event.
+        :raises SimulationRuntimeInputSourceError: An
+            input source or override failed.
+        :raises SimulationRuntimeExpressionError: A model
+            expression failed before commit.
+        :raises RuntimeError: This session is closed or already running.
+        """
         self._check()
         if trace or diagnostics:
             raise UnsupportedSimulationFeature("Use SimulationRuntime for trace and diagnostics")
@@ -291,7 +365,12 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
             self._session.enable_fast(self._fast)
 
     def close(self):
-        """Release this session. Calling close again has no effect."""
+        """Release this session and invalidate its bound callables.
+
+        :return: ``None``. Calling close again has no effect.
+        :rtype: None
+        :raises RuntimeError: A call is still in progress.
+        """
         if not self._closed:
             self._check()
             self._session.close()

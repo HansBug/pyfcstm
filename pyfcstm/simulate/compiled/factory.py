@@ -1,4 +1,9 @@
-"""Prepare a trusted FCSTM model once and create independent simulators."""
+"""Prepare a trusted FCSTM model once and create independent simulators.
+
+Use :class:`CompiledSimulationFactory` to build a model lazily. Reuse the
+factory across sessions to share the loaded code while keeping each
+simulation's variables and position independent.
+"""
 
 import os
 import shutil
@@ -17,7 +22,15 @@ from .runtime import CompiledSimulationRuntime
 
 @dataclass(frozen=True)
 class BuildInfo:
-    """Toolchain selection and wall-clock times, in seconds."""
+    """Toolchain selection and wall-clock times for one preparation.
+
+    :ivar library: Library path, compiler identity, origin, configure and
+        build durations. Both durations are zero on a validated cache hit.
+    :ivar cache: ``"miss"`` for a build, ``"disk"`` for a validated file, or
+        ``"memory"`` for an already loaded library.
+    :ivar render_seconds: Time spent rendering the model and its layout.
+    :ivar load_seconds: Time spent looking up or loading the validated image.
+    """
 
     library: BuiltLibrary
     cache: str
@@ -64,9 +77,28 @@ def _load(built: BuiltLibrary, layout: ModelLayout):
 class CompiledSimulationFactory:
     """Compile a trusted model on first use.
 
-    :param model: Parsed state machine. Keep the model unchanged after preparing it.
-    :param compiler: A compiler request or a CompilerSpec.
-    :param cache_dir: Private directory used for model libraries.
+    Entering the context manager prepares the model. Calling
+    :meth:`create` or packing inputs also triggers preparation. Generated
+    code runs in this process, so use trusted models, tools and cache paths.
+
+    :param model: Parsed state machine. Keep it unchanged during use.
+    :type model: ~pyfcstm.model.model.StateMachine
+    :param compiler: Compiler request accepted by
+        :class:`~pyfcstm.simulate.compiled._toolchain.CompilerSpec`, or a prepared specification.
+    :type compiler: str or os.PathLike or sequence or CompilerSpec
+    :param cache_dir: Private model cache. Defaults to
+        ``~/.cache/pyfcstm/simulation``.
+    :type cache_dir: str or os.PathLike, optional
+
+    Creating the factory does not load the optional driver::
+
+        >>> from pyfcstm.model import load_state_machine_from_text
+        >>> from pyfcstm.simulate import CompiledSimulationFactory
+        >>> model = load_state_machine_from_text("state Root { state A; [*] -> A; }")
+        >>> factory = CompiledSimulationFactory(model)
+        >>> factory.build_info is None
+        True
+        >>> factory.close()
     """
 
     def __init__(self, model, *, compiler="auto", cache_dir=None):
@@ -96,18 +128,50 @@ class CompiledSimulationFactory:
             return self._prepared
 
     def prepare(self):
-        """Compile and load the model, returning this factory."""
+        """Render, compile if needed and load the model once.
+
+        :return: This factory, ready to create sessions or replay cases.
+        :rtype: CompiledSimulationFactory
+        :raises CompiledSimulationBuildError: The driver,
+            toolchain, cache or model image could not be prepared.
+        :raises RuntimeError: The factory is closed.
+        """
         self._get()
         return self
 
     @property
     def build_info(self):
-        """The selected toolchain and timings, or None before preparation."""
+        """The current :class:`BuildInfo`, or ``None`` before preparation or after close."""
         return self._prepared.info if self._prepared is not None else None
 
     def create(self, abstract_error_mode="raise", history_size=None, initial_state=None,
                initial_vars=None, parameters=None, input_source=None) -> CompiledSimulationRuntime:
-        """Create a new instance with the ordinary simulation startup arguments."""
+        """Create an independent instance with the ordinary startup options.
+
+        :param abstract_error_mode: Accept ``"raise"`` or ``"log"`` for
+            compatibility. Python action handlers are unavailable.
+        :type abstract_error_mode: str
+        :param history_size: Retain this many cycles. ``None`` keeps all
+            entries. Zero disables history and allows fast execution.
+        :type history_size: int, optional
+        :param initial_state: Hot start path, state or parallel configuration.
+            Omit it to start before the root initialization transition.
+        :type initial_state: str or tuple or State or Configuration, optional
+        :param initial_vars: Persistent variable overrides. A hot start
+            requires a complete mapping, even when it is empty.
+        :type initial_vars: mapping, optional
+        :param parameters: Parameter overrides. Supply every declared
+            parameter for a hot start.
+        :type parameters: mapping, optional
+        :param input_source: Scalar values or sources keyed by every input
+            name, or an integrated source. Required for models with inputs.
+        :type input_source: mapping or integrated input source, optional
+        :return: A live simulation that can outlast this factory.
+        :rtype: ~pyfcstm.simulate.compiled.runtime.CompiledSimulationRuntime
+        :raises ValueError: Invalid startup options or incomplete hot snapshot.
+        :raises SimulationRuntimeInputSourceError: Input
+            providers do not match the model.
+        """
         prepared = self._get()
         return CompiledSimulationRuntime(
             self.state_machine, prepared, abstract_error_mode, history_size,
@@ -115,20 +179,58 @@ class CompiledSimulationFactory:
         )
 
     def pack_steps(self, steps):
-        """Validate and copy a continuous sequence for repeated execution."""
+        """Validate and copy a continuous input sequence for repeated execution.
+
+        :param steps: Complete input mappings,
+            :class:`~pyfcstm.simulate.compiled.batch.SimulationStep`
+            objects, or a matching packet.
+        :type steps: iterable or PackedSteps
+        :return: Reusable input for
+            :meth:`~pyfcstm.simulate.compiled.runtime.CompiledSimulationRuntime.run_many`.
+        :rtype: ~pyfcstm.simulate.compiled.batch.PackedSteps
+        :raises BatchInputError: Invalid row or model mismatch.
+        """
         prepared = self._get()
         return prepared.packer.steps(prepared.library, steps)
 
     def pack_cases(self, cases):
-        """Prepare independent concrete cases without executing them."""
+        """Validate independent cases without executing them.
+
+        :param cases: Concrete
+            :class:`~pyfcstm.simulate.compiled.batch.SimulationCase` objects,
+            sequences of complete rows, or a matching packet.
+        :type cases: iterable or PackedCases
+        :return: Reusable packet retaining the concrete inputs for replay.
+        :rtype: ~pyfcstm.simulate.compiled.batch.PackedCases
+        :raises BatchInputError: Invalid case or model mismatch.
+        """
         prepared = self._get()
         return prepared.packer.cases(prepared.library, cases)
 
     def run_cases(self, cases, *, observe=(), record="last", transitions=False, on_error="continue"):
         """Run independent cases in order with one native workspace.
 
-        Each case starts from its own initialization options. Use record="steps"
-        for per-step columns, and on_error="stop" to leave later cases unstarted.
+        Each case starts from its own initialization options and prefix.
+        Input validation precedes execution. Model failures are recorded
+        on the affected result. Prefix steps have separate counts and
+        transitions and never appear in the test segment's columns.
+
+        :param cases: Inputs accepted by :meth:`pack_cases`.
+        :type cases: iterable or PackedCases
+        :param observe: Distinct persistent variable names in result order.
+        :type observe: iterable of str
+        :param record: ``"last"`` for the final values, or ``"steps"`` to
+            include per-step columns and Delta flags.
+        :type record: str
+        :param transitions: Collect ordered committed transitions for each tick.
+        :type transitions: bool
+        :param on_error: ``"continue"`` to execute subsequent cases or
+            ``"stop"`` to leave them marked ``"not_run"``.
+        :type on_error: str
+        :return: Indexable results in input order, including unstarted cases.
+        :rtype: ~pyfcstm.simulate.compiled.batch.BatchResult
+        :raises BatchInputError: Invalid inputs or observations.
+        :raises ValueError: Invalid recording or failure policy.
         """
         prepared = self._get()
         view = _Observations(prepared.layout, observe, record, transitions, on_error)
@@ -137,7 +239,11 @@ class CompiledSimulationFactory:
         return BatchResult(len(packed), view, results)
 
     def close(self):
-        """Prevent new work. Existing sessions retain the library independently."""
+        """Prevent new work and release this factory's model reference.
+
+        :return: ``None``. Existing sessions remain usable. Repeated calls are safe.
+        :rtype: None
+        """
         with self._lock:
             self._closed = True
             self._prepared = None

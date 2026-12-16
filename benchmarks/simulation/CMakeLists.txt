@@ -20,3 +20,9 @@ function(native_options name)
 endfunction()
 
 native_options(_control)
+
+add_library(reference SHARED "${SOURCE}/replay.c")
+add_executable(standalone "${SOURCE}/replay.c")
+target_compile_definitions(standalone PRIVATE REFERENCE_MAIN=1 _POSIX_C_SOURCE=200809L)
+native_options(reference)
+native_options(standalone)

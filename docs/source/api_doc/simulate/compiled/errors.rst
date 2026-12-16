@@ -17,3 +17,10 @@ UnsupportedSimulationFeature
 -----------------------------------------------------
 
 .. autoclass:: UnsupportedSimulationFeature
+
+
+BatchInputError
+-----------------------------------------------------
+
+.. autoclass:: BatchInputError
+    :members: __init__

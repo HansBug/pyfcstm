@@ -9,6 +9,7 @@ pyfcstm.simulate.compiled
 .. toctree::
     :maxdepth: 3
 
+    batch
     errors
     factory
     runtime

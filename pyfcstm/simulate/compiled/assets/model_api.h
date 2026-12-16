@@ -48,6 +48,7 @@ typedef struct {
     int (*start)(FCState *, const FCStart *);
     /* Returns 1 on success, 0 for a model error, negative for driver errors. */
     int (*advance)(FCState *, const int32_t *, size_t, const FCValue *, uint32_t);
+    int (*replay)(FCState *, const int32_t *, const size_t *, const FCValue *, size_t, size_t);
     /* A successful observed step can be undone until the next advance. */
     void (*restore)(FCState *);
     size_t (*position)(FCState *, char *, size_t);

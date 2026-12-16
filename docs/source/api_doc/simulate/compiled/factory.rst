@@ -17,4 +17,4 @@ CompiledSimulationFactory
 -----------------------------------------------------
 
 .. autoclass:: CompiledSimulationFactory
-    :members: __init__,prepare,build_info,create,close,__enter__,__exit__
+    :members: __init__,prepare,build_info,create,pack_steps,pack_cases,run_cases,close,__enter__,__exit__

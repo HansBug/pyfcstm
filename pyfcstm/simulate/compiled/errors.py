@@ -42,3 +42,14 @@ def _execution_error(code, text):
     if 1 <= code <= 5:
         return SimulationRuntimeDfsError(text)
     return ValueError(text or "Invalid simulation start configuration")
+
+
+class BatchInputError(ValueError):
+    """Invalid input detected before starting a continuous segment or batch."""
+
+    def __init__(self, case_index, phase, step_index, message):
+        self.case_index = case_index
+        self.phase = phase
+        self.step_index = step_index
+        self.message = message
+        super().__init__(f"case={case_index}, phase={phase}, step={step_index}: {message}")

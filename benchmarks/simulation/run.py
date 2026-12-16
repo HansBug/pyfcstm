@@ -40,6 +40,7 @@ def build_control(model, root, compiler):
     with TemporaryDirectory(dir=str(root)) as parent:
         template = Path(extract_template("c", parent))
         shutil.copyfile(HERE / "direct.c.j2", template / "direct.c.j2")
+        shutil.copyfile(HERE / "replay.c.j2", template / "replay.c.j2")
         StateMachineCodeRenderer(str(template)).render(model=model, output_dir=str(src))
     suffix = ".exe" if os.name == "nt" else ""
     cmake_bin = str(Path(cmake.CMAKE_BIN_DIR) / ("cmake" + suffix))

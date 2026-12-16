@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from ._render import ModelLayout, render_model
 from ._toolchain import BuiltLibrary, CompilerSpec, build_model
+from .batch import BatchResult, _Observations, _Packer
 from .errors import CompiledSimulationBuildError
 from .runtime import CompiledSimulationRuntime
 
@@ -29,6 +30,7 @@ class _Prepared:
     layout: ModelLayout
     library: object
     info: BuildInfo
+    packer: _Packer
 
 
 def _load(built: BuiltLibrary, layout: ModelLayout):
@@ -79,7 +81,7 @@ class CompiledSimulationFactory:
         before = perf_counter()
         library = _load(built, layout)
         info = BuildInfo(built, "miss", rendered, perf_counter() - before)
-        return _Prepared(layout, library, info)
+        return _Prepared(layout, library, info, _Packer(self.state_machine, layout))
 
     def _get(self):
         with self._lock:
@@ -107,6 +109,28 @@ class CompiledSimulationFactory:
             self.state_machine, prepared, abstract_error_mode, history_size,
             initial_state, initial_vars, parameters, input_source
         )
+
+    def pack_steps(self, steps):
+        """Validate and copy a continuous sequence for repeated execution."""
+        prepared = self._get()
+        return prepared.packer.steps(prepared.library, steps)
+
+    def pack_cases(self, cases):
+        """Prepare independent concrete cases without executing them."""
+        prepared = self._get()
+        return prepared.packer.cases(prepared.library, cases)
+
+    def run_cases(self, cases, *, observe=(), record="last", transitions=False, on_error="continue"):
+        """Run independent cases in order with one native workspace.
+
+        Each case starts from its own initialization options. Use record="steps"
+        for per-step columns, and on_error="stop" to leave later cases unstarted.
+        """
+        prepared = self._get()
+        view = _Observations(prepared.layout, observe, record, transitions, on_error)
+        packed = prepared.packer.cases(prepared.library, cases)
+        results = prepared.library.run_cases(packed._packet, *view.args)
+        return BatchResult(len(packed), view, results)
 
     def close(self):
         """Prevent new work. Existing sessions retain the library independently."""

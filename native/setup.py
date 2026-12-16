@@ -42,7 +42,9 @@ setup(
     ext_modules=[
         Extension(
             "pyfcstm_native._driver",
-            ["src/pyfcstm_native/" + name for name in ("driver.c", "values.c", "binding.c")],
+            ["src/pyfcstm_native/" + name for name in (
+                "driver.c", "values.c", "binding.c", "packet.c", "batch.c", "results.c"
+            )],
             include_dirs=[str(headers)],
             extra_compile_args=["/O2", "/std:c11"] if os.name == "nt" else ["-O3", "-std=c99"],
             libraries=["dl"] if sys.platform.startswith("linux") else [],

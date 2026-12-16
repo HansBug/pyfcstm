@@ -34,7 +34,7 @@ static void fc_note(FCJournal *journal, int transition, int event)
 }
 
 #define PYFCSTM_OBSERVE_TRANSITION(ptr, tid, eid) \
-    do { if (ptr) fc_note((FCJournal *)(ptr), tid, eid); } while (0)
+    fc_note((FCJournal *)(ptr), tid, eid)
 #define PYFCSTM_EXPRESSION_ERROR(ptr, code) (_{{ M }}_priv(ptr)->error_kind = FC_##code)
 #include "machine.c"
 
@@ -113,12 +113,21 @@ static void fc_restore(FCState *state)
     s->journal.size = 0;
 }
 
+static int fc_tick(FCSession *s, const int32_t *events, size_t n, const FCValue *row)
+{
+    {{ M }}Inputs input;
+    memset(&input, 0, sizeof(input));
+{% for item in model.inputs.values() %}
+    input.{{ item.name | readonly_value_identifier }} = row[{{ loop.index0 }}].{{ member(item) }};
+{% endfor %}
+    return {{ M }}_cycle_with_inputs(&s->machine, events, n, &input);
+}
+
 static int fc_advance(FCState *state, const int32_t *events, size_t n,
                       const FCValue *row, uint32_t flags)
 {
     FCSession *s = (FCSession *)state;
     _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
-    {{ M }}Inputs input;
     if (state->count == UINT64_MAX) return FC_OVERFLOW;
     s->journal.size = 0;
     if (flags & FC_OBSERVE) {
@@ -131,11 +140,7 @@ static int fc_advance(FCState *state, const int32_t *events, size_t n,
     } else {
         p->hook_user_data = NULL;
     }
-    memset(&input, 0, sizeof(input));
-{% for item in model.inputs.values() %}
-    input.{{ item.name | readonly_value_identifier }} = row[{{ loop.index0 }}].{{ member(item) }};
-{% endfor %}
-    if (!{{ M }}_cycle_with_inputs(&s->machine, events, n, &input)) {
+    if (!fc_tick(s, events, n, row)) {
         p->delta = state->delta;
         s->journal.size = 0;
         return 0;
@@ -151,6 +156,38 @@ static int fc_advance(FCState *state, const int32_t *events, size_t n,
         return FC_NOMEM;
     }
     return 1;
+}
+
+/* Publish once per chunk when nothing observes the intermediate frames.
+ * The template commits or rolls back every cycle independently, including
+ * the final cycle of an interrupted or unsuccessful segment.
+ */
+static int fc_replay(FCState *state, const int32_t *ids, const size_t *offsets,
+                     const FCValue *values, size_t row, size_t end)
+{
+    FCSession *s = (FCSession *)state;
+    _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
+    size_t begin = row;
+    int ok = 1;
+    if (end - row > UINT64_MAX - state->count) return FC_OVERFLOW;
+    s->journal.size = 0;
+    p->hook_user_data = NULL;
+    for (; row < end && !p->ctx.ended; ++row) {
+        size_t first = offsets ? offsets[row] : 0;
+        size_t n = offsets ? offsets[row + 1] - first : 0;
+        int previous = p->delta;
+        if (!fc_tick(s, ids + first, n, values + row * {{ model.inputs | length }})) {
+            p->delta = previous;
+            ok = 0;
+            break;
+        }
+    }
+    state->count += row - begin;
+    state->started = p->started;
+    state->ended = p->ctx.ended;
+    state->delta = p->delta;
+    state->has_inputs = p->has_last_inputs;
+    return ok;
 }
 
 static size_t fc_position(FCState *state, char *buffer, size_t size)
@@ -189,7 +226,7 @@ static const FCModel fc_api = {
     {{ model.persistent_variables | length }}, {{ model.parameters | length }},
     {{ model.inputs | length }}, {{ event_paths(model) | length }},
     fc_vars, fc_params, fc_inputs,
-    fc_create, fc_destroy, fc_start, fc_advance, fc_restore,
+    fc_create, fc_destroy, fc_start, fc_advance, fc_replay, fc_restore,
     fc_position, fc_observations, fc_error
 };
 

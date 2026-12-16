@@ -262,11 +262,14 @@ static PyObject *snapshot(Session *self, PyObject *unused)
 }
 
 static PyMethodDef library_methods[] = {
+    {"pack", (PyCFunction)fc_pack, METH_VARARGS, NULL},
+    {"run_cases", (PyCFunction)fc_run_cases, METH_VARARGS, NULL},
     {"create", (PyCFunction)new_session, METH_O, NULL},
     {NULL}
 };
 
 static PyMethodDef session_methods[] = {
+    {"run_many", (PyCFunction)fc_run_many, METH_VARARGS, NULL},
     {"bind", (PyCFunction)fc_bind, METH_VARARGS, NULL},
     {"enable_fast", (PyCFunction)enable_fast, METH_O, NULL},
     {"begin", (PyCFunction)session_begin, METH_VARARGS, NULL},
@@ -304,6 +307,6 @@ PyMODINIT_FUNC PyInit__driver(void)
     SessionType.tp_getset = session_properties;
     SessionType.tp_dealloc = (destructor)session_dealloc;
     if (PyType_Ready(&LibraryType) < 0 || PyType_Ready(&SessionType) < 0) return NULL;
-    if (fc_init_binding() < 0) return NULL;
+    if (fc_init_packets() < 0 || fc_init_results() < 0 || fc_init_binding() < 0) return NULL;
     return PyModule_Create(&driver_module);
 }

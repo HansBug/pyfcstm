@@ -543,7 +543,7 @@ static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
     @T@Stack st = @P@stack_of(c, stack);
     int index = *st.size - 1;
 #if defined(PYFCSTM_OBSERVE_TRANSITION)
-    if (c == &m->ctx && !m->speculation && (!@HAS_HOOKS@ || m->hooks_live)) {
+    if (m->hook_user_data && c == &m->ctx && !m->speculation && (!@HAS_HOOKS@ || m->hooks_live)) {
         PYFCSTM_OBSERVE_TRANSITION(m->hook_user_data, tid, t->event);
     }
 #endif
@@ -583,7 +583,7 @@ static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
     @T@Stack st = @P@stack_of(c, stack);
     int source = st.frames[*st.size - 1].state;
 #if defined(PYFCSTM_OBSERVE_TRANSITION)
-    if (c == &m->ctx && !m->speculation && (!@HAS_HOOKS@ || m->hooks_live)) {
+    if (m->hook_user_data && c == &m->ctx && !m->speculation && (!@HAS_HOOKS@ || m->hooks_live)) {
         PYFCSTM_OBSERVE_TRANSITION(m->hook_user_data, tid, t->event);
     }
 #endif

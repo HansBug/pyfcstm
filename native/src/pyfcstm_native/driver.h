@@ -31,6 +31,11 @@ int fc_events(const FCModel *api, PyObject *items, int32_t *ids);
 PyObject *fc_execution_error(const FCModel *api, FCState *state, int status);
 int fc_available(Session *self);
 int fc_init_binding(void);
+int fc_init_packets(void);
+int fc_init_results(void);
+PyObject *fc_run_many(Session *session, PyObject *args);
+PyObject *fc_run_cases(Library *library, PyObject *args);
+PyObject *fc_pack(Library *library, PyObject *args);
 PyObject *fc_bind(Session *session, PyObject *args);
 PyObject *fc_values(const FCField *fields, size_t n, const void *base);
 

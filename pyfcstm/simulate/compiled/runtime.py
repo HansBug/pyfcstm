@@ -3,12 +3,13 @@
 from types import MappingProxyType
 from typing import Mapping, NamedTuple, Optional
 
-from ...model import Configuration, Event
+from ...model import Configuration
 from ...model.configuration import _lookup
 from ..base import SimulationRuntimeBase
 from ..inputs import _InputSources
 from ..runtime import CycleResult, SimulationRuntimeTerminalStateError
 from ._start import start_options
+from .batch import _Observations
 from .errors import UnsupportedSimulationFeature
 
 
@@ -50,7 +51,9 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         self.abstract_error_mode = abstract_error_mode
         self.state_machine = model
         self._layout = prepared.layout
-        self._events = {name: index for index, name in enumerate(self._layout.events)}
+        self._packer = prepared.packer
+        self._library = prepared.library
+        self._events = self._packer.events
         self._sources = _InputSources(model.inputs, input_source)
         self._constants = not self._layout.input_names or (
             isinstance(input_source, Mapping)
@@ -187,8 +190,8 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
     @property
     def capabilities(self):
         """The observations and execution modes currently available."""
-        if self._fast and self._layout.variable_names:
-            return self._common | {"bind_step"}
+        if self._fast:
+            return self._common | ({"run_many", "bind_step"} if self._layout.variable_names else {"run_many"})
         return self._common
 
     def bind_step(self, observe, *, inputs=None, event_choices=()):
@@ -206,7 +209,7 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         names = layout.input_names if inputs is None else tuple(inputs)
         if len(names) != len(layout.input_names) or set(names) != set(layout.input_names):
             raise ValueError("inputs must be a permutation of all declared inputs")
-        choices = tuple(self._event_index(event) for event in event_choices)
+        choices = tuple(self._packer.event_index(event) for event in event_choices)
         if len(choices) != len(set(choices)):
             raise ValueError("event_choices must not repeat events")
         return self._session.bind(
@@ -214,12 +217,29 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
             tuple(layout.input_names.index(name) for name in names), choices
         )
 
-    def _event_index(self, event):
-        if isinstance(event, Event):
-            event = self._resolve_model_event(event).path_name
-        if not isinstance(event, str) or event not in self._events:
-            raise ValueError("Use canonical event paths or model events, or use cycle for short names")
-        return self._events[event]
+    def run_many(self, steps, *, observe=(), record="last", transitions=False):
+        """Continue from this session's current position using complete input rows.
+
+        The first failed step stops the segment and leaves the last commit
+        available. An interrupt also preserves every completed step.
+        """
+        self._check()
+        if not self._fast:
+            raise UnsupportedSimulationFeature(
+                "run_many requires history_size=0 and numeric constant sources"
+            )
+        # An iterable may call back into this session during validation. Reserve
+        # it before entering user code and revoke any previously bound function.
+        try:
+            self._advancing = True
+            self._session.enable_fast(False)
+            view = _Observations(self._layout, observe, record, transitions)
+            packed = self._packer.steps(self._library, steps)
+            result = self._session.run_many(packed._packet, *view.args)
+            return view.describe(result.item(0))
+        finally:
+            self._advancing = False
+            self._session.enable_fast(self._fast)
 
     def _history(self, snapshot, events):
         if self.history_size == 0:
@@ -275,6 +295,7 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         if not self._closed:
             self._check()
             self._session.close()
+            self._library = None
             self._closed = True
 
     def __enter__(self):

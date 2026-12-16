@@ -142,6 +142,15 @@ from .runtime import (
 )
 from .utils import is_state_resolve_event_path
 from .compiled import (
+    BatchInputError,
+    BatchResult,
+    CommittedTransition,
+    PackedCases,
+    PackedSteps,
+    RunError,
+    RunResult,
+    SimulationCase,
+    SimulationStep,
     BuildInfo,
     CompiledSimulationBuildError,
     CompiledSimulationFactory,
@@ -151,6 +160,15 @@ from .compiled import (
 )
 
 __all__ = [
+    "BatchInputError",
+    "BatchResult",
+    "CommittedTransition",
+    "PackedCases",
+    "PackedSteps",
+    "RunError",
+    "RunResult",
+    "SimulationCase",
+    "SimulationStep",
     "BuildInfo",
     "CompiledSimulationBuildError",
     "CompiledSimulationFactory",

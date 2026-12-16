@@ -16,9 +16,6 @@ TARGETS = {
     "linux-aarch64": _target("ubuntu-22.04-arm", "aarch64", 7, host=True),
     "linux-i686": _target("ubuntu-22.04", "i686", 7),
     "linux-armv7l": _target("ubuntu-22.04", "armv7l", 9, qemu="arm"),
-    "linux-ppc64le": _target("ubuntu-22.04", "ppc64le", 9, qemu="ppc64le"),
-    "linux-s390x": _target("ubuntu-22.04", "s390x", 9, qemu="s390x"),
-    "linux-riscv64": _target("ubuntu-22.04", "riscv64", 9, qemu="riscv64"),
     "windows-x64": _target("windows-2022", "AMD64", 7, host=True, msvc="x64"),
     "windows-x86": _target("windows-2022", "x86", 7, msvc="x86"),
     "windows-arm64": _target("windows-11-arm", "ARM64", 9, msvc="arm64"),
@@ -53,7 +50,7 @@ def _platform_tag(name):
         arch = name.split("_", 1)[1]
         # auditwheel may add earlier compatible glibc policies on either
         # side of the requested baseline. Every alias must be for this CPU.
-        baseline = {"armv7l": "31", "riscv64": "39"}.get(arch, "17")
+        baseline = "31" if arch == "armv7l" else "17"
         policy = f"manylinux_2_{baseline}_{arch}"
         if baseline == "17":
             policy = f"(?:{policy}|manylinux2014_{arch})"

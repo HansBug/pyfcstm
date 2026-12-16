@@ -118,7 +118,7 @@ a real generated model and exercise the installed extension.
      - x86-64, i686, AArch64
      - 3.7–3.14
    * - Linux
-     - ARMv7, ppc64le, s390x, RISC-V 64
+     - ARMv7
      - 3.9–3.14
    * - Windows
      - x64, x86
@@ -133,11 +133,11 @@ a real generated model and exercise the installed extension.
      - Apple Silicon
      - 3.8–3.14
 
-Linux targets include both ``manylinux`` and ``musllinux_1_2``. ARMv7 and
-RISC-V use newer glibc baselines. Check the tags on the published wheel.
+Linux targets include both ``manylinux`` and ``musllinux_1_2``. The glibc
+baseline is 2.17 on x86 and AArch64 and 2.31 on ARMv7.
 The release workflow also tests the public API with full offline installs
 on glibc x86-64, glibc AArch64 (3.8+), Windows x64 and both macOS CPUs.
-The other Linux CPUs beyond x86 and AArch64 use emulation for driver tests.
+The Linux ARMv7 job runs the driver tests under QEMU.
 
 Check all dependencies before deploying. For example, native Windows ARM64
 and Alpine Linux may need a separate source build of the required Z3 solver.
@@ -154,6 +154,14 @@ validates the cached image before loading it. Use a fresh ``cache_dir``
 when changing undeclared inputs to a custom wrapper or SDK. If removing
 a cache, close its users first, especially on Windows where DLLs may
 remain locked.
+
+Windows build tools can hit their path limit while probing the compiler.
+When the toolchain directory under ``cache_dir`` exceeds 128 UTF-16 code
+units, the factory builds in a private temporary directory. The DLL and its
+index stay in the requested cache. Reopening the same model still avoids
+compilation. A new model needs a fresh CMake configuration in this mode.
+For frequent model changes, choose a short cache path. Keep the Windows
+temporary directory path short as well.
 
 ``factory.build_info`` is ``None`` before preparation and after closing.
 While prepared it gives the cache outcome (``miss``, ``disk`` or ``memory``),

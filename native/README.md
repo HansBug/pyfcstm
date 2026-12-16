@@ -19,15 +19,15 @@ the wheel contents and runs a generated model on every target.
 | Platform | Architecture | CPython with the GIL |
 | --- | --- | --- |
 | manylinux and musllinux 1.2 | x86-64, i686, AArch64 | 3.7–3.14 |
-| manylinux and musllinux 1.2 | ARMv7, ppc64le, s390x, RISC-V 64 | 3.9–3.14 |
+| manylinux and musllinux 1.2 | ARMv7 | 3.9–3.14 |
 | Windows | x64, x86 | 3.7–3.14 |
 | Windows | ARM64 | 3.9–3.14 |
 | macOS | Intel | 3.7–3.14 |
 | macOS | Apple Silicon | 3.8–3.14 |
 
-The Linux jobs use the manylinux2014 baseline where supported, glibc
-2.31 on ARMv7 and 2.39 on RISC-V. ARMv7, PowerPC, s390x and RISC-V use
-QEMU. The build selects the [2.23 series](https://cibuildwheel.pypa.io/en/v2.23.4/)
+The Linux jobs use manylinux2014 on x86 and AArch64. The ARMv7 job runs
+under QEMU and uses glibc 2.31 for its manylinux wheels.
+The build selects the [2.23 series](https://cibuildwheel.pypa.io/en/v2.23.4/)
 for Python 3.7 and 3.8. Other interpreters use a separately pinned
 current builder. [The matrix](https://github.com/HansBug/pyfcstm/blob/main/tools/compiled_wheel_matrix.py)
 determines the required interpreter, ABI and platform tags.

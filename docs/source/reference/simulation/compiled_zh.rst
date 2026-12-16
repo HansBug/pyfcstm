@@ -107,7 +107,7 @@ C 模板使用有符号 64 位整数和双精度浮点数。大整数及整数�
      - x86-64, i686, AArch64
      - 3.7–3.14
    * - Linux
-     - ARMv7, ppc64le, s390x, RISC-V 64
+     - ARMv7
      - 3.9–3.14
    * - Windows
      - x64, x86
@@ -122,10 +122,10 @@ C 模板使用有符号 64 位整数和双精度浮点数。大整数及整数�
      - Apple Silicon
      - 3.8–3.14
 
-Linux 同时构建 ``manylinux`` 和 ``musllinux_1_2``。ARMv7 和 RISC-V 的 glibc
-基线较新，请核对发行文件的实际标签。glibc x86-64、glibc AArch64（3.8 起）、
+Linux 同时构建 ``manylinux`` 和 ``musllinux_1_2``。x86 和 AArch64 的 glibc
+基线为 2.17，ARMv7 为 2.31。glibc x86-64、glibc AArch64（3.8 起）、
 Windows x64、两种 macOS 还要经过全套依赖的离线安装与公共 API 验证。
-ARMv7、ppc64le、s390x 和 RISC-V 的 Linux 驱动测试使用模拟执行。
+Linux ARMv7 作业通过 QEMU 运行驱动测试。
 
 部署前请核对全部依赖。例如，Windows ARM64 原生 Python 和 Alpine Linux
 可能还需要自行从源码构建相应版本的 Z3。驱动 wheel 只包含扩展本身。
@@ -137,6 +137,12 @@ POSIX 下目录所有者必须是当前用户，组和其他用户不可写。Wi
 复用已打开的工厂可以省去渲染。新工厂仍会渲染并在加载前核对缓存文件。
 如果自定义包装程序或开发工具使用了构建系统看不到的外部文件，修改这些文件后请换一个新的 ``cache_dir``。
 删除缓存前先关闭使用它的对象，尤其是 Windows 上仍被占用的动态库。
+
+Windows 上的编译工具在探测编译器时可能超出路径长度限制。
+当 ``cache_dir`` 下的工具链目录路径超过 128 个 UTF-16 代码单元时，
+工厂会改用私有临时目录构建。动态库和索引仍保存在指定缓存中。
+重新打开同一模型可以直接命中缓存，换成新模型则需要重新配置 CMake。
+经常更换模型时，建议使用较短的缓存路径，并将 Windows 临时目录也设在较短的路径下。
 
 准备前或关闭后，``factory.build_info`` 为 ``None``。准备后可以查看缓存结果
 （``miss``、``disk`` 或 ``memory``）、``render_seconds`` 和 ``load_seconds``。

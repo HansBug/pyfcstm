@@ -69,11 +69,12 @@ def main():
     check_test_distribution()
     expected = {
         "linux-x86_64": 16, "linux-aarch64": 16, "linux-i686": 16,
-        "linux-armv7l": 12, "linux-ppc64le": 12, "linux-s390x": 12, "linux-riscv64": 12,
+        "linux-armv7l": 12,
         "windows-x64": 8, "windows-x86": 8, "windows-arm64": 6,
         "macos-x86_64": 8, "macos-arm64": 7,
     }
     assert set(TARGETS) == set(expected)
+    assert {job: t["qemu"] for job, t in TARGETS.items() if t["qemu"]} == {"linux-armv7l": "arm"}
     assert {job for job, t in TARGETS.items() if t["host"]} == {
         "linux-x86_64", "linux-aarch64", "windows-x64", "macos-x86_64", "macos-arm64"
     }
@@ -87,7 +88,7 @@ def main():
             abi = python + ("m" if python == "cp37" else "")
             if platform.startswith("manylinux_"):
                 arch = platform.split("_", 1)[1]
-                baseline = {"riscv64": "39", "armv7l": "31"}.get(arch, "17")
+                baseline = "31" if arch == "armv7l" else "17"
                 platform = f"manylinux_2_{baseline}_{arch}"
                 if baseline == "17":
                     platform += ".manylinux2014_" + arch
@@ -110,7 +111,7 @@ def main():
                        first[:first.rfind("-")] + "-any.whl", first.replace("-cp3", "-abi3-", 2)):
             altered = [Path(change)] + wheels[1:]
             must_reject(job, altered, [wheel.name for wheel in altered])
-    assert len(all_wheels) == 133
+    assert len(all_wheels) == 97
     print(f"Validated {len(all_wheels)} wheel targets and rejection cases for {len(expected)} platforms")
 
 

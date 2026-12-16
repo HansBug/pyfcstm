@@ -91,7 +91,8 @@ The following are separate examples. Adapt paths and options to the system.
    sdk = CompilerSpec(toolchain_file="host.cmake", env={"CC": None})
 
 Pass a spec as ``compiler=...``. ``launcher``, ``compile_options`` and
-``link_options`` take sequences of separate arguments. Use a wrapper for
+``link_options`` take sequences of separate arguments. Compile and link
+options retain their order, including repeated switches. Use a wrapper for
 fixed driver arguments containing whitespace or literal semicolons.
 ``env`` overrides the build environment. A value of ``None`` removes a
 variable. A toolchain file requires automatic mode and no competing ``CC``.
@@ -149,6 +150,10 @@ writable directory that permits loading native libraries. On POSIX, the
 cache must belong to the user and deny group and other writes. Use a
 private Windows ACL. The generated sources, model layout, private ABI,
 build request, discovered tools and tracked CMake inputs determine reuse.
+A toolchain file can select a compiler or linker launcher. The cache
+tracks its resolved program and file arguments. Forced includes and
+response files can introduce further dependencies. When detected,
+they cause a fresh build for each new factory.
 An existing factory avoids rendering. A new factory renders again and
 validates the cached image before loading it. Use a fresh ``cache_dir``
 when changing undeclared inputs to a custom wrapper or SDK. If removing
@@ -181,7 +186,8 @@ Hot starts require all persistent variables and all declared parameters.
 Provide a state, state path or configuration owned by the same model.
 Bind every declared input at construction as described in :doc:`inputs`.
 ``history_size=None`` retains all ordinary cycles, a positive integer
-limits the history and zero disables it. The compiled value mappings
+limits the history and zero disables it and releases previous entries.
+The compiled value mappings
 are read-only snapshots.
 
 * ``cycle`` accepts ordinary input overrides. The underlying source is
@@ -192,6 +198,7 @@ are read-only snapshots.
 * ``bind_step`` and ``run_many`` require zero history and either no
   inputs or plain numeric constants bound as sources. An object that
   implements a constant input pattern still has a source lifecycle.
+  Integrated providers require ordinary cycles even with no input slots.
   Changing the history setting can disable a previously returned binding.
 * ``runtime.bind_step(observe, *, inputs=None, event_choices=())`` returns
   a callable accepting one tuple. Select one persistent variable or output.
@@ -205,7 +212,9 @@ are read-only snapshots.
   continues the instance and returns one ``RunResult``. It stops at the
   first model error or termination. ``factory.pack_steps(steps)`` produces
   a reusable ``PackedSteps``. After an interrupt, inspect ``cycle_count``
-  to determine the committed prefix.
+  to determine the committed prefix. An input generator can read the last
+  committed snapshot during packing. The whole segment is packed before
+  it runs, so use a bound step when the next input depends on each result.
 * Use one instance per concurrent live execution. A factory and its
   instances support context management and idempotent ``close()``.
   Closing a factory prevents new work through that factory. Existing

@@ -36,11 +36,14 @@ def build_control(model, root, compiler, trace=False):
         StateMachineCodeRenderer(str(template)).render(model=model, output_dir=str(src))
     suffix = ".exe" if os.name == "nt" else ""
     cmake_bin = str(Path(cmake.CMAKE_BIN_DIR) / ("cmake" + suffix))
-    ninja_bin = str(Path(ninja.BIN_DIR) / ("ninja" + suffix))
+    ninja_bin = Path(ninja.BIN_DIR) / ("ninja" + suffix)
+    # FindPython3 forwards paths through a CMake macro. Backslashes in a
+    # Windows build path would become escape sequences on the second parse.
     subprocess.run([cmake_bin, "-S", str(HERE), "-B", str(build), "-G", "Ninja",
-                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM=" + ninja_bin,
-                    "-DCMAKE_C_COMPILER=" + str(compiler), "-DSOURCE=" + str(src),
-                    "-DPython3_EXECUTABLE=" + sys.executable,
+                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + ninja_bin.as_posix(),
+                    "-DCMAKE_C_COMPILER:FILEPATH=" + Path(compiler).as_posix(),
+                    "-DSOURCE:PATH=" + src.absolute().as_posix(),
+                    "-DPython3_EXECUTABLE:FILEPATH=" + Path(sys.executable).as_posix(),
                     "-DINCLUDE_TRACE=" + ("ON" if trace else "OFF")], check=True)
     subprocess.run([cmake_bin, "--build", str(build)], check=True)
     location = (build / "_control.txt").read_text("utf-8")

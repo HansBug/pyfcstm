@@ -1,0 +1,259 @@
+Compiled simulation reference
+=============================
+
+Import these types from ``pyfcstm.simulate``. The
+:doc:`worked example <../../how_to/simulation/compiled>` covers ordinary
+cycles, feedback, continuous replay and independent cases.
+
+Runtime contract
+----------------
+
+``SimulationRuntimeBase`` is the common abstract class. Its abstract method
+is ``cycle(events=None, *, trace=False, inputs=None, diagnostics=False)``,
+returning a ``CycleResult``. The class declares the shared state attributes.
+Consumers can read ``state_machine``, ``configuration``, ``current_state``,
+``vars``, ``control_variables``, ``outputs``, ``parameters``, ``last_inputs``,
+``cycle_count``, ``is_ended``, ``is_error_state``, ``error_info``,
+``input_source_error`` and ``capabilities``.
+
+.. list-table:: Choosing a runtime
+   :header-rows: 1
+   :widths: 34 33 33
+
+   * - Operation
+     - ``SimulationRuntime``
+     - ``CompiledSimulationRuntime``
+   * - Ordinary cycle, ordered events, short names, input sources and history
+     - Yes
+     - Yes
+   * - Python abstract handlers, trace, decision diagnostics
+     - Yes
+     - Raises ``UnsupportedSimulationFeature`` before sampling
+   * - Live scalar binding and continuous replay
+     - Unavailable
+     - Check ``"bind_step"`` and ``"run_many"`` in ``runtime.capabilities``
+   * - Independent cases
+     - Create a fresh runtime for each
+     - Call ``factory.run_cases``
+
+The CLI continues to use ``SimulationRuntime``. A compiled factory raises
+an error on build failure. It never switches engines. The compiled runtime
+uses the built-in C template for transition selection, ordered regions,
+Delta, termination, arithmetic and failure handling. Only prepare trusted
+models, compiler arguments, launchers and toolchain files. Code from the
+generated library executes inside the Python process.
+
+The C template uses signed 64-bit integers and double precision. Its behavior
+can differ from Python for large integers and mixed integer/float comparisons.
+See `integer limits <https://github.com/HansBug/pyfcstm/issues/254>`_ and
+`mixed comparisons <https://github.com/HansBug/pyfcstm/issues/636>`_.
+The runtime carries these semantics through to all execution modes.
+
+Factory, toolchain and cache
+----------------------------
+
+``CompiledSimulationFactory(model, *, compiler="auto", cache_dir=None)``
+stores a parsed model and its build request. Keep the model unchanged.
+``prepare()`` returns the factory. Entering its context or calling
+``create``, ``pack_steps``, ``pack_cases`` or ``run_cases`` also prepares it.
+While open, one factory loads the model once.
+
+.. list-table:: Compiler selection
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Request
+     - Meaning
+   * - ``"auto"``
+     - CMake honors an explicit toolchain or ``CC``. Otherwise, it probes a
+       default host compiler, then Clang if available. If neither produces a
+       usable library it selects the installed ``ziglang`` compiler.
+   * - ``"system"``
+     - Use the host probes without the packaged Zig fallback.
+   * - ``"zig"``
+     - Request the installed pip Zig compiler directly.
+   * - Executable name, path or command sequence
+     - Use that driver and its required arguments. Explicit selections and
+       model build errors are final. Use a compiler for the running Python ABI.
+   * - ``CompilerSpec(...)``
+     - Add arguments, a launcher, environment overrides or a CMake toolchain.
+
+The following are separate examples. Adapt paths and options to the system.
+
+.. code-block:: python
+
+   from pathlib import Path
+   from pyfcstm.simulate import CompilerSpec
+
+   gcc = CompilerSpec(Path("/opt/gcc/bin/gcc"), compile_options=("-O2",))
+   clang = CompilerSpec("clang", launcher=("ccache",), env={"CC": None})
+   driver = CompilerSpec(("/opt/zig/zig", "cc"))
+   sdk = CompilerSpec(toolchain_file="host.cmake", env={"CC": None})
+
+Pass a spec as ``compiler=...``. ``launcher``, ``compile_options`` and
+``link_options`` take sequences of separate arguments. Use a wrapper for
+fixed driver arguments containing whitespace or literal semicolons.
+``env`` overrides the build environment. A value of ``None`` removes a
+variable. A toolchain file requires automatic mode and no competing ``CC``.
+The compiler must produce code loadable by the current interpreter.
+The factory does not install or download compilers.
+
+``pyfcstm[native]`` provides a version-matched ``pyfcstm-native`` CPython
+extension, CMake and Ninja. ``pyfcstm[compiled]`` adds ``ziglang``.
+Select a version with wheels for your Python version and architecture.
+
+The driver targets standard CPython with the GIL enabled. The release
+workflow builds each wheel from a common source archive using
+`cibuildwheel <https://cibuildwheel.pypa.io/>`_. Its wheel tests compile
+a real generated model and exercise the installed extension.
+
+.. list-table:: Driver wheel targets
+   :header-rows: 1
+   :widths: 20 52 28
+
+   * - System
+     - CPU
+     - CPython
+   * - Linux
+     - x86-64, i686, AArch64
+     - 3.7–3.14
+   * - Linux
+     - ARMv7, ppc64le, s390x, RISC-V 64
+     - 3.9–3.14
+   * - Windows
+     - x64, x86
+     - 3.7–3.14
+   * - Windows
+     - ARM64
+     - 3.9–3.14
+   * - macOS
+     - Intel
+     - 3.7–3.14
+   * - macOS
+     - Apple Silicon
+     - 3.8–3.14
+
+Linux targets include both ``manylinux`` and ``musllinux_1_2``. ARMv7 and
+RISC-V use newer glibc baselines. Check the tags on the published wheel.
+The release workflow also tests the public API with full offline installs
+on glibc x86-64, glibc AArch64 (3.8+), Windows x64 and both macOS CPUs.
+The other Linux CPUs beyond x86 and AArch64 use emulation for driver tests.
+
+Check all dependencies before deploying. For example, native Windows ARM64
+and Alpine Linux may need a separate source build of the required Z3 solver.
+The driver wheel alone cannot supply these dependencies. Free-threaded
+CPython, PyPy and Windows 7 are outside this native matrix.
+
+The default local cache is ``~/.cache/pyfcstm/simulation``. Use a private,
+writable directory that permits loading native libraries. On POSIX, the
+cache must belong to the user and deny group and other writes. Use a
+private Windows ACL. The generated sources, model layout, private ABI,
+build request, discovered tools and tracked CMake inputs determine reuse.
+An existing factory avoids rendering. A new factory renders again and
+validates the cached image before loading it. Use a fresh ``cache_dir``
+when changing undeclared inputs to a custom wrapper or SDK. If removing
+a cache, close its users first, especially on Windows where DLLs may
+remain locked.
+
+``factory.build_info`` is ``None`` before preparation and after closing.
+While prepared it gives the cache outcome (``miss``, ``disk`` or ``memory``),
+``render_seconds`` and ``load_seconds``. Its ``library`` field exposes the
+actual compiler, arguments, version, selection origin, target, path,
+``configure_seconds`` and ``build_seconds``. A disk or memory hit has zero
+configure and build time. ``CompiledSimulationBuildError`` exposes ``stage``,
+``compiler`` and a bounded ``log``. Check the stage and remove sensitive
+paths or options before sharing a diagnostic.
+
+Live execution
+--------------
+
+``factory.create(abstract_error_mode="raise", history_size=None, initial_state=None, initial_vars=None, parameters=None, input_source=None)``
+creates an independent instance. Cold starts allow partial overrides.
+Hot starts require all persistent variables and all declared parameters.
+Provide a state, state path or configuration owned by the same model.
+Bind every declared input at construction as described in :doc:`inputs`.
+``history_size=None`` retains all ordinary cycles, a positive integer
+limits the history and zero disables it. The compiled value mappings
+are read-only snapshots.
+
+* ``cycle`` accepts ordinary input overrides. The underlying source is
+  still read and advanced. A source advancement failure leaves the
+  previous committed state visible and sets ``input_source_error``.
+  Create a new instance to continue. Model expression errors propagate
+  as simulation exceptions.
+* ``bind_step`` and ``run_many`` require zero history and either no
+  inputs or plain numeric constants bound as sources. An object that
+  implements a constant input pattern still has a source lifecycle.
+  Changing the history setting can disable a previously returned binding.
+* ``runtime.bind_step(observe, *, inputs=None, event_choices=())`` returns
+  a callable accepting one tuple. Select one persistent variable or output.
+  The default input order is declaration order. A supplied order must list
+  every input exactly once. Integer columns require a built-in ``int``,
+  float columns a finite built-in ``float`` or ``int``. Booleans are rejected.
+  With a nonempty event table, append a zero-based event slot or ``-1`` for
+  no event. Each choice must be unique. A call after termination returns
+  the last scalar without committing another step.
+* ``runtime.run_many(steps, *, observe=(), record="last", transitions=False)``
+  continues the instance and returns one ``RunResult``. It stops at the
+  first model error or termination. ``factory.pack_steps(steps)`` produces
+  a reusable ``PackedSteps``. After an interrupt, inspect ``cycle_count``
+  to determine the committed prefix.
+* Use one instance per concurrent live execution. A factory and its
+  instances support context management and idempotent ``close()``.
+  Closing a factory prevents new work through that factory. Existing
+  instances retain the library. Closing an instance invalidates its bindings.
+
+Cases and observations
+----------------------
+
+``factory.run_cases(cases, *, observe=(), record="last", transitions=False, on_error="continue")``
+runs independent cases in input order. The caller supplies concrete data.
+There is no built-in case generator or property checker.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Type
+     - Contract
+   * - ``SimulationStep(inputs, events=())``
+     - Complete mapping and ordered events, including duplicates. Use a
+       canonical path or a model-owned event. A mapping alone denotes an
+       event-free row. Use ``{}`` for a model without inputs.
+   * - ``SimulationCase(steps, *, prefix=(), initial_state=None, initial_vars=None, parameters=None)``
+     - A fresh start followed by a prefix and the test segment. An iterable
+       of rows alone uses cold defaults and no prefix.
+   * - ``PackedCases``
+     - ``factory.pack_cases(cases)`` validates the entire input and creates
+       model-specific buffers. ``packed.case(i)`` returns the concrete case.
+       Use ``case.to_dict()`` and ``SimulationCase.from_dict(data)`` for replay.
+   * - ``BatchResult``
+     - Read-only sequence with length, indexing, slicing, iteration and
+       ``first_error``. Indexing materializes that case. An empty batch has
+       length zero. Results can outlive the factory.
+
+``observe`` is a sequence of distinct persistent names, for example
+``("reading",)``. A ``RunResult`` has the following fields.
+
+* ``status`` is ``completed``, ``ended``, ``error`` or ``not_run``. The last
+  means an earlier error stopped the batch under ``on_error="stop"``.
+  The default continues with a fresh start for the next case.
+* ``prefix_committed`` and ``committed`` count successful prefix and test
+  steps separately, including Delta and termination. A prefix that
+  terminates the model leaves the test count at zero.
+* ``last`` holds selected values after the last commit, or the starting
+  values for an empty run. It is ``None`` for failed initialization and
+  unstarted cases. ``record="steps"`` adds read-only test-segment
+  ``columns`` and ``delta_flags``.
+* ``transitions=True`` adds per-cycle ``prefix_transitions`` and
+  ``transitions``. Each ``CommittedTransition`` carries a model-specific
+  ``transition_id`` and optional ``event_id`` and ``event`` path.
+* ``error`` is ``None`` or a ``RunError`` with ``case_index``, ``phase``,
+  ``step_index``, ``kind`` and ``message``. Indices start at zero. Phases
+  are ``init``, ``prefix`` and ``steps``. Initialization has no step index.
+  A continuous run has no case index.
+
+An invalid concrete row raises ``BatchInputError`` during validation, before
+any step runs. Check its case, phase and step indices. Invalid observation
+settings can also raise ``ValueError``. Memory exhaustion, interrupts and
+build failures propagate separately.

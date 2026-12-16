@@ -10,6 +10,9 @@
 
 术语说明：批处理模式（batch mode）、交互命令行（interactive command line）、热启动（hot start）和抽象处理器（abstract handler）在本页首次交接后，后文只使用中文术语。
 
+反复运行一份可信模型时，见 :doc:`compiled_zh`。
+其中介绍如何绑定 Python 反馈循环、从当前状态继续运行，以及单独回放失败用例。
+
 快速命令提醒
 ------------
 

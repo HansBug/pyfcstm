@@ -90,19 +90,19 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
                 self._snapshot = self._read()
         return self._snapshot
 
-    @property
-    def history_size(self):
+    def _get_history_size(self):
         """Maximum number of retained cycles, None for unlimited history."""
         return self._history_size
 
-    @history_size.setter
-    def history_size(self, value):
+    def _set_history_size(self, value):
         self._check()
         if value is not None and (type(value) is not int or value < 0):
             raise ValueError("history_size must be None or a nonnegative integer")
         self._history_size = value
         if hasattr(self, "_session"):
             self._session.enable_fast(self._fast)
+
+    history_size = property(_get_history_size, _set_history_size)
 
     @property
     def cycle_count(self):

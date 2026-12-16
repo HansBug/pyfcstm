@@ -9,6 +9,9 @@ boundaries.  For a first run, see :doc:`../../tutorials/simulation/index`; for
 recipes, see :doc:`../../how_to/simulation/index`; for ordering semantics, see
 :doc:`../../explanations/execution_semantics/index`.
 
+See :doc:`compiled` for the shared runtime interface, optional CPython
+driver, compiler selection and batch result fields.
+
 CLI invocation
 --------------
 

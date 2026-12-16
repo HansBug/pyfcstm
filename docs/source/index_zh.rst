@@ -130,6 +130,7 @@ pyfcstm 遵循三阶段流水线：
     how_to/dsl/index_zh
     how_to/regions/index_zh
     how_to/simulation/index_zh
+    how_to/simulation/compiled_zh
     how_to/simulation/diagnostics_zh
     how_to/inspect/index_zh
     how_to/generation/index_zh
@@ -211,6 +212,7 @@ pyfcstm 遵循三阶段流水线：
     reference/inspect_report/index_zh
     reference/diagnostics_codes/index_zh
     reference/simulation/index_zh
+    reference/simulation/compiled_zh
     reference/simulation/diagnostics_zh
     reference/visualization_options/index_zh
     reference/template_config/index_zh

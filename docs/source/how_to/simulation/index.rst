@@ -10,6 +10,10 @@ simulation task.  For the first guided run, start with
 settings, export formats and Python API boundaries, see
 :doc:`../../reference/simulation/index`.
 
+For repeated simulations with a trusted model, see
+:doc:`compiled`. It shows how to bind a Python feedback loop,
+continue a live instance and replay an independent failing case.
+
 Quick command reminder
 ----------------------
 

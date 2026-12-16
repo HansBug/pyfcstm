@@ -3,6 +3,7 @@
 import ctypes
 import os
 import shutil
+import subprocess
 import sys
 
 import pytest
@@ -47,7 +48,11 @@ def test_custom_compiler_in_unicode_path(sources, tmp_path):
     directory = tmp_path / "工具 chain"
     directory.mkdir()
     compiler = directory / "my cc"
-    compiler.symlink_to(shutil.which("cc"))
+    # Apple's /usr/bin/cc dispatches by argv[0]. Its alias would ask
+    # xcode-select for a tool literally named "my cc".
+    target = (subprocess.check_output(["xcrun", "--find", "clang"], text=True).strip()
+              if sys.platform == "darwin" else shutil.which("cc"))
+    compiler.symlink_to(target)
     spec = CompilerSpec(compiler, compile_options=("-DHELLO=1",),
                         link_options=("-lm",), env={"CC": "broken-cc"})
     built = build_model(sources, spec, tmp_path / "private build")

@@ -5,34 +5,18 @@ import signal
 
 import pytest
 
-from pyfcstm.model import load_state_machine_from_text
 from pyfcstm.simulate import CompiledSimulationFactory
 
 pytestmark = [pytest.mark.native_toolchain, pytest.mark.unittest]
 
-_MODEL = """
-    input int denominator;
-    input float numerator;
-    param int gain = 2;
-    output float reading = 0.0;
-    control int n = 0;
-    state Meter {
-        [*] -> A;
-        state A {
-            during { reading = gain * numerator / denominator; n = n + 1; }
-        }
-        A -> A :: Pulse;
-    }
-"""
 _START = (None, (None, None), (None,))
 _ROW = ((2, 3.0), ())
 _CONTINUOUS = ((None, 0, (_ROW,)),)
 
 
 @pytest.fixture(scope="module")
-def driver_factory(tmp_path_factory):
-    with CompiledSimulationFactory(load_state_machine_from_text(_MODEL),
-                                   cache_dir=tmp_path_factory.mktemp("driver")) as factory:
+def driver_factory(tmp_path_factory, interruptible_meter):
+    with CompiledSimulationFactory(interruptible_meter, cache_dir=tmp_path_factory.mktemp("driver")) as factory:
         yield factory
 
 
@@ -66,7 +50,7 @@ def test_native_busy_while_other_code_runs(library):
     try:
         signal.signal(signal.SIGALRM, signal_handler)
         with pytest.raises(KeyboardInterrupt):
-            signal.setitimer(signal.ITIMER_REAL, 0.002)
+            signal.setitimer(signal.ITIMER_REAL, 0.01)
             session.run_many(packed, (), False, False, False)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)

@@ -67,12 +67,13 @@ def test_no_unordered_events_or_invalid_batch_entries(controller, off, tmp_path)
 
 
 @pytest.mark.skipif(not hasattr(signal, "setitimer"), reason="requires POSIX interval timers")
-def test_interrupt_keeps_committed_prefix_and_releases_workspace(tmp_path, load_case):
-    with CompiledSimulationFactory(load_case("input_calculation"), cache_dir=tmp_path) as factory:
-        rows = [SimulationStep({"pressure": 0.5})] * 131072
+def test_interrupt_keeps_committed_prefix_and_releases_workspace(tmp_path, interruptible_meter):
+    inputs = {"denominator": 2, "numerator": 3.0}
+    with CompiledSimulationFactory(interruptible_meter, cache_dir=tmp_path) as factory:
+        rows = [SimulationStep(inputs)] * 131072
         packed = factory.pack_steps(rows)
         cases = factory.pack_cases([rows])
-        with factory.create(input_source={"pressure": 0}, history_size=0) as rt:
+        with factory.create(input_source=inputs, history_size=0) as rt:
             def interrupt(*args):
                 raise KeyboardInterrupt
 
@@ -80,13 +81,13 @@ def test_interrupt_keeps_committed_prefix_and_releases_workspace(tmp_path, load_
             try:
                 signal.signal(signal.SIGALRM, interrupt)
                 with pytest.raises(KeyboardInterrupt):
-                    signal.setitimer(signal.ITIMER_REAL, 0.001)
+                    signal.setitimer(signal.ITIMER_REAL, 0.01)
                     rt.run_many(packed)
                 assert 0 < rt.cycle_count < len(rows)
                 previous = rt.cycle_count
                 assert rt.vars["samples"] == previous
                 with pytest.raises(KeyboardInterrupt):
-                    signal.setitimer(signal.ITIMER_REAL, 0.001)
+                    signal.setitimer(signal.ITIMER_REAL, 0.01)
                     factory.run_cases(cases)
                 assert rt.cycle_count == previous
             finally:

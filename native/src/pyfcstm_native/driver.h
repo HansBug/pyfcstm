@@ -9,6 +9,7 @@
 
 typedef struct {
     PyObject_HEAD
+    PyObject *weakrefs;
     void *handle;
     const FCModel *api;
 } Library;

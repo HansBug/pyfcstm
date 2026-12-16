@@ -7,8 +7,10 @@ import struct
 import subprocess
 import sys
 import sysconfig
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryFile
 from time import perf_counter
 from types import MappingProxyType
 from typing import Mapping, Optional, Tuple
@@ -44,7 +46,7 @@ class CompilerSpec:
     launcher: Tuple[str, ...]
     compile_options: Tuple[str, ...]
     link_options: Tuple[str, ...]
-    env: Mapping[str, Optional[str]]
+    env: Mapping[str, Optional[str]] = field(repr=False)
 
     def __init__(self, compiler="auto", *, toolchain_file=None, launcher=(),
                  compile_options=(), link_options=(), env=None):
@@ -76,7 +78,7 @@ class BuildRequest:
     ninja: Path
     zig: Optional[Path]
     args: Tuple[str, ...]
-    env: Mapping[str, str]
+    env: Mapping[str, str] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -161,29 +163,72 @@ def resolve(spec) -> BuildRequest:
                         Path(ninja.BIN_DIR) / ("ninja" + suffix), zig, tuple(args), env)
 
 
-def _execute(stage, command, request, compiler):
-    try:
-        result = subprocess.run([str(arg) for arg in command], env=request.env,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    except OSError as error:
-        # OSError: the operating system could not start CMake or Ninja.
-        raise CompiledSimulationBuildError(stage, str(error), compiler) from error
-    if result.returncode:
-        raise CompiledSimulationBuildError(
-            stage, result.stdout[-8192:].decode("utf-8", "replace"), compiler
-        )
+def _wait(tool, pool, timeout):
+    # On Windows a gate keeps the first child from spawning a compiler before
+    # it is part of the job. POSIX process groups exist from the initial exec.
+    if os.name == "nt":
+        from ..._selfcheck._win32 import attach_process
+
+        with tool.process.stdin as gate:
+            tool.job = attach_process(tool.process)
+            gate.write(b"1")
+    # Popen.wait(timeout=...) polls with a backoff of up to 50 ms on POSIX.
+    # Keep the caller interruptible without adding that delay to short builds.
+    return pool.submit(tool.process.wait).result(timeout=timeout)
+
+
+def _execute(stage, command, request, compiler, *, timeout=300):
+    """Bound compiler diagnostics and terminate the entire build on interruption."""
+    from ..._selfcheck._win32 import JobAssignmentError
+    from ..._selfcheck.process import _worker_tree
+
+    argv = [str(arg) for arg in command]
+    posix = os.name != "nt"
+    if not posix:
+        try:
+            os.stat(argv[0])
+        except OSError as error:
+            # OSError: the tool vanished before the Windows launch gate could run it.
+            raise CompiledSimulationBuildError(stage, str(error), compiler) from error
+        argv = [sys.executable, "-I", "-S", "-c",
+                "import sys,subprocess\n"
+                "if sys.stdin.buffer.read(1) == b'1': sys.exit(subprocess.call(sys.argv[1:]))",
+                *argv]
+    with TemporaryFile() as log, ThreadPoolExecutor(max_workers=1) as pool:
+        options = dict(env=request.env, stdout=log, stderr=subprocess.STDOUT,
+                       start_new_session=posix, stdin=subprocess.DEVNULL if posix else subprocess.PIPE)
+        with _worker_tree(argv, options, posix, 0.3) as (tree, spawn_error):
+            if spawn_error is not None:
+                raise CompiledSimulationBuildError(stage, str(spawn_error), compiler) from spawn_error
+            try:
+                status = _wait(tree, pool, timeout)
+            except FutureTimeout as error:
+                # FutureTimeout: the configure or compile process exceeded its deadline.
+                raise CompiledSimulationBuildError(stage, f"timed out after {timeout}s", compiler) from error
+            except (JobAssignmentError, OSError) as error:
+                # JobAssignmentError: Windows refused containment. OSError: pipe or wait failed.
+                raise CompiledSimulationBuildError(stage, str(error), compiler) from error
+        if status:
+            log.seek(max(0, log.seek(0, os.SEEK_END) - 8192))
+            raise CompiledSimulationBuildError(stage, log.read().decode("utf-8", "replace"), compiler)
 
 
 def build_model(sources: Path, spec, build_dir: Path) -> BuiltLibrary:
     """Configure a new private project or build another model in a prepared tree."""
     request = spec if isinstance(spec, BuildRequest) else resolve(spec)
-    before = perf_counter()
+    configured = 0.0
     if not (build_dir / "build.ninja").is_file():
+        before = perf_counter()
+        query = build_dir / ".cmake" / "api" / "v1" / "query"
+        query.mkdir(parents=True, exist_ok=True)
+        (query / "cmakeFiles-v1").touch()
+        (query / "toolchains-v1").touch()
         _execute("configure", [
             request.cmake, "-S", ASSETS, "-B", build_dir, "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_MAKE_PROGRAM:FILEPATH=" + request.ninja.as_posix(),
             "-DFC_SOURCE:PATH=" + sources.absolute().as_posix(), *request.args,
         ], request, spec if not isinstance(spec, BuildRequest) else "CMake")
+        configured = perf_counter() - before
     identity = (build_dir / "identity.txt").read_text(encoding="utf-8").splitlines()
     origin, compiler, args, kind, version, target = identity
     start = perf_counter()
@@ -191,4 +236,4 @@ def build_model(sources: Path, spec, build_dir: Path) -> BuiltLibrary:
     finished = perf_counter()
     path = Path((build_dir / "model-path.txt").read_text(encoding="utf-8"))
     return BuiltLibrary(path, origin, Path(compiler), args, kind, version, target,
-                        start - before, finished - start)
+                        configured, finished - start)

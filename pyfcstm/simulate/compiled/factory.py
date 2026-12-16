@@ -1,15 +1,15 @@
 """Prepare a trusted FCSTM model once and create independent simulators."""
 
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
-from time import perf_counter
-from uuid import uuid4
 
-from ._render import ModelLayout, render_model
-from ._toolchain import BuiltLibrary, CompilerSpec, build_model
+from . import _cache
+from ._render import ModelLayout
+from ._toolchain import BuiltLibrary, CompilerSpec
 from .batch import BatchResult, _Observations, _Packer
 from .errors import CompiledSimulationBuildError
 from .runtime import CompiledSimulationRuntime
@@ -33,16 +33,29 @@ class _Prepared:
     packer: _Packer
 
 
-def _load(built: BuiltLibrary, layout: ModelLayout):
+def _require_driver():
     try:
         from pyfcstm_native import _driver
+        return _driver
     except ImportError as error:
         # ImportError: the optional Python extension or one of its dependencies is absent.
         raise CompiledSimulationBuildError(
             "load", "Install the matching pyfcstm[native] or pyfcstm[compiled] package"
         ) from error
+
+
+def _load(built: BuiltLibrary, layout: ModelLayout):
+    _driver = _require_driver()
     try:
-        return _driver.open_model(str(built.path), layout.key, layout.digest)
+        if os.name == "nt":
+            # Windows locks the image until the final session releases it.
+            return _driver.open_model(str(built.path), layout.key, layout.digest)
+        # A truncated file still mapped on POSIX can cause SIGBUS. Map a
+        # verified private copy, immediately unlinking it after dlopen.
+        with TemporaryDirectory(dir=str(built.path.parent)) as temp:
+            image = Path(temp) / built.path.name
+            shutil.copyfile(str(built.path), str(image))
+            return _driver.open_model(str(image), layout.key, layout.digest)
     except (OSError, ImportError) as error:
         # OSError: host loader rejected the image. ImportError: bad model symbol or identity.
         raise CompiledSimulationBuildError("load", str(error), built.compiler) from error
@@ -66,21 +79,12 @@ class CompiledSimulationFactory:
         self._closed = False
 
     def _build(self):
-        from dataclasses import replace
-
-        self.cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=str(self.cache_dir)) as folder:
-            root = Path(folder)
-            before = perf_counter()
-            layout = render_model(self.state_machine, root / "sources")
-            rendered = perf_counter() - before
-            built = build_model(root / "sources", self.compiler, root / "build")
-            destination = self.cache_dir / (uuid4().hex + built.path.suffix)
-            os.replace(built.path, destination)
-            built = replace(built, path=destination)
-        before = perf_counter()
-        library = _load(built, layout)
-        info = BuildInfo(built, "miss", rendered, perf_counter() - before)
+        _require_driver()
+        layout, rendered, result = _cache.prepare(
+            self.state_machine, self.compiler, self.cache_dir, _load
+        )
+        built, library, status, load_seconds = result
+        info = BuildInfo(built, status, rendered, load_seconds)
         return _Prepared(layout, library, info, _Packer(self.state_machine, layout))
 
     def _get(self):

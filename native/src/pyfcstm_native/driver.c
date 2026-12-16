@@ -14,6 +14,7 @@ static PyTypeObject SessionType = {PyVarObject_HEAD_INIT(NULL, 0)};
 
 static void library_dealloc(Library *self)
 {
+    if (self->weakrefs) PyObject_ClearWeakRefs((PyObject *)self);
     if (self->handle) {
 #ifdef _WIN32
         FreeLibrary((HMODULE)self->handle);
@@ -61,6 +62,7 @@ static PyObject *open_model(PyObject *unused, PyObject *args)
     if (!PyArg_ParseTuple(args, "Uss", &filename, &key, &layout)) return NULL;
     library = PyObject_New(Library, &LibraryType);
     if (!library) return NULL;
+    library->weakrefs = NULL;
     library->handle = NULL;
     load = load_entry(library, filename);
     if (!load) {
@@ -298,6 +300,7 @@ PyMODINIT_FUNC PyInit__driver(void)
     LibraryType.tp_name = "pyfcstm_native.Library";
     LibraryType.tp_basicsize = sizeof(Library);
     LibraryType.tp_flags = Py_TPFLAGS_DEFAULT;
+    LibraryType.tp_weaklistoffset = offsetof(Library, weakrefs);
     LibraryType.tp_methods = library_methods;
     LibraryType.tp_dealloc = (destructor)library_dealloc;
     SessionType.tp_name = "pyfcstm_native.Session";

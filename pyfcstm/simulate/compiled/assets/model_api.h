@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FC_MODEL_ABI 2u
+#define FC_MODEL_ABI 3u
 #define FC_OBSERVE 1u
 #define FC_NOMEM (-1)
 #define FC_OVERFLOW (-2)
@@ -25,6 +25,14 @@ typedef union { int64_t i; double d; } FCValue;
 typedef struct { size_t offset; char type; } FCField;
 typedef struct { int32_t transition, event; } FCTaken;
 
+/* Owned by the generated model. A driver may read the committed entries
+ * until the next operation on this state. Only the model resizes them. */
+typedef struct {
+    FCTaken *items;
+    size_t size, capacity;
+    int failed;
+} FCJournal;
+
 typedef struct {
     const char *position;
     const FCValue *vars, *params;
@@ -37,6 +45,7 @@ typedef struct {
     /* Views into the template state, valid for the same lifetime as vars. */
     const unsigned char *ended;
     const int *delta, *has_inputs, *started;
+    FCJournal journal;
 } FCState;
 
 typedef struct {
@@ -54,7 +63,6 @@ typedef struct {
     /* A successful observed step can be undone until the next advance. */
     void (*restore)(FCState *);
     size_t (*position)(FCState *, char *, size_t);
-    size_t (*observations)(FCState *, const FCTaken **);
     const char *(*error)(FCState *, int32_t *);
 } FCModel;
 

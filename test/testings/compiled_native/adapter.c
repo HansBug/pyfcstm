@@ -25,7 +25,6 @@ int main(void)
     int32_t event = 0, kind;
     size_t offsets[4] = {0, 0, 1, 1};
     char text[128];
-    const FCTaken *transitions;
     FCJournal full = {NULL, SIZE_MAX, SIZE_MAX, 0};
 
     refuse = 1;
@@ -47,8 +46,9 @@ int main(void)
     REQUIRE(api->advance(state, NULL, 0, rows + 2, FC_OBSERVE) == 1);
     REQUIRE(*state->delta && state->count == 1);
     REQUIRE(api->advance(state, NULL, 0, rows, FC_OBSERVE) == 1);
-    REQUIRE(api->observations(state, &transitions) == 1);
+    REQUIRE(state->journal.size == 1 && state->journal.items);
     api->restore(state);
+    REQUIRE(!state->journal.size);
     REQUIRE(*state->delta && state->count == 1);
     REQUIRE(api->advance(state, NULL, 0, rows, 0) == 1);
     REQUIRE(api->advance(state, NULL, 0, rows + 2, 0) == 0);
@@ -63,7 +63,7 @@ int main(void)
     REQUIRE(api->start(state, &hot));
     REQUIRE(api->replay(state, &event, NULL, rows, 0, 1) == 1 && state->count == 1);
     REQUIRE(api->advance(state, &event, 1, rows, FC_OBSERVE) == 1 && *state->ended);
-    REQUIRE(api->observations(state, &transitions) == 1);
+    REQUIRE(state->journal.size == 1 && state->journal.items);
     hot.position = "Unknown";
     REQUIRE(!api->start(state, &hot));
     api->destroy(state);

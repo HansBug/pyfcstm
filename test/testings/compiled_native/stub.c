@@ -44,6 +44,8 @@ static int advance(FCState *state, const int32_t *ids, size_t n, const FCValue *
 {
     if (mode == COUNT_OVERFLOW) return FC_OVERFLOW;
     if (mode == FAIL_STEP) return 0;
+    state->journal.items = taken;
+    state->journal.size = mode == TOO_MANY_TRANSITIONS ? SIZE_MAX : mode == MANY_TRANSITIONS ? 100 : 1;
     state->count++;
     return 1;
 }
@@ -66,13 +68,6 @@ static size_t position(FCState *state, char *buffer, size_t size)
     return 1;
 }
 
-static size_t observations(FCState *state, const FCTaken **items)
-{
-    *items = taken;
-    if (mode == TOO_MANY_TRANSITIONS) return SIZE_MAX;
-    return mode == MANY_TRANSITIONS ? 100 : 1;
-}
-
 static const char *error(FCState *state, int32_t *kind) { *kind = 0; return NULL; }
 
 FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void)
@@ -80,7 +75,7 @@ FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void)
     static FCModel api = {
         FC_MODEL_ABI, sizeof(FCModel), "stub", "field", 1, 0, 0, 0,
         &field, NULL, NULL, create, destroy, start, advance, replay, restore,
-        position, observations, error
+        position, error
     };
     if (mode == NO_API) return NULL;
     api.abi = mode == ABI ? 0 : FC_MODEL_ABI;

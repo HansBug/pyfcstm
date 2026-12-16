@@ -43,35 +43,34 @@ int main(void) {
     FCValue values[1] = {{0}}, row[1] = {{0}};
     uint8_t mask[1] = {0};
     FCStart options = {NULL, values, NULL, mask, NULL};
-    const FCTaken *taken;
     int32_t go = 0;
     assert(s && api->start(s, &options) > 0);
     assert(!*s->started && !*s->ended && !*s->has_inputs);
     assert(api->advance(s, NULL, 0, row, FC_OBSERVE) > 0);
     assert(*s->delta && s->count == 1);
-    assert(!api->observations(s, &taken));
+    assert(!s->journal.size);
     row[0].i = 1;
     assert(api->advance(s, NULL, 0, row, FC_OBSERVE) > 0);
-    assert(!*s->delta && api->observations(s, &taken) == 2);
+    assert(!*s->delta && s->journal.size == 2);
     assert(*s->started && !*s->ended && *s->has_inputs);
-    assert(taken[0].event == -1 && taken[1].event == -1);
+    assert(s->journal.items[0].event == -1 && s->journal.items[1].event == -1);
     row[0].i = 0;
     assert(api->advance(s, &go, 1, row, FC_OBSERVE) == 0);
-    assert(s->count == 2 && !api->observations(s, &taken));
+    assert(s->count == 2 && !s->journal.size);
     {
         int32_t code;
         assert(api->error(s, &code) && code == FC_DIVISION_BY_ZERO);
     }
     row[0].i = 2;
     assert(api->advance(s, &go, 1, row, FC_OBSERVE) > 0);
-    assert(api->observations(s, &taken) == 2);
-    assert(taken[0].event == go && taken[1].event == go);
-    assert(taken[0].transition != taken[1].transition);
+    assert(s->journal.size == 2);
+    assert(s->journal.items[0].event == go && s->journal.items[1].event == go);
+    assert(s->journal.items[0].transition != s->journal.items[1].transition);
     api->restore(s);
     assert(*s->started && !*s->delta && !*s->ended && *s->has_inputs);
-    assert(s->count == 2 && !api->observations(s, &taken));
+    assert(s->count == 2 && !s->journal.size);
     assert(api->advance(s, &go, 1, row, 0) > 0);
-    assert(!api->observations(s, &taken));
+    assert(!s->journal.size);
     api->destroy(s);
     return 0;
 }

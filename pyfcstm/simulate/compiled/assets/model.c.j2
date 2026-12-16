@@ -6,12 +6,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct {
-    FCTaken *items;
-    size_t size, capacity;
-    int failed;
-} FCJournal;
-
 static void fc_note(FCJournal *journal, int transition, int event)
 {
     if (journal->size == journal->capacity) {
@@ -45,7 +39,6 @@ static void fc_note(FCJournal *journal, int transition, int event)
 typedef struct {
     FCState state;
     {{ M }} machine;
-    FCJournal journal;
     {{ M }}Inputs previous;
     int started, had_inputs, delta;
 } FCSession;
@@ -69,7 +62,7 @@ static FCState *fc_create(void)
 static void fc_destroy(FCState *state)
 {
     FCSession *s = (FCSession *)state;
-    free(s->journal.items);
+    free(state->journal.items);
     free(s);
 }
 
@@ -79,7 +72,7 @@ static int fc_start(FCState *state, const FCStart *start)
     {{ M }}InitOptions options;
     int ok;
     state->count = 0;
-    s->journal.size = 0;
+    state->journal.size = 0;
     memset(&options, 0, sizeof(options));
 {% for item in model.persistent_variables.values() %}
     options.vars.{{ item.name | to_c_identifier }} = start->vars[{{ loop.index0 }}].{{ member(item) }};
@@ -112,7 +105,7 @@ static void fc_restore(FCState *state)
     p->has_last_inputs = s->had_inputs;
     p->delta = s->delta;
     --state->count;
-    s->journal.size = 0;
+    state->journal.size = 0;
 }
 
 static int fc_tick(FCSession *s, const int32_t *events, size_t n, const FCValue *row)
@@ -132,25 +125,25 @@ static int fc_advance(FCState *state, const int32_t *events, size_t n,
     _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
     int previous = p->delta;
     if (state->count == UINT64_MAX) return FC_OVERFLOW;
-    s->journal.size = 0;
+    state->journal.size = 0;
     if (flags & FC_OBSERVE) {
         s->started = p->started;
         s->previous = p->last_inputs;
         s->had_inputs = p->has_last_inputs;
         s->delta = previous;
-        s->journal.failed = 0;
-        p->hook_user_data = &s->journal;
+        state->journal.failed = 0;
+        p->hook_user_data = &state->journal;
     } else {
         p->hook_user_data = NULL;
     }
     if (!fc_tick(s, events, n, row)) {
         p->delta = previous;
-        s->journal.size = 0;
+        state->journal.size = 0;
         return 0;
     }
     ++state->count;
-    if (p->delta) s->journal.size = 0;
-    if ((flags & FC_OBSERVE) && s->journal.failed) {
+    if (p->delta) state->journal.size = 0;
+    if ((flags & FC_OBSERVE) && state->journal.failed) {
         fc_restore(state);
         return FC_NOMEM;
     }
@@ -169,7 +162,7 @@ static int fc_replay(FCState *state, const int32_t *ids, const size_t *offsets,
     size_t begin = row;
     int ok = 1;
     if (end - row > UINT64_MAX - state->count) return FC_OVERFLOW;
-    s->journal.size = 0;
+    state->journal.size = 0;
     p->hook_user_data = NULL;
     for (; row < end && !p->ctx.ended; ++row) {
         size_t first = offsets ? offsets[row] : 0;
@@ -191,13 +184,6 @@ static size_t fc_position(FCState *state, char *buffer, size_t size)
     {{ M }}Configuration cfg;
     if (!{{ M }}_get_configuration(&s->machine, &cfg)) return 0;
     return {{ M }}_configuration_format(&cfg, buffer, size);
-}
-
-static size_t fc_observations(FCState *state, const FCTaken **items)
-{
-    FCSession *s = (FCSession *)state;
-    *items = s->journal.items;
-    return s->journal.size;
 }
 
 static const char *fc_error(FCState *state, int32_t *kind)
@@ -222,7 +208,7 @@ static const FCModel fc_api = {
     {{ model.inputs | length }}, {{ event_paths(model) | length }},
     fc_vars, fc_params, fc_inputs,
     fc_create, fc_destroy, fc_start, fc_advance, fc_replay, fc_restore,
-    fc_position, fc_observations, fc_error
+    fc_position, fc_error
 };
 
 FC_MODEL_PUBLIC const FCModel *pyfcstm_model_api(void) { return &fc_api; }

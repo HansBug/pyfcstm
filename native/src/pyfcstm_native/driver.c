@@ -221,8 +221,8 @@ static PyObject *position(Session *self)
 
 static PyObject *observations(Session *self)
 {
-    const FCTaken *taken;
-    size_t i, count = self->library->api->observations(self->state, &taken);
+    const FCTaken *taken = self->state->journal.items;
+    size_t i, count = self->state->journal.size;
     PyObject *items = PyTuple_New((Py_ssize_t)count);
     if (!items) return NULL;
     for (i = 0; i < count; ++i) {

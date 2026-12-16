@@ -17,8 +17,8 @@ typedef struct {
 static int save_transitions(Run *run, size_t row)
 {
     Results *out = run->out;
-    const FCTaken *items;
-    size_t n = run->api->observations(run->state, &items);
+    const FCTaken *items = run->state->journal.items;
+    size_t n = run->state->journal.size;
     size_t limit = (size_t)PY_SSIZE_T_MAX / sizeof(FCTaken);
     if (n > limit - out->size) return FC_NOMEM;
     if (out->size + n > out->capacity) {

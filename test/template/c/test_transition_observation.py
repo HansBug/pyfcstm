@@ -1,8 +1,7 @@
 """Exercise the optional C observer with a real two-pass generated machine."""
 
-import os
-import shutil
 import subprocess
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -36,6 +35,7 @@ def test_only_committed_transitions_are_visible(tmp_path):
     render_model(model, tmp_path)
     (tmp_path / "check.c").write_text(r"""
 #include "model_api.h"
+#undef NDEBUG
 #include <assert.h>
 int main(void) {
     const FCModel *api = pyfcstm_model_api();
@@ -75,10 +75,18 @@ int main(void) {
     return 0;
 }
 """, encoding="utf-8")
-    binary = tmp_path / ("check.exe" if os.name == "nt" else "check")
-    if os.name == "nt" and shutil.which("cl"):
-        command = ["cl", "/nologo", "/std:c11", "model.c", "check.c", "/Fe:check.exe"]
-    else:
-        command = ["cc", "-std=c99", "model.c", "check.c", "-lm", "-o", str(binary)]
-    subprocess.run(command, cwd=str(tmp_path), check=True)
-    subprocess.run([str(binary)], cwd=str(tmp_path), check=True)
+    (tmp_path / "CMakeLists.txt").write_text("""
+cmake_minimum_required(VERSION 3.15)
+project(TransitionObservation LANGUAGES C)
+add_executable(observer model.c check.c)
+set_property(TARGET observer PROPERTY C_STANDARD 11)
+if(NOT WIN32)
+    target_link_libraries(observer PRIVATE m)
+endif()
+enable_testing()
+add_test(NAME transitions COMMAND observer)
+""", encoding="utf-8")
+    with TemporaryDirectory() as build:
+        subprocess.run(["cmake", "-S", str(tmp_path), "-B", build, "-DCMAKE_BUILD_TYPE=Release"], check=True)
+        subprocess.run(["cmake", "--build", build, "--config", "Release"], check=True)
+        subprocess.run(["ctest", "-C", "Release", "--output-on-failure"], cwd=build, check=True)

@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.28...3.31)
+project(SimulationControls C)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter Development.Module)
+Python3_add_library(_control MODULE WITH_SOABI "${SOURCE}/direct.c")
+
+function(native_options name)
+    if(MSVC OR CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        set_property(TARGET ${name} PROPERTY C_STANDARD 11)
+        target_compile_options(${name} PRIVATE /O2 /fp:precise /utf-8)
+    else()
+        set_property(TARGET ${name} PROPERTY C_STANDARD 99)
+        target_compile_options(${name} PRIVATE -O3 -g0 -ffp-contract=off -fno-strict-aliasing -fvisibility=hidden)
+    endif()
+    if(NOT WIN32)
+        target_link_libraries(${name} PRIVATE m)
+    endif()
+    set_target_properties(${name} PROPERTIES C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/${name}.txt" CONTENT "$<TARGET_FILE:${name}>")
+endfunction()
+
+native_options(_control)

@@ -92,6 +92,7 @@ static int fc_start(FCState *state, const FCStart *start)
     } else {
         ok = {{ M }}_init_with_options(&s->machine, &options);
     }
+    state->started = start->position != NULL;
     if (ok) state->ended = {{ M }}_is_ended(&s->machine);
     return ok;
 }
@@ -103,7 +104,7 @@ static void fc_restore(FCState *state)
     FCSession *s = (FCSession *)state;
     _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
     p->ctx = p->snapshot;
-    p->started = s->started;
+    state->started = p->started = s->started;
     p->last_inputs = s->previous;
     state->ended = p->ctx.ended;
     state->has_inputs = p->has_last_inputs = s->had_inputs;
@@ -140,6 +141,7 @@ static int fc_advance(FCState *state, const int32_t *events, size_t n,
         return 0;
     }
     ++state->count;
+    state->started = p->started;
     state->delta = p->delta;
     state->ended = p->ctx.ended;
     state->has_inputs = 1;

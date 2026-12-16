@@ -1,0 +1,106 @@
+{% set M = machine_class_name(model) -%}
+{% set watched = ((model.output_variables.values() | list) or (model.persistent_variables.values() | list))[0] -%}
+{% set n = model.inputs | length -%}
+{% set e = event_paths(model) | length -%}
+/* Control: one module per model. Compile column positions into the CPython
+ * function. The controller has no dynamic model API or production driver.
+ */
+#define PY_SSIZE_T_CLEAN
+#include <Python.h>
+#include "machine.c"
+
+static {{ M }} state;
+static unsigned long long count;
+
+static PyObject *failure(void)
+{
+    PyErr_SetString(PyExc_RuntimeError, {{ M }}_last_error(&state));
+    return NULL;
+}
+
+static PyObject *reset(PyObject *self, PyObject *unused)
+{
+    if (!{{ M }}_init(&state)) return failure();
+    count = 0;
+    Py_RETURN_NONE;
+}
+
+static PyObject *step(PyObject *self, PyObject *row)
+{
+    {{ M }}Inputs input = {0};
+    const {{ M }}Vars *vars;
+    {{ M }}EventId event = -1;
+    PyObject *value;
+    if (!PyTuple_CheckExact(row) || PyTuple_GET_SIZE(row) != {{ n + (1 if e else 0) }}) {
+        PyErr_SetString(PyExc_ValueError, "Wrong row width");
+        return NULL;
+    }
+{% for item in model.inputs.values() %}
+{% set field = item.name | readonly_value_identifier %}
+    value = PyTuple_GET_ITEM(row, {{ loop.index0 }});
+{% if item.type == "int" %}
+    if (!PyLong_CheckExact(value)) goto invalid;
+    input.{{ field }} = PyLong_AsLongLong(value);
+    if (input.{{ field }} == -1 && PyErr_Occurred()) return NULL;
+{% else %}
+    if (!PyFloat_CheckExact(value) && !PyLong_CheckExact(value)) goto invalid;
+    input.{{ field }} = PyFloat_AsDouble(value);
+    if (input.{{ field }} == -1.0 && PyErr_Occurred()) return NULL;
+    if (!Py_IS_FINITE(input.{{ field }})) goto invalid;
+{% endif %}
+{% endfor %}
+{% if e %}
+    value = PyTuple_GET_ITEM(row, {{ n }});
+    if (!PyLong_CheckExact(value)) goto invalid;
+    {
+        Py_ssize_t choice = PyLong_AsSsize_t(value);
+        if (choice == -1 && PyErr_Occurred()) return NULL;
+        if (choice < -1 || choice >= {{ e }}) goto invalid;
+        event = (int)choice;
+    }
+{% endif %}
+    if (!{{ M }}_is_ended(&state)) {
+        if (count == UINT64_MAX) goto invalid;
+        if (!{{ M }}_cycle_with_inputs(&state, event < 0 ? NULL : &event, event >= 0, &input))
+            return failure();
+        ++count;
+    }
+    vars = {{ M }}_vars(&state);
+    return {{ "PyLong_FromLongLong" if watched.type == "int" else "PyFloat_FromDouble" }}(vars->{{ watched.name | to_c_identifier }});
+invalid:
+    PyErr_SetString(PyExc_ValueError, "Invalid benchmark input");
+    return NULL;
+}
+
+static PyObject *snapshot(PyObject *self, PyObject *unused)
+{
+    const {{ M }}Vars *vars = {{ M }}_vars(&state);
+    {{ M }}Configuration position;
+    char text[4096] = {0};
+    if (!{{ M }}_is_ended(&state)) {
+        if (!{{ M }}_get_configuration(&state, &position)) return failure();
+        if ({{ M }}_configuration_format(&position, text, sizeof(text)) >= sizeof(text)) {
+            PyErr_SetString(PyExc_ValueError, "Benchmark configuration too long");
+            return NULL;
+        }
+    }
+    return Py_BuildValue("(Ksi({% for item in model.persistent_variables.values() %}{{ 'L' if item.type == 'int' else 'd' }}{% endfor %}))",
+                         count, text, {{ M }}_last_cycle_was_delta(&state)
+{% for item in model.persistent_variables.values() %}
+                         , ({{ 'long long' if item.type == 'int' else 'double' }})vars->{{ item.name | to_c_identifier }}
+{% endfor %}
+    );
+}
+
+static PyMethodDef methods[] = {
+    {"reset", reset, METH_NOARGS, NULL},
+    {"step", step, METH_O, NULL},
+    {"snapshot", snapshot, METH_NOARGS, NULL},
+    {NULL}
+};
+
+static struct PyModuleDef control = {
+    PyModuleDef_HEAD_INIT, "_control", NULL, -1, methods
+};
+
+PyMODINIT_FUNC PyInit__control(void) { return PyModule_Create(&control); }

@@ -1,9 +1,9 @@
 """Transactional single-cycle API over a generated simulation library."""
 
 from types import MappingProxyType
-from typing import NamedTuple, Optional
+from typing import Mapping, NamedTuple, Optional
 
-from ...model import Configuration
+from ...model import Configuration, Event
 from ...model.configuration import _lookup
 from ..base import SimulationRuntimeBase
 from ..inputs import _InputSources
@@ -41,7 +41,7 @@ def _configuration(model, text, cold):
 class CompiledSimulationRuntime(SimulationRuntimeBase):
     """One independent simulation. Use CompiledSimulationFactory.create to construct it."""
 
-    capabilities = frozenset({"history", "input_sources", "multi_event", "short_events"})
+    _common = frozenset({"history", "input_sources", "multi_event", "short_events"})
 
     def __init__(self, model, prepared, abstract_error_mode, history_size, initial_state,
                  initial_vars, parameters, input_source):
@@ -52,18 +52,23 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         self._layout = prepared.layout
         self._events = {name: index for index, name in enumerate(self._layout.events)}
         self._sources = _InputSources(model.inputs, input_source)
+        self._constants = not self._layout.input_names or (
+            isinstance(input_source, Mapping)
+            and all(type(input_source[key]) in (int, float) for key in self._layout.input_names)
+        )
         self._closed = self._advancing = False
         self.history = []
         self.history_size = history_size
         start = start_options(model, self._layout, initial_state, initial_vars, parameters)
         self._session = prepared.library.create(start)
-        self._snapshot = self._read(cold=initial_state is None)
+        self._session.enable_fast(self._fast)
+        self._snapshot = self._read()
 
-    def _read(self, cold=False):
-        count, delta, text, values, params, inputs, taken = self._session.snapshot()
+    def _read(self):
+        count, delta, started, text, values, params, inputs, taken = self._session.snapshot()
         layout = self._layout
         return _Snapshot(
-            count, bool(delta), _configuration(self.state_machine, text, cold),
+            count, bool(delta), _configuration(self.state_machine, text, not started),
             _mapping(layout.variable_names, values),
             _mapping(layout.parameter_names, params),
             None if inputs is None else _mapping(layout.input_names, inputs),
@@ -93,6 +98,8 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         if value is not None and (type(value) is not int or value < 0):
             raise ValueError("history_size must be None or a nonnegative integer")
         self._history_size = value
+        if hasattr(self, "_session"):
+            self._session.enable_fast(self._fast)
 
     @property
     def cycle_count(self):
@@ -173,6 +180,47 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
 
     register_handlers_from_object = register_abstract_handler
 
+    @property
+    def _fast(self):
+        return self.history_size == 0 and self._constants and not self._closed
+
+    @property
+    def capabilities(self):
+        """The observations and execution modes currently available."""
+        if self._fast and self._layout.variable_names:
+            return self._common | {"bind_step"}
+        return self._common
+
+    def bind_step(self, observe, *, inputs=None, event_choices=()):
+        """Bind one scalar result and a complete input permutation.
+
+        The returned function takes a tuple. If event choices were provided,
+        append a zero-based choice index or -1 for a cycle with no event.
+        """
+        self._check()
+        if "bind_step" not in self.capabilities:
+            raise UnsupportedSimulationFeature(
+                "bind_step requires history_size=0, numeric constant sources and a persistent variable"
+            )
+        layout = self._layout
+        names = layout.input_names if inputs is None else tuple(inputs)
+        if len(names) != len(layout.input_names) or set(names) != set(layout.input_names):
+            raise ValueError("inputs must be a permutation of all declared inputs")
+        choices = tuple(self._event_index(event) for event in event_choices)
+        if len(choices) != len(set(choices)):
+            raise ValueError("event_choices must not repeat events")
+        return self._session.bind(
+            layout.variable_names.index(observe),
+            tuple(layout.input_names.index(name) for name in names), choices
+        )
+
+    def _event_index(self, event):
+        if isinstance(event, Event):
+            event = self._resolve_model_event(event).path_name
+        if not isinstance(event, str) or event not in self._events:
+            raise ValueError("Use canonical event paths or model events, or use cycle for short names")
+        return self._events[event]
+
     def _history(self, snapshot, events):
         if self.history_size == 0:
             return []
@@ -196,6 +244,7 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         committed = False
         try:
             self._advancing = True
+            self._session.enable_fast(False)
             objects, _ = self._normalize_events(events)
             names = tuple(event.path_name for event in objects)
             ids = tuple(self._events[name] for name in names)
@@ -219,6 +268,7 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         finally:
             self._session.finish(committed)
             self._advancing = False
+            self._session.enable_fast(self._fast)
 
     def close(self):
         """Release this session. Calling close again has no effect."""

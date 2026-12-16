@@ -34,7 +34,7 @@ typedef struct {
 typedef struct {
     const void *vars, *params, *inputs;
     uint64_t count;
-    int32_t ended, delta, has_inputs;
+    int32_t ended, delta, has_inputs, started;
 } FCState;
 
 typedef struct {

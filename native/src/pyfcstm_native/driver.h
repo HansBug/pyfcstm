@@ -30,6 +30,8 @@ int fc_row(const FCModel *api, PyObject *row, FCValue *values);
 int fc_events(const FCModel *api, PyObject *items, int32_t *ids);
 PyObject *fc_execution_error(const FCModel *api, FCState *state, int status);
 int fc_available(Session *self);
+int fc_init_binding(void);
+PyObject *fc_bind(Session *session, PyObject *args);
 PyObject *fc_values(const FCField *fields, size_t n, const void *base);
 
 static inline FCValue fc_read(const void *base, FCField field)

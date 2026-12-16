@@ -184,6 +184,13 @@ static PyObject *session_finish(Session *self, PyObject *commit)
     Py_RETURN_NONE;
 }
 
+static PyObject *enable_fast(Session *self, PyObject *flag)
+{
+    if (!fc_available(self)) return NULL;
+    self->fast = flag == Py_True;
+    Py_RETURN_NONE;
+}
+
 static PyObject *session_count(Session *self, void *unused)
 {
     if (!fc_available(self)) return NULL;
@@ -242,7 +249,7 @@ static PyObject *snapshot(Session *self, PyObject *unused)
     inputs = params ? fc_values(api->inputs, api->ninputs, s->inputs) : NULL;
     events = inputs ? observations(self) : NULL;
     if (events) {
-        result = Py_BuildValue("(KiOOOOO)", (unsigned long long)s->count, s->delta,
+        result = Py_BuildValue("(KiiOOOOO)", (unsigned long long)s->count, s->delta, s->started,
                                text, values, params, s->has_inputs ? inputs : Py_None, events);
     }
     Py_XDECREF(events);
@@ -260,6 +267,8 @@ static PyMethodDef library_methods[] = {
 };
 
 static PyMethodDef session_methods[] = {
+    {"bind", (PyCFunction)fc_bind, METH_VARARGS, NULL},
+    {"enable_fast", (PyCFunction)enable_fast, METH_O, NULL},
     {"begin", (PyCFunction)session_begin, METH_VARARGS, NULL},
     {"finish", (PyCFunction)session_finish, METH_O, NULL},
     {"snapshot", (PyCFunction)snapshot, METH_NOARGS, NULL},
@@ -295,5 +304,6 @@ PyMODINIT_FUNC PyInit__driver(void)
     SessionType.tp_getset = session_properties;
     SessionType.tp_dealloc = (destructor)session_dealloc;
     if (PyType_Ready(&LibraryType) < 0 || PyType_Ready(&SessionType) < 0) return NULL;
+    if (fc_init_binding() < 0) return NULL;
     return PyModule_Create(&driver_module);
 }

@@ -128,3 +128,20 @@ def test_failure_and_delta_keep_the_previous_state(tmp_path, load_case):
             assert step((0,)) == 0 and rt.last_cycle_was_delta
             assert rt.configuration == initial and rt.cycle_count == 1
             assert step((1,)) == 0 and not rt.last_cycle_was_delta
+
+
+def test_repeated_choices_survive_invalid_rows_and_binding_switches(factory, off):
+    with factory.create(input_source=off, history_size=0) as rt:
+        first = rt.bind_step("motor", event_choices=("Controller.Start", "Controller.Stop"))
+        reversed_slots = rt.bind_step("motor", event_choices=("Controller.Stop", "Controller.Start"))
+        assert first((0, 0, -1)) == first((0, 0, -1)) == 0
+        assert first((0, 1, 0)) == 0
+        assert first((0, 1, 0)) == 1
+        assert reversed_slots((0, 1, 0)) == 0
+        with pytest.raises(TypeError):
+            first((0, 1, False))
+        assert first((0, 1, 0)) == 0
+        assert first((0, 1, -1)) == 1
+        assert first((0, 1, -1)) == 1
+        assert reversed_slots((0, 1, 0)) == 0
+        assert rt.cycle_count == 9

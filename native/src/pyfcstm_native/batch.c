@@ -43,7 +43,7 @@ static int observed(Run *run, const Case *item, size_t row, size_t end)
     const FCModel *api = run->api;
     Results *out = run->out;
     size_t i;
-    for (; row < end && !run->state->ended; ++row) {
+    for (; row < end && !*run->state->ended; ++row) {
         size_t at = packet->offsets[row];
         int ok = api->advance(run->state, packet->events + at, packet->offsets[row + 1] - at,
                               packet->inputs + row * api->ninputs, out->offsets ? FC_OBSERVE : 0);
@@ -53,7 +53,7 @@ static int observed(Run *run, const Case *item, size_t row, size_t end)
             return FC_NOMEM;
         }
         if (out->deltas && row >= item->steps) {
-            out->deltas[row] = (uint8_t)run->state->delta;
+            out->deltas[row] = (uint8_t)*run->state->delta;
             for (i = 0; i < out->width; ++i)
                 out->columns[i * out->nrows + row] = fc_read(run->state->vars, out->fields[i]);
         }
@@ -98,7 +98,7 @@ static int chunk(Run *run)
             result->status = COMPLETED;
         }
         row = item->begin + result->prefix + result->steps;
-        if (!state->ended && row < item->end) {
+        if (!*state->ended && row < item->end) {
             end = row + (item->end - row < budget ? item->end - row : budget);
             before = state->count;
             if (out->deltas || out->offsets) {
@@ -115,11 +115,11 @@ static int chunk(Run *run)
             if (!ok) {
                 int phase = row < item->steps ? PREFIX_PHASE : STEPS_PHASE;
                 if (fail_case(run, result, phase) < 0) return FC_NOMEM;
-            } else if (row < item->end && !state->ended) {
+            } else if (row < item->end && !*state->ended) {
                 return 1;
             }
         }
-        if (state->ended) result->status = ENDED;
+        if (*state->ended) result->status = ENDED;
         for (i = 0; i < out->width; ++i)
             out->last[run->index * out->width + i] = fc_read(state->vars, out->fields[i]);
 next:

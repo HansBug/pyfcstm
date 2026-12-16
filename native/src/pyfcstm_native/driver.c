@@ -205,7 +205,7 @@ static PyObject *position(Session *self)
     size_t size;
     char *buffer;
     PyObject *text;
-    if (self->state->ended) Py_RETURN_NONE;
+    if (*self->state->ended) Py_RETURN_NONE;
     size = api->position(self->state, NULL, 0);
     if (!size || size >= (size_t)PY_SSIZE_T_MAX) {
         PyErr_SetString(PyExc_ValueError, "Cannot format native configuration");
@@ -251,8 +251,8 @@ static PyObject *snapshot(Session *self, PyObject *unused)
     inputs = params ? fc_values(api->inputs, api->ninputs, s->inputs) : NULL;
     events = inputs ? observations(self) : NULL;
     if (events) {
-        result = Py_BuildValue("(KiiOOOOO)", (unsigned long long)s->count, s->delta, s->started,
-                               text, values, params, s->has_inputs ? inputs : Py_None, events);
+        result = Py_BuildValue("(KiiOOOOO)", (unsigned long long)s->count, *s->delta, *s->started,
+                               text, values, params, *s->has_inputs ? inputs : Py_None, events);
     }
     Py_XDECREF(events);
     Py_XDECREF(inputs);

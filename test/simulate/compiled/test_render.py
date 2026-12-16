@@ -41,3 +41,19 @@ def test_zero_and_wide_layouts(tmp_path, width):
     assert not layout.variable_names and not layout.output_names
     assert not layout.parameter_names and not layout.events
     assert "#define FC_MODEL_KEY" in (tmp_path / "stamp.h").read_text("ascii")
+
+
+def test_compile_renders_only_the_sources_and_preserves_template_bytes(controller, tmp_path):
+    from pyfcstm.render import StateMachineCodeRenderer
+    from pyfcstm.template import extract_template
+
+    base = tmp_path / "plain"
+    target = tmp_path / "compiled"
+    renderer = StateMachineCodeRenderer(extract_template("c", str(tmp_path / "template")))
+    renderer.render(controller, str(base))
+    render_model(controller, target)
+    assert {p.name for p in target.iterdir()} == {
+        "model.c", "model_api.h", "stamp.h", "machine.h", "machine.c"
+    }
+    for filename in ("machine.c", "machine.h"):
+        assert (base / filename).read_bytes() == (target / filename).read_bytes()

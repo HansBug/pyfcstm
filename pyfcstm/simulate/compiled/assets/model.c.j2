@@ -59,6 +59,10 @@ static FCState *fc_create(void)
     session->state.vars = &p->ctx.vars;
     session->state.params = &p->parameters;
     session->state.inputs = &p->last_inputs;
+    session->state.ended = &p->ctx.ended;
+    session->state.delta = &p->delta;
+    session->state.has_inputs = &p->has_last_inputs;
+    session->state.started = &p->started;
     return &session->state;
 }
 
@@ -74,7 +78,7 @@ static int fc_start(FCState *state, const FCStart *start)
     FCSession *s = (FCSession *)state;
     {{ M }}InitOptions options;
     int ok;
-    state->count = state->ended = state->delta = state->has_inputs = 0;
+    state->count = 0;
     s->journal.size = 0;
     memset(&options, 0, sizeof(options));
 {% for item in model.persistent_variables.values() %}
@@ -93,8 +97,6 @@ static int fc_start(FCState *state, const FCStart *start)
     } else {
         ok = {{ M }}_init_with_options(&s->machine, &options);
     }
-    state->started = start->position != NULL;
-    if (ok) state->ended = {{ M }}_is_ended(&s->machine);
     return ok;
 }
 
@@ -105,11 +107,10 @@ static void fc_restore(FCState *state)
     FCSession *s = (FCSession *)state;
     _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
     p->ctx = p->snapshot;
-    state->started = p->started = s->started;
+    p->started = s->started;
     p->last_inputs = s->previous;
-    state->ended = p->ctx.ended;
-    state->has_inputs = p->has_last_inputs = s->had_inputs;
-    state->delta = p->delta = s->delta;
+    p->has_last_inputs = s->had_inputs;
+    p->delta = s->delta;
     --state->count;
     s->journal.size = 0;
 }
@@ -129,28 +130,25 @@ static int fc_advance(FCState *state, const int32_t *events, size_t n,
 {
     FCSession *s = (FCSession *)state;
     _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
+    int previous = p->delta;
     if (state->count == UINT64_MAX) return FC_OVERFLOW;
     s->journal.size = 0;
     if (flags & FC_OBSERVE) {
         s->started = p->started;
         s->previous = p->last_inputs;
-        s->had_inputs = state->has_inputs;
-        s->delta = state->delta;
+        s->had_inputs = p->has_last_inputs;
+        s->delta = previous;
         s->journal.failed = 0;
         p->hook_user_data = &s->journal;
     } else {
         p->hook_user_data = NULL;
     }
     if (!fc_tick(s, events, n, row)) {
-        p->delta = state->delta;
+        p->delta = previous;
         s->journal.size = 0;
         return 0;
     }
     ++state->count;
-    state->started = p->started;
-    state->delta = p->delta;
-    state->ended = p->ctx.ended;
-    state->has_inputs = 1;
     if (p->delta) s->journal.size = 0;
     if ((flags & FC_OBSERVE) && s->journal.failed) {
         fc_restore(state);
@@ -184,10 +182,6 @@ static int fc_replay(FCState *state, const int32_t *ids, const size_t *offsets,
         }
     }
     state->count += row - begin;
-    state->started = p->started;
-    state->ended = p->ctx.ended;
-    state->delta = p->delta;
-    state->has_inputs = p->has_last_inputs;
     return ok;
 }
 

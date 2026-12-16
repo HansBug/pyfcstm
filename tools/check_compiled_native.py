@@ -14,7 +14,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _SOURCE = _ROOT / "native" / "src" / "pyfcstm_native"
 _ASSETS = _ROOT / "pyfcstm" / "simulate" / "compiled" / "assets"
 _SUPPORT = _ROOT / "test" / "testings" / "compiled_native"
-_REQUIRED = {source.name for source in _SOURCE.glob("*.c")} | {"driver.h", "model.c"}
+_REQUIRED = {source.name for source in _SOURCE.glob("*.c")} | {"driver.h", "model.c", "machine.c"}
 _WINDOWS = os.name == "nt"
 
 
@@ -40,7 +40,11 @@ def _compile(work, env):
     stub = work / ("stub.dll" if _WINDOWS else "stub.so")
     adapter = work / ("adapter.exe" if _WINDOWS else "adapter")
     base = [_tool("clang"), "-std=c11", "-O2", "-DNDEBUG", "-I", _ASSETS]
-    base += ["-fms-runtime-lib=dll"] if _WINDOWS else ["-fPIC"]
+    # clang.exe adds -defaultlib:libcmt at link time even when its C
+    # frontend emits /DEFAULTLIB:msvcrt for -fms-runtime-lib=dll. Mixing
+    # both runtimes leaves imports such as __imp_realloc unresolved.
+    base += (["-fms-runtime-lib=dll", "-Wl,/nodefaultlib:libcmt", "-Wl,/defaultlib:msvcrt"]
+             if _WINDOWS else ["-fPIC"])
     common = base + ["-fprofile-instr-generate", "-fcoverage-mapping", "-fprofile-update=atomic"]
     link = ["-L", str(Path(sys.base_prefix) / "libs"), f"-lpython{sys.version_info[0]}{sys.version_info[1]}"] \
         if _WINDOWS else ["-ldl"]
@@ -51,6 +55,15 @@ def _compile(work, env):
     return extension, stub, adapter
 
 
+def _observer_branches(path, branches):
+    """Focus on the new observer inside the otherwise unchanged generated engine."""
+    lines = path.read_text("utf-8").splitlines()
+    start = next(i for i, text in enumerate(lines, 1) if text.startswith("static void ") and
+                 "_observe_transition(" in text)
+    end = lines.index("}", start) + 1
+    return [branch for branch in branches if start <= branch[0] <= end]
+
+
 def _report(work, binary, profiles):
     """Record source locations so a platform-exclusive branch cannot disappear in a mean."""
     combined = work / (binary.stem + ".profdata")
@@ -58,18 +71,25 @@ def _report(work, binary, profiles):
     command = [_tool("llvm-cov"), "export", str(binary), "-instr-profile=" + str(combined)]
     data = json.loads(subprocess.check_output(command))["data"][0]
     sources = {path.resolve(): path.name for path in [*_SOURCE.glob("*.c"), _SOURCE / "driver.h",
-                                                          work / "model.c"]}
+                                                          work / "model.c", work / "machine.c"]}
     outcomes = {}
     summaries = {}
     for unit in data["files"]:
         name = sources.get(Path(unit["filename"]).resolve())
         if name is None:
             continue
-        summaries[name] = unit["summary"]
-        print(name, unit["summary"]["branches"])
+        branches = unit["branches"]
+        if name == "machine.c":
+            branches = _observer_branches(work / name, branches)
+            counts = [hits for branch in branches for hits in branch[4:6]]
+            summaries[name] = {"branches": dict(count=len(counts), covered=sum(n > 0 for n in counts)),
+                               "function": "observe_transition"}
+        else:
+            summaries[name] = unit["summary"]
+        print(name, summaries[name]["branches"])
         # Clang lists an inline header once per translation unit. Use the
         # source coordinate as the identity of each true and false outcome.
-        for branch in unit["branches"]:
+        for branch in branches:
             span = ",".join(map(str, branch[:4]))
             for side, hits in zip(("true", "false"), branch[4:6]):
                 key = f"{name}:{span}:{side}"

@@ -27,7 +27,13 @@ static FCState *create(void)
     FCState *state;
     if (mode == CREATE) return NULL;
     state = calloc(1, sizeof(*state));
-    if (state) state->vars = &variable;
+    if (state) {
+        static const unsigned char active;
+        static const int zero;
+        state->vars = &variable;
+        state->ended = &active;
+        state->delta = state->has_inputs = state->started = &zero;
+    }
     return state;
 }
 

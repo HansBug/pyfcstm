@@ -218,10 +218,14 @@ class _Packer(_EventInputs):
             raise ValueError("Use canonical event paths or model events, or use cycle for short names")
         return self.events[event]
 
-    def _rows(self, rows, case_index, phase):
+    def _rows(self, rows, case_index, phase, frames):
         names, types = self.layout.input_names, self.layout.input_types
         expected = set(names)
         for i, row in _items(rows, case_index, phase):
+            cached = frames.get(id(row))
+            if cached is not None:
+                yield cached[1]
+                continue
             try:
                 step = row if isinstance(row, SimulationStep) else SimulationStep(row)
                 if step.inputs.keys() != expected:
@@ -229,7 +233,16 @@ class _Packer(_EventInputs):
                 values = tuple(_number(step.inputs[k], kind) for k, kind in zip(names, types))
                 _check_width(values)
                 events = tuple(self.event_index(event) for event in step.events)
-                yield (values, events)
+                record = (values, events)
+                # Repeated immutable steps are common in long prefixes and
+                # discrete controls. Keep the row alive to prevent id reuse.
+                # Bound retention for generators and never memoize a mapping
+                # that may be changed and yielded again by its producer.
+                if (len(frames) < 256 and type(row) is SimulationStep
+                        and all(type(v) in (int, float) for v in step.inputs.values())
+                        and all(type(event) is str for event in step.events)):
+                    frames[id(row)] = (row, record)
+                yield record
             except (TypeError, ValueError, OverflowError) as error:
                 # Invalid row structure or value (TypeError, ValueError), or int64 overflow.
                 raise BatchInputError(case_index, phase, i, str(error)) from error
@@ -238,7 +251,7 @@ class _Packer(_EventInputs):
         if isinstance(steps, PackedSteps):
             self._check_key(steps)
             return steps
-        rows = tuple(self._rows(steps, None, "steps"))
+        rows = tuple(self._rows(steps, None, "steps", {}))
         return PackedSteps(self.layout.key, len(rows), library.pack(((None, 0, rows),), False))
 
     def _check_key(self, packed):
@@ -249,6 +262,7 @@ class _Packer(_EventInputs):
         if isinstance(cases, PackedCases):
             self._check_key(cases)
             return cases
+        frames = {}
         records = []
         concrete = []
         for i, item in _items(cases, None, "init"):
@@ -260,8 +274,8 @@ class _Packer(_EventInputs):
             except (TypeError, ValueError, OverflowError) as error:
                 # Case shape, invalid start or declared type, or a value outside int64.
                 raise BatchInputError(i, "init", None, str(error)) from error
-            prefix = tuple(self._rows(case.prefix, i, "prefix"))
-            steps = tuple(self._rows(case.steps, i, "steps"))
+            prefix = tuple(self._rows(case.prefix, i, "prefix", frames))
+            steps = tuple(self._rows(case.steps, i, "steps", frames))
             records.append((start, len(prefix), prefix + steps))
             concrete.append(case)
         return PackedCases(self.layout.key, tuple(concrete), library.pack(tuple(records), True))

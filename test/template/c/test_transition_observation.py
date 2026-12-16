@@ -46,12 +46,14 @@ int main(void) {
     const FCTaken *taken;
     int32_t go = 0;
     assert(s && api->start(s, &options) > 0);
+    assert(!*s->started && !*s->ended && !*s->has_inputs);
     assert(api->advance(s, NULL, 0, row, FC_OBSERVE) > 0);
-    assert(s->delta && s->count == 1);
+    assert(*s->delta && s->count == 1);
     assert(!api->observations(s, &taken));
     row[0].i = 1;
     assert(api->advance(s, NULL, 0, row, FC_OBSERVE) > 0);
-    assert(!s->delta && api->observations(s, &taken) == 2);
+    assert(!*s->delta && api->observations(s, &taken) == 2);
+    assert(*s->started && !*s->ended && *s->has_inputs);
     assert(taken[0].event == -1 && taken[1].event == -1);
     row[0].i = 0;
     assert(api->advance(s, &go, 1, row, FC_OBSERVE) == 0);
@@ -66,6 +68,7 @@ int main(void) {
     assert(taken[0].event == go && taken[1].event == go);
     assert(taken[0].transition != taken[1].transition);
     api->restore(s);
+    assert(*s->started && !*s->delta && !*s->ended && *s->has_inputs);
     assert(s->count == 2 && !api->observations(s, &taken));
     assert(api->advance(s, &go, 1, row, 0) > 0);
     assert(!api->observations(s, &taken));

@@ -7,6 +7,8 @@ typedef struct {
     FCField output;
     size_t *order;
     int32_t *choices;
+    PyObject *last_slot;
+    const int32_t *selected;
     Py_ssize_t ninputs, nchoices;
 } Binding;
 
@@ -15,6 +17,7 @@ static PyTypeObject BindingType = {PyVarObject_HEAD_INIT(NULL, 0)};
 static void binding_dealloc(Binding *self)
 {
     Py_DECREF(self->session);
+    Py_XDECREF(self->last_slot);
     PyMem_Free(self->order);
     PyMem_Free(self->choices);
     PyObject_Del(self);
@@ -46,20 +49,27 @@ static PyObject *step(Binding *self, PyObject *row)
     }
     if (self->nchoices) {
         PyObject *slot = PyTuple_GET_ITEM(row, self->ninputs);
-        Py_ssize_t id;
-        if (!PyLong_CheckExact(slot)) {
-            PyErr_SetString(PyExc_TypeError, "Expected an integer event slot");
-            return NULL;
+        /* Exact Python integers are immutable. Repeated choices, including
+         * the common no-event slot, need no conversion or error lookup. */
+        if (slot != self->last_slot) {
+            Py_ssize_t id;
+            if (!PyLong_CheckExact(slot)) {
+                PyErr_SetString(PyExc_TypeError, "Expected an integer event slot");
+                return NULL;
+            }
+            id = PyLong_AsSsize_t(slot);
+            if (id == -1 && PyErr_Occurred()) return NULL;
+            if (id < -1 || id >= self->nchoices) {
+                PyErr_SetString(PyExc_ValueError, "Event slot outside the bound choices");
+                return NULL;
+            }
+            Py_INCREF(slot);
+            Py_XSETREF(self->last_slot, slot);
+            self->selected = id < 0 ? NULL : self->choices + id;
         }
-        id = PyLong_AsSsize_t(slot);
-        if (id == -1 && PyErr_Occurred()) return NULL;
-        if (id < -1 || id >= self->nchoices) {
-            PyErr_SetString(PyExc_ValueError, "Event slot outside the bound choices");
-            return NULL;
-        }
-        if (id >= 0) event = self->choices + id;
+        event = self->selected;
     }
-    if (!state->ended) {
+    if (!*state->ended) {
         status = api->advance(state, event, event != NULL, session->inputs, 0);
         if (status <= 0) return fc_execution_error(api, state, status);
     }
@@ -87,6 +97,8 @@ PyObject *fc_bind(Session *session, PyObject *args)
     if (!self) return NULL;
     Py_INCREF(session);
     self->session = session;
+    self->last_slot = NULL;
+    self->selected = NULL;
     self->output = api->vars[output];
     self->ninputs = PyTuple_GET_SIZE(order);
     self->nchoices = PyTuple_GET_SIZE(choices);

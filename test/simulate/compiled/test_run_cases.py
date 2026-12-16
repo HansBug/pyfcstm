@@ -154,3 +154,41 @@ def test_structural_failure_is_located_before_any_case_runs(factory, off):
     with pytest.raises(BatchInputError) as err:
         factory.pack_cases([SimulationCase([], initial_vars={"bad": 42})])
     assert err.value.phase == "init" and err.value.step_index is None
+
+
+def test_reuse_frozen_rows_within_one_packet_only(factory, off, monkeypatch):
+    from pyfcstm.simulate.compiled import batch
+
+    step = SimulationStep(off)
+    start = SimulationStep(off, "Controller.Start")
+    calls = []
+    number = batch._number
+
+    def checked(value, kind):
+        calls.append(kind)
+        return number(value, kind)
+
+    monkeypatch.setattr(batch, "_number", checked)
+    case = SimulationCase([step] * 128, prefix=[step, start])
+    packed = factory.pack_cases([case] * 16)
+    assert calls == ["int"] * 4
+    assert [out.committed for out in factory.run_cases(packed)] == [128] * 16
+    factory.pack_steps([step] * 20)
+    assert calls == ["int"] * 6
+
+
+def test_row_reuse_does_not_alias_a_changing_mapping_or_equal_values(dividing):
+    def source():
+        row = {"divisor": 2}
+        yield row
+        row["divisor"] = 3
+        yield row
+
+    with dividing.create(history_size=0, input_source={"divisor": 1}) as rt:
+        result = rt.run_many(source(), observe=["value"], record="steps")
+        assert list(result.columns["value"]) == [6, 4]
+    rows = [SimulationStep({"divisor": v}) for v in range(1, 600)]
+    rows.append(SimulationStep({"divisor": True}))
+    with pytest.raises(BatchInputError) as failure:
+        dividing.pack_steps(rows)
+    assert failure.value.step_index == 599

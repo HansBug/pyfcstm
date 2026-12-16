@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FC_MODEL_ABI 1u
+#define FC_MODEL_ABI 2u
 #define FC_OBSERVE 1u
 #define FC_NOMEM (-1)
 #define FC_OVERFLOW (-2)
@@ -34,7 +34,9 @@ typedef struct {
 typedef struct {
     const void *vars, *params, *inputs;
     uint64_t count;
-    int32_t ended, delta, has_inputs, started;
+    /* Views into the template state, valid for the same lifetime as vars. */
+    const unsigned char *ended;
+    const int *delta, *has_inputs, *started;
 } FCState;
 
 typedef struct {

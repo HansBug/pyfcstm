@@ -43,8 +43,11 @@ def render_model(model: StateMachine, target_dir: Path) -> ModelLayout:
     target_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=str(target_dir)) as parent:
         template = Path(extract_template("c", parent))
-        shutil.copyfile(ASSETS / "model.c.j2", template / "model.c.j2")
-        StateMachineCodeRenderer(str(template)).render(model=model, output_dir=str(target_dir))
+        renderer = StateMachineCodeRenderer(str(template))
+        # Keep feature checks and the template context, but do not render
+        # the two documentation files on every simulation cache lookup.
+        for source in (template / "machine.h.j2", template / "machine.c.j2", ASSETS / "model.c.j2"):
+            renderer.render_one_file(model, str(target_dir / source.stem), str(source))
     shutil.copyfile(ASSETS / "model_api.h", target_dir / "model_api.h")
     groups = model.persistent_variables, model.parameters, model.inputs
     fields = tuple(

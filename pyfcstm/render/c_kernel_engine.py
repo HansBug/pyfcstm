@@ -542,6 +542,11 @@ static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
     const @T@Transition *t = &@P@transitions[tid];
     @T@Stack st = @P@stack_of(c, stack);
     int index = *st.size - 1;
+#if defined(PYFCSTM_OBSERVE_TRANSITION)
+    if (c == &m->ctx && !m->speculation && (!@HAS_HOOKS@ || m->hooks_live)) {
+        PYFCSTM_OBSERVE_TRANSITION(m->hook_user_data, tid, t->event);
+    }
+#endif
     if (@P@run_action(m, c, t->effect) != 0) {
         return -1;
     }
@@ -577,6 +582,11 @@ static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
     const @T@Transition *t = &@P@transitions[tid];
     @T@Stack st = @P@stack_of(c, stack);
     int source = st.frames[*st.size - 1].state;
+#if defined(PYFCSTM_OBSERVE_TRANSITION)
+    if (c == &m->ctx && !m->speculation && (!@HAS_HOOKS@ || m->hooks_live)) {
+        PYFCSTM_OBSERVE_TRANSITION(m->hook_user_data, tid, t->event);
+    }
+#endif
     if (@P@run_action(m, c, @P@states[source].exit) != 0) {
         return -1;
     }

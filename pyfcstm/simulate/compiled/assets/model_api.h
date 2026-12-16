@@ -1,0 +1,61 @@
+/* Private ABI between a generated model and its CPython driver.
+ * All pointees are borrowed for the duration of a call. The model owns
+ * FCState and its views until destroy. No CRT resources cross the boundary.
+ */
+#ifndef PYFCSTM_MODEL_API_H
+#define PYFCSTM_MODEL_API_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define FC_MODEL_ABI 1u
+#define FC_OBSERVE 1u
+#define FC_NOMEM (-1)
+#define FC_OVERFLOW (-2)
+
+/* Lower values are reserved for the C kernel's control-flow errors. */
+enum {
+    FC_DIVISION_BY_ZERO = 16, FC_MODULO_BY_ZERO, FC_ZERO_NEGATIVE_POWER,
+    FC_COMPLEX_RESULT, FC_INVALID_OPERAND, FC_NEGATIVE_SHIFT_COUNT,
+    FC_MATH_DOMAIN, FC_OVERFLOW_ERROR, FC_WRITEBACK_NON_FINITE,
+    FC_WRITEBACK_NON_INTEGRAL, FC_INVALID_CONVERSION
+};
+
+typedef union { int64_t i; double d; } FCValue;
+typedef struct { size_t offset; char type; } FCField;
+typedef struct { int32_t transition, event; } FCTaken;
+
+typedef struct {
+    const char *position;
+    const FCValue *vars, *params;
+    const uint8_t *vars_present, *params_present;
+} FCStart;
+
+typedef struct {
+    const void *vars, *params, *inputs;
+    uint64_t count;
+    int32_t ended, delta, has_inputs;
+} FCState;
+
+typedef struct {
+    uint32_t abi, size;
+    const char *key, *layout;
+    size_t nvars, nparams, ninputs, nevents;
+    const FCField *vars, *params, *inputs;
+
+    FCState *(*create)(void);
+    void (*destroy)(FCState *);
+    int (*start)(FCState *, const FCStart *);
+    /* Returns 1 on success, 0 for a model error, negative for driver errors. */
+    int (*advance)(FCState *, const int32_t *, size_t, const FCValue *, uint32_t);
+    /* A successful observed step can be undone until the next advance. */
+    void (*restore)(FCState *);
+    size_t (*position)(FCState *, char *, size_t);
+    size_t (*observations)(FCState *, const FCTaken **);
+    const char *(*error)(FCState *, int32_t *);
+} FCModel;
+
+typedef const FCModel *(*FCLoadModel)(void);
+const FCModel *pyfcstm_model_api(void);
+
+#endif

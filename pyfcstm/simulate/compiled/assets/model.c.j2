@@ -1,0 +1,199 @@
+{% set M = machine_class_name(model) -%}
+{% macro member(item) -%}{{ 'i' if item.type == 'int' else 'd' }}{%- endmacro %}
+#include "model_api.h"
+#include "stamp.h"
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    FCTaken *items;
+    size_t size, capacity;
+    int failed;
+} FCJournal;
+
+static void fc_note(FCJournal *journal, int transition, int event)
+{
+    if (journal->size == journal->capacity) {
+        size_t next;
+        FCTaken *items;
+        if (journal->failed || journal->capacity > SIZE_MAX / sizeof(*items) / 2) {
+            journal->failed = 1;
+            return;
+        }
+        next = journal->capacity ? journal->capacity * 2 : 8;
+        items = (FCTaken *)realloc(journal->items, next * sizeof(*items));
+        if (!items) {
+            journal->failed = 1;
+            return;
+        }
+        journal->capacity = next;
+        journal->items = items;
+    }
+    journal->items[journal->size].transition = transition;
+    journal->items[journal->size++].event = event;
+}
+
+#define PYFCSTM_OBSERVE_TRANSITION(ptr, tid, eid) \
+    do { if (ptr) fc_note((FCJournal *)(ptr), tid, eid); } while (0)
+#define PYFCSTM_EXPRESSION_ERROR(ptr, code) (_{{ M }}_priv(ptr)->error_kind = FC_##code)
+#include "machine.c"
+
+/* The first member allows the owning object to be recovered without exposing
+ * the generated machine's layout. Read-only views point into stable storage.
+ */
+typedef struct {
+    FCState state;
+    {{ M }} machine;
+    FCJournal journal;
+    {{ M }}Inputs previous;
+    int started, had_inputs, delta;
+} FCSession;
+
+static FCState *fc_create(void)
+{
+    FCSession *session = (FCSession *)calloc(1, sizeof(FCSession));
+    _{{ M }}Priv *p;
+    if (!session) return NULL;
+    p = _{{ M }}_priv(&session->machine);
+    session->state.vars = &p->ctx.vars;
+    session->state.params = &p->parameters;
+    session->state.inputs = &p->last_inputs;
+    return &session->state;
+}
+
+static void fc_destroy(FCState *state)
+{
+    FCSession *s = (FCSession *)state;
+    free(s->journal.items);
+    free(s);
+}
+
+static int fc_start(FCState *state, const FCStart *start)
+{
+    FCSession *s = (FCSession *)state;
+    {{ M }}InitOptions options;
+    int ok;
+    state->count = state->ended = state->delta = state->has_inputs = 0;
+    s->journal.size = 0;
+    memset(&options, 0, sizeof(options));
+{% for item in model.persistent_variables.values() %}
+    options.vars.{{ item.name | to_c_identifier }} = start->vars[{{ loop.index0 }}].{{ member(item) }};
+    options.vars_present.{{ item.name | to_c_identifier }} = start->vars_present[{{ loop.index0 }}];
+{% endfor %}
+{% for item in model.parameters.values() %}
+    options.parameters.{{ item.name | readonly_value_identifier }} = start->params[{{ loop.index0 }}].{{ member(item) }};
+    options.parameters_present.{{ item.name | readonly_value_identifier }} = start->params_present[{{ loop.index0 }}];
+{% endfor %}
+    if (start->position) {
+        {{ M }}Configuration configuration;
+        if (!{{ M }}_configuration_parse(start->position, &configuration, NULL)) return 0;
+        ok = {{ M }}_hot_start_at_with_parameters(
+            &s->machine, &configuration, &options.vars, &options.parameters);
+    } else {
+        ok = {{ M }}_init_with_options(&s->machine, &options);
+    }
+    if (ok) state->ended = {{ M }}_is_ended(&s->machine);
+    return ok;
+}
+
+/* The kernel has already saved the value-only context at the start of the
+ * cycle. Restore the remaining bookkeeping when publishing a result fails. */
+static void fc_restore(FCState *state)
+{
+    FCSession *s = (FCSession *)state;
+    _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
+    p->ctx = p->snapshot;
+    p->started = s->started;
+    p->last_inputs = s->previous;
+    state->ended = p->ctx.ended;
+    state->has_inputs = p->has_last_inputs = s->had_inputs;
+    state->delta = p->delta = s->delta;
+    --state->count;
+    s->journal.size = 0;
+}
+
+static int fc_advance(FCState *state, const int32_t *events, size_t n,
+                      const FCValue *row, uint32_t flags)
+{
+    FCSession *s = (FCSession *)state;
+    _{{ M }}Priv *p = _{{ M }}_priv(&s->machine);
+    {{ M }}Inputs input;
+    if (state->count == UINT64_MAX) return FC_OVERFLOW;
+    s->journal.size = 0;
+    if (flags & FC_OBSERVE) {
+        s->started = p->started;
+        s->previous = p->last_inputs;
+        s->had_inputs = state->has_inputs;
+        s->delta = state->delta;
+        s->journal.failed = 0;
+        p->hook_user_data = &s->journal;
+    } else {
+        p->hook_user_data = NULL;
+    }
+    memset(&input, 0, sizeof(input));
+{% for item in model.inputs.values() %}
+    input.{{ item.name | readonly_value_identifier }} = row[{{ loop.index0 }}].{{ member(item) }};
+{% endfor %}
+    if (!{{ M }}_cycle_with_inputs(&s->machine, events, n, &input)) {
+        p->delta = state->delta;
+        s->journal.size = 0;
+        return 0;
+    }
+    ++state->count;
+    state->delta = p->delta;
+    state->ended = p->ctx.ended;
+    state->has_inputs = 1;
+    if (p->delta) s->journal.size = 0;
+    if ((flags & FC_OBSERVE) && s->journal.failed) {
+        fc_restore(state);
+        return FC_NOMEM;
+    }
+    return 1;
+}
+
+static size_t fc_position(FCState *state, char *buffer, size_t size)
+{
+    FCSession *s = (FCSession *)state;
+    {{ M }}Configuration cfg;
+    if (!{{ M }}_get_configuration(&s->machine, &cfg)) return 0;
+    return {{ M }}_configuration_format(&cfg, buffer, size);
+}
+
+static size_t fc_observations(FCState *state, const FCTaken **items)
+{
+    FCSession *s = (FCSession *)state;
+    *items = s->journal.items;
+    return s->journal.size;
+}
+
+static const char *fc_error(FCState *state, int32_t *kind)
+{
+    FCSession *s = (FCSession *)state;
+    *kind = _{{ M }}_priv(&s->machine)->error_kind;
+    return {{ M }}_last_error(&s->machine);
+}
+
+{% for name, structure, group in [('vars', 'Vars', model.persistent_variables), ('params', 'Parameters', model.parameters), ('inputs', 'Inputs', model.inputs)] %}
+static const FCField fc_{{ name }}[] = {
+{% for item in group.values() %}
+    {offsetof({{ M }}{{ structure }}, {{ (item.name | to_c_identifier) if name == 'vars' else (item.name | readonly_value_identifier) }}), '{{ member(item) }}'},
+{% endfor %}
+    {0, 0}
+};
+{% endfor %}
+
+static const FCModel fc_api = {
+    FC_MODEL_ABI, sizeof(FCModel), FC_MODEL_KEY, FC_LAYOUT,
+    {{ model.persistent_variables | length }}, {{ model.parameters | length }},
+    {{ model.inputs | length }}, {{ event_paths(model) | length }},
+    fc_vars, fc_params, fc_inputs,
+    fc_create, fc_destroy, fc_start, fc_advance, fc_restore,
+    fc_position, fc_observations, fc_error
+};
+
+#if defined(_WIN32)
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+const FCModel *pyfcstm_model_api(void) { return &fc_api; }

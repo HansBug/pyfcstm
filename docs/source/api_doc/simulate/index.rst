@@ -10,6 +10,7 @@ pyfcstm.simulate
     :maxdepth: 3
 
     base
+    compiled/index
     context
     decorators
     diagnostics

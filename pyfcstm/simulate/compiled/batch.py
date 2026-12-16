@@ -317,6 +317,9 @@ class _Packer(_EventInputs):
     def __init__(self, model, layout):
         self.state_machine = model
         self.layout = layout
+        # Reuse only the immutable description of omitted overrides.
+        # The driver still initializes the model anew for each case.
+        self._default_start = start_options(model, layout, None, None, None)
         self.events = {name: index for index, name in enumerate(layout.events)}
 
     def event_index(self, event):
@@ -376,9 +379,12 @@ class _Packer(_EventInputs):
         for i, item in _items(cases, None, "init"):
             case = _case(i, item)
             try:
-                start = start_options(self.state_machine, self.layout, case.initial_state,
-                                      case.initial_vars, case.parameters)
-                _check_width(start.variables + start.parameters)
+                if case.initial_state is None and case.initial_vars is None and case.parameters is None:
+                    start = self._default_start
+                else:
+                    start = start_options(self.state_machine, self.layout, case.initial_state,
+                                          case.initial_vars, case.parameters)
+                    _check_width(start.variables + start.parameters)
             except (TypeError, ValueError, OverflowError) as error:
                 # Case shape, invalid start or declared type, or a value outside int64.
                 raise BatchInputError(i, "init", None, str(error)) from error

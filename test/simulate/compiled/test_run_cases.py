@@ -192,3 +192,28 @@ def test_row_reuse_does_not_alias_a_changing_mapping_or_equal_values(dividing):
     with pytest.raises(BatchInputError) as failure:
         dividing.pack_steps(rows)
     assert failure.value.step_index == 599
+
+
+def test_default_start_is_prepared_once_without_sharing_case_state(dividing, monkeypatch):
+    from pyfcstm.simulate.compiled import batch
+
+    calls = []
+    prepare = batch.start_options
+
+    def tracked(model, layout, position, variables, parameters):
+        calls.append((position, variables, parameters))
+        return prepare(model, layout, position, variables, parameters)
+
+    monkeypatch.setattr(batch, "start_options", tracked)
+    step = SimulationStep({"divisor": 3})
+    custom = SimulationCase([], initial_vars={"value": 7.5})
+    hot = SimulationCase([], initial_state="Root.A", initial_vars={"value": 19.5})
+    rows = [[step, step], [], custom, [], hot, []]
+    for _ in range(2):
+        outcomes = dividing.run_cases(rows, observe=["value"])
+        assert [r.last["value"] for r in outcomes] == [4, 0, 7.5, 0, 19.5, 0]
+    # Only the two explicit snapshots require per-case validation.
+    assert calls == [(None, {"value": 7.5}, None), ("Root.A", {"value": 19.5}, None)] * 2
+    with pytest.raises(BatchInputError) as failure:
+        dividing.pack_cases([[], SimulationCase([], parameters={"unknown": 0})])
+    assert failure.value.case_index == 1

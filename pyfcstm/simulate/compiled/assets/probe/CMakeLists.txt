@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.28...3.31)
+project(HostProbe C)
+add_library(abi SHARED probe.c)
+file(WRITE "${CMAKE_BINARY_DIR}/driver.txt" "${CMAKE_C_COMPILER}")
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/library.txt" CONTENT "$<TARGET_FILE:abi>")

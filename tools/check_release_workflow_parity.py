@@ -1,128 +1,278 @@
-"""
-Check that the Release Test workflow exercises what the release workflow runs.
+"""Check the shared release pipeline and exercise deliberate instances of drift."""
 
-``release.yml`` builds from a tag checkout, which is a detached HEAD, and passes
-the build identity to the build explicitly; ``release_test.yml`` is the only gate
-that runs before a tag exists. If the two drift apart, a defect that only a tag
-build shows reaches a release. This tool is a repository-local helper, not part
-of the ``pyfcstm`` package.
-
-The check requires that:
-
-* every job that runs ``make build_info`` passes ``PYFCSTM_BUILD_COMMIT``,
-  ``PYFCSTM_BUILD_DIRTY`` and ``PYFCSTM_BUILD_REF``, in both workflows;
-* every such job in ``release_test.yml`` detaches HEAD with ``git checkout --detach``;
-* every ``--self-check`` command and every ``make`` target that ``release.yml``
-  runs is also run by ``release_test.yml``.
-
-Example::
-
-    $ python tools/check_release_workflow_parity.py --check
-"""
 import argparse
-import re
-import sys
 from pathlib import Path
-from typing import Dict, List, Set
+import copy
+import sys
 
 import yaml
 
-ROOT = Path(__file__).resolve().parent.parent
-IDENTITY_KEYS = {"PYFCSTM_BUILD_COMMIT", "PYFCSTM_BUILD_DIRTY", "PYFCSTM_BUILD_REF"}
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+CREDENTIALS = {
+    "NATIVE_PYPI_PASSWORD": "${{ secrets.NATIVE_PYPI_PASSWORD }}",
+    "PYPI_PASSWORD": "${{ secrets.PYPI_PASSWORD }}",
+}
+TARGET = "${{ needs.resolve_release_target.outputs.full_commit }}"
+PIPELINE = "./.github/workflows/release_pipeline.yml"
+MODE_LEAKS = ("github.event", "github.ref", "github.sha", "GITHUB_REF", "GITHUB_SHA")
 
 
-def _scripts(job: dict) -> List[str]:
-    """Return the shell scripts of the steps of one job."""
-    return [step["run"] for step in job.get("steps", []) if "run" in step]
+def load(name):
+    with open(WORKFLOWS / name, encoding="utf-8") as stream:
+        return yaml.safe_load(stream)
 
 
-def _commands(workflow: dict) -> Dict[str, Set[str]]:
-    """Collect the normalized self-check commands and make targets of a workflow."""
-    found = {"self-check": set(), "make": set()}
-    for job in workflow["jobs"].values():
-        for script in _scripts(job):
-            for line in script.split("\n"):
-                line = line.strip()
-                if "--self-check" in line:
-                    line = re.sub(r'--report\s+"[^"]*"', "--report X", line)
-                    line = re.sub(r"\|.*$", "", line).strip()
-                    line = re.sub(r'^("?\$[a-z_]+"?|\S*pyfcstm\S*)\s', "EXE ", line)
-                    found["self-check"].add(line)
-                match = re.match(r"^make ([a-z_]+)", line)
-                if match:
-                    found["make"].add(match.group(1))
-    return found
+def dump(value):
+    return yaml.safe_dump(value, sort_keys=True)
 
 
-def find_problems(release: dict, release_test: dict) -> List[str]:
-    """Return the ways in which the Release Test workflow differs from release."""
+def check_entry(name, workflow, publish):
     problems = []
-    for name, workflow in (("release.yml", release), ("release_test.yml", release_test)):
-        for job_name, job in workflow["jobs"].items():
-            if not any("make build_info" in script for script in _scripts(job)):
-                continue
-            missing = IDENTITY_KEYS - set(job.get("env") or {})
-            if missing:
-                problems.append(
-                    "{}: job {} builds without {}".format(name, job_name, sorted(missing))
-                )
-            if workflow is release_test and not any(
-                "git checkout --detach" in script for script in _scripts(job)
-            ):
-                problems.append(
-                    "{}: job {} does not detach HEAD like a tag checkout".format(name, job_name)
-                )
-    expected, actual = _commands(release), _commands(release_test)
-    for kind in ("self-check", "make"):
-        for item in sorted(expected[kind] - actual[kind]):
-            problems.append(
-                "release_test.yml never runs the {} step {!r} of release.yml".format(kind, item)
+    jobs = workflow["jobs"]
+    callers = [key for key, job in jobs.items() if "uses" in job]
+    others = [key for key in jobs if key not in callers]
+    if len(callers) != 1 or len(others) != 1:
+        return [
+            "{}: expected one job that names the release and one that calls the pipeline, got {}".format(
+                name, sorted(jobs)
             )
+        ]
+    caller, resolver = jobs[callers[0]], jobs[others[0]]
+    if (caller.get("secrets") or {}) != (CREDENTIALS if publish else {}):
+        problems.append(f"{name}: publishing credentials must be isolated from rehearsal")
+    if caller["uses"] != PIPELINE:
+        problems.append("{}: calls {} instead of {}".format(name, caller["uses"], PIPELINE))
+    arguments = caller.get("with") or {}
+    if set(arguments) != {"tag", "commit", "publish"} or arguments.get("publish") is not publish:
+        problems.append("{}: must pass only tag, commit and publish: {}".format(name, publish))
+    if set(resolver.get("outputs") or {}) != {"tag", "commit"}:
+        problems.append("{}: job {} must output only tag and commit".format(name, others[0]))
+    for step in resolver.get("steps") or []:
+        if "uses" in step and not step["uses"].startswith("actions/checkout@"):
+            problems.append(
+                "{}: job {} may only check out and compute names, not use {}".format(name, others[0], step["uses"])
+            )
+        for word in ("make ", "pip ", "gh ", "upload", "publish"):
+            if word in step.get("run", ""):
+                problems.append(
+                    "{}: job {} runs {!r}; release work belongs in the pipeline".format(name, others[0], word.strip())
+                )
     return problems
 
 
-def _load(name: str) -> dict:
-    """Load one workflow file of the repository."""
-    return yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+def check_pipeline(pipeline, text):
+    problems = []
+    triggers = pipeline.get(True, pipeline.get("on"))
+    if set(triggers) != {"workflow_call"}:
+        problems.append("release_pipeline.yml: must only be callable, not triggered: {}".format(sorted(triggers)))
+    if set(triggers["workflow_call"].get("secrets") or {}) != set(CREDENTIALS):
+        problems.append("release_pipeline.yml: unexpected publishing credentials")
+    if "native_wheels" not in pipeline["jobs"]["release_gate"].get("needs", []):
+        problems.append("release_pipeline.yml: driver wheels must pass the release gate")
+    for leak in MODE_LEAKS:
+        if leak in text:
+            problems.append(
+                "release_pipeline.yml: refers to {}; release and rehearsal may only differ through inputs.publish".format(
+                    leak
+                )
+            )
+    publish_steps, rehearsal_steps = [], []
+    for job_name, job in pipeline["jobs"].items():
+        if "inputs.publish" in dump({key: value for key, value in job.items() if key != "steps"}):
+            problems.append("release_pipeline.yml: job {} depends on inputs.publish".format(job_name))
+        steps = job.get("steps") or []
+        if any("make build_info" in step.get("run", "") for step in steps):
+            expected = {
+                "PYFCSTM_BUILD_COMMIT": TARGET,
+                "PYFCSTM_BUILD_DIRTY": "false",
+                "PYFCSTM_BUILD_REF": "${{ needs.resolve_release_target.outputs.tag }}",
+            }
+            if any(job.get("env", {}).get(key) != value for key, value in expected.items()):
+                problems.append(f"{job_name} builds without the exact release identity")
+            if not any(
+                step.get("uses", "").startswith("actions/checkout@") and step.get("with", {}).get("ref") == TARGET
+                for step in steps
+            ):
+                problems.append(f"{job_name} must check out the resolved commit")
+        conditional_seen = False
+        for step in job.get("steps") or []:
+            condition = str(step.get("if", ""))
+            if "inputs.publish" in dump({key: value for key, value in step.items() if key != "if"}):
+                problems.append(
+                    "release_pipeline.yml: step {!r} uses inputs.publish outside its condition".format(
+                        step.get("name")
+                    )
+                )
+            if (
+                "pypa/gh-action-pypi-publish@" in step.get("uses", "") or "gh release " in step.get("run", "")
+            ) and condition.replace(" ", "") != "${{inputs.publish}}":
+                problems.append("release_pipeline.yml: unguarded publication")
+            if "inputs.publish" not in condition:
+                if conditional_seen:
+                    problems.append(
+                        "release_pipeline.yml: shared step {!r} runs after a publishing step".format(step.get("name"))
+                    )
+                continue
+            conditional_seen = True
+            if job_name != "publish_release":
+                problems.append(
+                    "release_pipeline.yml: step {!r} of job {} depends on inputs.publish".format(
+                        step.get("name"), job_name
+                    )
+                )
+            normalized = condition.replace(" ", "")
+            if normalized == "${{inputs.publish}}":
+                publish_steps.append(step)
+            elif normalized == "${{!inputs.publish}}":
+                rehearsal_steps.append(step)
+            else:
+                problems.append(
+                    "release_pipeline.yml: step {!r} has condition {!r}".format(step.get("name"), condition)
+                )
+    if len(publish_steps) != 4:
+        problems.append("release_pipeline.yml: expected 4 publishing steps, got {}".format(len(publish_steps)))
+    elif "gh release upload" not in publish_steps[0].get("run", "") or "gh release edit" not in publish_steps[-1].get(
+        "run", ""
+    ):
+        problems.append("release_pipeline.yml: draft must precede PyPI and become public last")
+    packages = [step.get("with") for step in publish_steps if "uses" in step]
+    if packages != [
+        {
+            "password": CREDENTIALS["NATIVE_PYPI_PASSWORD"],
+            "packages-dir": "native-dist",
+        },
+        {"password": CREDENTIALS["PYPI_PASSWORD"], "packages-dir": "pypi-dist"},
+    ]:
+        problems.append("release_pipeline.yml: publish the driver before the main package with separate tokens")
+    for step in publish_steps:
+        if "uses" in step:
+            if not step["uses"].startswith("pypa/gh-action-pypi-publish@"):
+                problems.append("release_pipeline.yml: only the PyPI action may publish packages")
+            continue
+        for line in step.get("run", "").splitlines():
+            line = line.strip()
+            if line and not line.startswith(
+                (
+                    "set -euo pipefail",
+                    'test -n "$NATIVE_TOKEN"',
+                    'test -n "$MAIN_TOKEN"',
+                    "gh release ",
+                    'test "$(gh release ',
+                )
+            ):
+                problems.append(
+                    "release_pipeline.yml: publishing step {!r} runs {!r}; only gh release commands may differ".format(
+                        step.get("name"), line
+                    )
+                )
+    if not any(
+        "gh release upload" in step.get("run", "") and "release-assets/*" in step.get("run", "")
+        for step in publish_steps
+    ):
+        problems.append("release_pipeline.yml: no publishing step uploads release-assets/*")
+    if len(rehearsal_steps) != 1:
+        problems.append("release_pipeline.yml: expected 1 rehearsal step, got {}".format(len(rehearsal_steps)))
+    for step in rehearsal_steps:
+        if (
+            not step.get("uses", "").startswith("actions/upload-artifact@")
+            or (step.get("with") or {}).get("path") != "release-assets/*"
+        ):
+            problems.append("release_pipeline.yml: the rehearsal step must upload release-assets/* as an artifact")
+    return problems
 
 
-def _self_check() -> None:
-    """Show that each kind of drift is reported."""
-    release, release_test = _load("release.yml"), _load("release_test.yml")
-    assert find_problems(release, release_test) == []
-    for job in release_test["jobs"].values():
-        if "make build_info" in "".join(_scripts(job)):
-            job["env"] = {}
-            break
-    assert any("builds without" in item for item in find_problems(release, release_test))
-    release_test = _load("release_test.yml")
-    for job in release_test["jobs"].values():
-        for step in job.get("steps", []):
-            if step.get("run") == "git checkout --detach":
-                step["run"] = "true"
-    assert any("detach" in item for item in find_problems(release, release_test))
-    release_test = _load("release_test.yml")
-    release["jobs"]["extra"] = {"steps": [{"run": "make a_new_release_gate"}]}
-    assert any("a_new_release_gate" in item for item in find_problems(release, release_test))
+def find_problems(release, release_test, pipeline, pipeline_text):
+    return (
+        check_entry("release.yml", release, True)
+        + check_entry("release_test.yml", release_test, False)
+        + check_pipeline(pipeline, pipeline_text)
+    )
 
 
-def main(argv: List[str]) -> int:
-    """Run the check or its self-check and return the process exit status."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
-    parser.add_argument("--check", action="store_true", help="compare the two workflows")
-    parser.add_argument("--self-check", action="store_true", help="prove the check can fail")
-    args = parser.parse_args(argv)
+def self_check(release, release_test, pipeline, text):
+    assert find_problems(release, release_test, pipeline, text) == [], find_problems(
+        release, release_test, pipeline, text
+    )
+
+    def expect(
+        fragment,
+        release=release,
+        release_test=release_test,
+        pipeline=pipeline,
+        text=text,
+    ):
+        found = find_problems(release, release_test, pipeline, text)
+        assert any(fragment in item for item in found), (fragment, found)
+
+    mutated = copy.deepcopy(release_test)
+    mutated["jobs"]["extra"] = {"runs-on": "ubuntu-22.04", "steps": [{"run": "true"}]}
+    expect("release_test.yml: expected one job", release_test=mutated)
+    mutated = copy.deepcopy(release_test)
+    next(job for job in mutated["jobs"].values() if "uses" in job)["with"]["publish"] = True
+    expect("release_test.yml: must pass only", release_test=mutated)
+    mutated = copy.deepcopy(release)
+    next(job for job in mutated["jobs"].values() if "uses" not in job)["steps"].append({"run": "make package"})
+    expect("release.yml: job", release=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["package_stage"]["steps"][0]["if"] = "${{ inputs.publish }}"
+    expect("of job package_stage depends on inputs.publish", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["publish_release"]["steps"] = [
+        s for s in mutated["jobs"]["publish_release"]["steps"] if "!inputs.publish" not in str(s.get("if", ""))
+    ]
+    expect("expected 1 rehearsal step", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    step = next(s for s in mutated["jobs"]["publish_release"]["steps"] if "gh release upload" in s.get("run", ""))
+    step["run"] += "\nmake package\n"
+    expect("only gh release commands may differ", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["publish_release"]["steps"].append({"name": "late", "run": "true"})
+    expect("runs after a publishing step", pipeline=mutated)
+    mutated = copy.deepcopy(release_test)
+    mutated["jobs"]["pipeline"]["secrets"] = CREDENTIALS
+    expect("isolated from rehearsal", release_test=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["package_stage"]["env"] = {}
+    expect("builds without", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["package_stage"]["steps"][0]["with"]["ref"] = "main"
+    expect("check out the resolved commit", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    mutated["jobs"]["release_gate"]["needs"].remove("native_wheels")
+    expect("driver wheels", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    uploads = [
+        step
+        for step in mutated["jobs"]["publish_release"]["steps"]
+        if "pypa/gh-action-pypi-publish@" in step.get("uses", "")
+    ]
+    uploads[0]["with"], uploads[1]["with"] = uploads[1]["with"], uploads[0]["with"]
+    expect("driver before", pipeline=mutated)
+    del uploads[0]["if"]
+    expect("unguarded publication", pipeline=mutated)
+    expect("refers to github.event", text=text + "\n# ${{ github.event_name }}\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--self-check", action="store_true")
+    args = parser.parse_args()
+    if not (args.check or args.self_check):
+        parser.error("Specify --check or --self-check")
+    release, release_test = load("release.yml"), load("release_test.yml")
+    pipeline = load("release_pipeline.yml")
+    with open(WORKFLOWS / "release_pipeline.yml", encoding="utf-8") as stream:
+        text = stream.read()
+    problems = find_problems(release, release_test, pipeline, text)
+    for item in problems:
+        print("ERROR:", item)
+    if problems:
+        sys.exit(1)
     if args.self_check:
-        _self_check()
-    if args.check:
-        problems = find_problems(_load("release.yml"), _load("release_test.yml"))
-        for item in problems:
-            print("ERROR:", item)
-        if problems:
-            return 1
-        print("release workflow parity: ok")
-    return 0
+        self_check(release, release_test, pipeline, text)
+    print("Release and rehearsal use the same pipeline with separate publication steps")
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    main()

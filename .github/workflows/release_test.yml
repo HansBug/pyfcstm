@@ -12,6 +12,7 @@ on:
     paths:
       # Source code & assets that ship in the package
       - 'pyfcstm/**'
+      - 'native/**'
       - 'editors/jsfcstm/**'
       - 'editors/vscode/**'
       - 'editors/fcstm.tmLanguage.json'

@@ -60,3 +60,4 @@ jobs:
       publish: true
     secrets:
       PYPI_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
+      NATIVE_PYPI_PASSWORD: ${{ secrets.NATIVE_PYPI_PASSWORD }}

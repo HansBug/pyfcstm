@@ -264,8 +264,8 @@ def test_replacement_during_load_is_not_published(model, tmp_path, monkeypatch):
 
     opened = module._load
 
-    def replace_image(built, layout):
-        library = opened(built, layout)
+    def replace_image(driver, built, layout):
+        library = opened(driver, built, layout)
         built.path.write_bytes(b"changed")
         return library
     monkeypatch.setattr(module, "_load", replace_image)

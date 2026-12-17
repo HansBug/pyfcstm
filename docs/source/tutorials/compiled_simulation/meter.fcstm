@@ -1,0 +1,10 @@
+input int seconds;
+output float rate = 0.0;
+
+state Meter {
+    event Start;
+    [*] -> Idle;
+    state Idle;
+    state Running { during { rate = 12.0 / seconds; } }
+    Idle -> Running : /Start;
+}

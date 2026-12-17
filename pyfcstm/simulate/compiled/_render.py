@@ -3,35 +3,17 @@
 import hashlib
 import json
 import shutil
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Tuple
 
 from ...model import StateMachine
 from ...render import StateMachineCodeRenderer
 from ...render.c_kernel import event_paths
 from ...template import extract_template
+from .compiler import _ModelLayout as ModelLayout
 
 
 ASSETS = Path(__file__).parent / "assets"
-_Names = Tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class ModelLayout:
-    """Keep the exact column and event order used when generating a library."""
-
-    variable_names: _Names
-    variable_types: _Names
-    parameter_names: _Names
-    parameter_types: _Names
-    input_names: _Names
-    input_types: _Names
-    output_names: _Names
-    events: _Names
-    digest: str
-    key: str
 
 
 def _digest(value) -> str:

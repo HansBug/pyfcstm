@@ -10,6 +10,7 @@ pyfcstm.simulate.compiled
     :maxdepth: 3
 
     batch
+    compiler
     errors
     factory
     runtime

@@ -2,6 +2,7 @@
 ============
 
 本页的类型都从 ``pyfcstm.simulate`` 导入。
+参阅 :doc:`完整教程 </tutorials/compiled_simulation/index_zh>` 和 :doc:`运行原理 </explanations/compiled_simulation/index_zh>`。
 普通单步、反馈循环、连续回放和独立用例的示例见 :doc:`../../how_to/simulation/compiled_zh`。
 
 公共运行时接口
@@ -92,6 +93,9 @@ C 模板使用有符号 64 位整数和双精度浮点数。大整数及整数�
 
 ``pyfcstm[native]`` 提供版本匹配的 ``pyfcstm-native`` CPython 扩展、CMake 和 Ninja。
 ``pyfcstm[compiled]`` 额外提供 ``ziglang``。
+主包版本为 ``V`` 时，两者均要求 ``pyfcstm-native==V``。驱动自身没有 Python 包依赖。
+准备阶段发现二进制版本缺失或不一致时，会抛出阶段为 ``load`` 的 ``CompiledSimulationBuildError``。
+替换扩展后需要重启解释器。
 
 驱动面向启用全局解释器锁的标准 CPython。发布流程通过
 `cibuildwheel <https://cibuildwheel.pypa.io/>`_ 从同一份源码包构建。

@@ -5,11 +5,10 @@ from typing import Mapping, NamedTuple, Optional
 
 from ...model import Configuration
 from ...model.configuration import _lookup
-from ..base import SimulationRuntimeBase
+from ..base import CycleResult, SimulationRuntimeBase, SimulationRuntimeTerminalStateError
 from ..inputs import _InputSources
-from ..runtime import CycleResult, SimulationRuntimeTerminalStateError
 from ._start import start_options
-from .batch import _Observations
+from ._observations import _Observations
 from .errors import UnsupportedSimulationFeature
 
 
@@ -327,7 +326,7 @@ class CompiledSimulationRuntime(SimulationRuntimeBase):
         :type diagnostics: bool
         :return: Input, consumed and remaining events, sampled values and Delta
             status. An ended machine returns an empty result.
-        :rtype: ~pyfcstm.simulate.runtime.CycleResult
+        :rtype: ~pyfcstm.simulate.base.CycleResult
         :raises UnsupportedSimulationFeature: Trace or
             diagnostics were requested. Both require the Python runtime.
         :raises SimulationRuntimeEventError: The model

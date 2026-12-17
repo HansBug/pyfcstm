@@ -34,6 +34,8 @@ def _run(command, env):
 
 
 def _compile(work, env):
+    from pyfcstm.config.meta import __VERSION__
+
     output = work / "pyfcstm_native"
     output.mkdir()
     shutil.copyfile(_SOURCE / "__init__.py", output / "__init__.py")
@@ -50,7 +52,7 @@ def _compile(work, env):
     link = ["-L", str(Path(sys.base_prefix) / "libs"), f"-lpython{sys.version_info[0]}{sys.version_info[1]}"] \
         if _WINDOWS else ["-ldl"]
     _run([*base, "-shared", _SUPPORT / "stub.c", "-o", stub], env)
-    _run([*common, "-shared", "-I", sysconfig.get_path("include"), "-include", _SUPPORT / "inject.h",
+    _run([*common, "-shared", f'-DPYFCSTM_NATIVE_VERSION="{__VERSION__}"', "-I", sysconfig.get_path("include"), "-include", _SUPPORT / "inject.h",
           *sorted(_SOURCE.glob("*.c")), _SUPPORT / "inject.c", *link, "-o", extension], env)
     _run([*common, "-I", work, _SUPPORT / "adapter.c", "-o", adapter] + ([] if _WINDOWS else ["-lm"]), env)
     return extension, stub, adapter

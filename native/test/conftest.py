@@ -56,6 +56,7 @@ def pytest_configure(config):
 def _check_installed(wheel):
     from pyfcstm_native import _driver
 
+    assert _driver.release_version() == wheel.name.split("-")[1]
     binary = Path(_driver.__file__).resolve()
     assert Path(sys.prefix).resolve() in binary.parents, binary
     with zipfile.ZipFile(wheel) as archive:

@@ -97,6 +97,7 @@ show the whole learning path directly from this home page.
     tutorials/quick_start/index
     tutorials/dsl/index
     tutorials/simulation/index
+    tutorials/compiled_simulation/index
     tutorials/inspect/index
     tutorials/generation/index
     tutorials/visualization/index
@@ -108,6 +109,7 @@ show the whole learning path directly from this home page.
 * :doc:`tutorials/quick_start/index`
 * :doc:`tutorials/dsl/index`
 * :doc:`tutorials/simulation/index`
+* :doc:`tutorials/compiled_simulation/index`
 * :doc:`tutorials/inspect/index`
 * :doc:`tutorials/generation/index`
 * :doc:`tutorials/visualization/index`
@@ -171,6 +173,7 @@ in the global navigation.
     explanations/architecture/index
     explanations/dsl_semantics/index
     explanations/execution_semantics/index
+    explanations/compiled_simulation/index
     explanations/region_semantics/index
     explanations/region_design/index
     explanations/region_performance/index
@@ -188,6 +191,7 @@ in the global navigation.
 * :doc:`explanations/architecture/index`
 * :doc:`explanations/dsl_semantics/index`
 * :doc:`explanations/execution_semantics/index`
+* :doc:`explanations/compiled_simulation/index`
 * :doc:`explanations/region_semantics/index`
 * :doc:`explanations/region_design/index`
 * :doc:`explanations/region_performance/index`

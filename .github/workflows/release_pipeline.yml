@@ -25,11 +25,9 @@ on:
     secrets:
       PYPI_PASSWORD:
         required: false
-      NATIVE_PYPI_PASSWORD:
-        required: false
 
 env:
-  # The publishing job has no checkout, so gh cannot discover the repository.
+  # Always address the caller's repository explicitly during publication.
   GH_REPO: ${{ github.repository }}
 
 jobs:
@@ -1738,6 +1736,13 @@ jobs:
       TARGET_TAG: ${{ needs.resolve_release_target.outputs.tag }}
       TARGET_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
     steps:
+      - name: Read the release checks from the verified commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve_release_target.outputs.full_commit }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/release_distributions.py
       - name: Download the staged Python distributions
         uses: actions/download-artifact@v8
         with:
@@ -1779,8 +1784,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rm -rf release-assets pypi-dist native-dist
-          mkdir -p release-assets pypi-dist native-dist
+          rm -rf release-assets pypi-dist
+          mkdir -p release-assets pypi-dist
           python3 - "$RUNNER_TEMP/staged" release-assets pypi-dist "$TARGET_TAG" "$TARGET_COMMIT" <<'PY'
           import hashlib
           import json
@@ -1870,36 +1875,31 @@ jobs:
                   if (assets / file.name).exists():
                       raise SystemExit("duplicate asset {}".format(file.name))
                   shutil.copy2(file, assets / file.name)
-                  shutil.copy2(file, Path("native-dist") / file.name)
+                  shutil.copy2(file, pypi / file.name)
           print("\n".join(sorted(path.name for path in assets.iterdir())))
           PY
           sha256sum release-assets/*
-      - name: Upload the assets to a draft GitHub release
+          python3 -I tools/release_distributions.py check "$TARGET_TAG"
+      - name: Check existing files and stage missing assets in a draft GitHub release
         if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
-          MAIN_TOKEN: ${{ secrets.PYPI_PASSWORD }}
-          NATIVE_TOKEN: ${{ secrets.NATIVE_PYPI_PASSWORD }}
+          HAS_PYPI_TOKEN: ${{ secrets.PYPI_PASSWORD != '' }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$NATIVE_TOKEN"
-          test -n "$MAIN_TOKEN"
+          test "$HAS_PYPI_TOKEN" = true
+          python3 -I tools/release_distributions.py preflight "$TARGET_TAG"
           gh release view "$TARGET_TAG" >/dev/null 2>&1 || gh release create "$TARGET_TAG" --draft --verify-tag --title "$TARGET_TAG" --generate-notes
-          test "$(gh release view "$TARGET_TAG" --json isDraft --jq '.isDraft')" = true
-          gh release upload "$TARGET_TAG" release-assets/* --clobber
-      - name: Publish the matching driver distributions to PyPI
-        if: ${{ inputs.publish }}
-        uses: pypa/gh-action-pypi-publish@v1.14.3
-        with:
-          password: ${{ secrets.NATIVE_PYPI_PASSWORD }}
-          packages-dir: native-dist
-      - name: Publish the Python distributions to PyPI
+          gh release view "$TARGET_TAG" --json isDraft,assets | python3 -I tools/release_distributions.py draft "$TARGET_TAG"
+          if compgen -G 'draft-pending/*' > /dev/null; then gh release upload "$TARGET_TAG" draft-pending/*; fi
+      - name: Publish both Python distributions in one PyPI upload
         if: ${{ inputs.publish }}
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           password: ${{ secrets.PYPI_PASSWORD }}
           packages-dir: pypi-dist
+          skip-existing: true
       - name: Make the draft GitHub release public
         if: ${{ inputs.publish }}
         env:
@@ -1907,6 +1907,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          gh release view "$TARGET_TAG" --json isDraft,assets | python3 -I tools/release_distributions.py confirm "$TARGET_TAG"
           gh release edit "$TARGET_TAG" --draft=false
       - name: Upload the assets as the rehearsal artifact
         if: ${{ !inputs.publish }}

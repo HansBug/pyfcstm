@@ -109,3 +109,20 @@ def test_region_names_are_not_state_paths(controller, tmp_path, off):
             factory.create(initial_vars=initial,
                            initial_state="Controller.Running{Motion: [done], Safety: [done]}",
                            input_source=off)
+
+
+@pytest.mark.parametrize("version", ["0.0.0", None])
+def test_driver_release_checked_before_rendering(controller, tmp_path, monkeypatch, version):
+    from pyfcstm.config.meta import __VERSION__
+    from pyfcstm_native import _driver
+
+    if version is None:
+        monkeypatch.delattr(_driver, "release_version", raising=False)
+    else:
+        monkeypatch.setattr(_driver, "release_version", lambda: version, raising=False)
+    with pytest.raises(CompiledSimulationBuildError) as exc:
+        CompiledSimulationFactory(controller, cache_dir=tmp_path).prepare()
+    assert exc.value.stage == "load"
+    assert "pyfcstm-native==" + (version or "unknown") in exc.value.log
+    assert "pyfcstm[native]==" + __VERSION__ in exc.value.log
+    assert not list(tmp_path.iterdir())

@@ -389,6 +389,7 @@ docs_terminology_check:
 # publishing steps of publish_release and the rehearsal upload that replaces them.
 release_pipeline_identity_check:
 	$(PYTHON) tools/check_release_workflow_parity.py --check --self-check
+	$(PYTHON) tools/check_release_distributions.py
 
 test_boundary_check:
 	$(PYTHON) tools/check_test_boundary.py

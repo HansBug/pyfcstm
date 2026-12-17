@@ -27,6 +27,7 @@ def test_positional_signatures_and_parameter_docs(library):
     results = library.run_cases(library.pack((), True), (), False, False, False)
     calls = {
         _driver.open_model: "path key layout",
+        _driver.release_version: "",
         library.create: "start",
         library.pack: "cases independent",
         library.run_cases: "packet selection record transitions stop",

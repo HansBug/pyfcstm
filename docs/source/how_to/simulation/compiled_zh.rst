@@ -94,3 +94,88 @@
   执行过程中的模型错误则记录在结果里。传 ``on_error="stop"`` 可以让后续用例保持未启动。
 
 工具链选择、可用操作、缓存权限和结果字段见 :doc:`编译仿真参考 <../../reference/simulation/compiled_zh>`。
+
+从仓库源码或离线目录安装
+------------------------
+
+使用尚未发布的仓库版本时，先准备仓库构建资源所需的常规依赖、本机 C 编译器和 Python 开发头文件。
+在新环境中进入仓库根目录执行下面的命令。这里先构建通用驱动，首次运行模型时再编译模型。
+
+.. code-block:: bash
+
+   make build_assets
+   python -m pip install ./native ".[native]"
+   python -m pip check
+   python docs/source/tutorials/compiled_simulation/measure.py
+
+离线部署时，找一台操作系统、C 库、CPU 和 Python ABI 都相同的联网机器，
+下载指定发行版本的所有依赖。把目录复制到目标机后离线安装。
+把两条命令里的 ``X.Y.Z`` 换成实际版本。要求只下载 wheel，便于在部署前发现缺少的二进制包。
+
+.. code-block:: bash
+
+   python -m pip download --only-binary=:all: -d wheels "pyfcstm[compiled]==X.Y.Z"
+   python -m pip install --no-index --find-links=wheels "pyfcstm[compiled]==X.Y.Z"
+
+精简镜像也可以这样准备。为运行用户提供可写的主目录、临时目录和允许加载本机代码的私有缓存，
+在最终镜像中以该用户身份运行教程。Alpine 需要 musllinux wheel 或自行构建的兼容包。
+在 Alpine 和 Windows ARM64 上要单独确认 Z3。若缺少目标平台的 Zig wheel，
+可改用系统编译器和 ``pyfcstm[native]``。驱动 wheel 只覆盖扩展本身。
+详见 :doc:`平台矩阵 </reference/simulation/compiled_zh>`。
+
+确认编译器与模型文件
+--------------------
+
+沿用上面解析得到的 ``model``。把 GCC 路径换成与当前解释器架构匹配的编译器。
+使用 MSVC 时，从目标架构对应的开发者命令行启动。
+使用 Apple Clang 时，先安装命令行工具并确认 SDK 可用。
+
+.. code-block:: python
+
+   from pathlib import Path
+   from pyfcstm.simulate import CompilerSpec, CompiledSimulationFactory
+
+   spec = CompilerSpec(Path("/opt/gcc/bin/gcc"), env={"CC": None})
+   cache = Path.home() / ".cache" / "meter"
+   with CompiledSimulationFactory(model, compiler=spec, cache_dir=cache) as factory:
+       info = factory.build_info
+       print(info.cache, info.library.origin, info.library.compiler)
+       print(info.library.path)
+       print(info.render_seconds, info.library.configure_seconds,
+             info.library.build_seconds, info.load_seconds)
+
+指定 ``compiler="system"`` 可要求使用本机编译器。指定 ``compiler="zig"``
+可强制使用已安装的 Zig。若使用 CMake 工具链文件，可传入
+``CompilerSpec(toolchain_file="host.cmake", env={"CC": None})``。
+重复执行时尽量复用已打开的工厂。清理旧缓存前，在所有进程中关闭实例并释放输入包与工厂。
+Windows 仍锁定 DLL 时，可以先切换到新的私有目录。
+
+排查准备阶段的错误
+------------------
+
+读取 ``CompiledSimulationBuildError`` 的 ``stage``、``compiler`` 和保留末尾信息的
+``log`` 属性。使用同一个解释器和模型重现。
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - 现象
+     - 检查方法
+   * - 编译前报 ``load``
+     - 执行 ``python -m pip show pyfcstm pyfcstm-native``。
+       根据提示安装精确版本的可选依赖组，随后重启 Python 或笔记本内核。
+       用 pip 升级文件不会替换已经加载的旧扩展。
+   * - ``discovery`` 或 ``configure``
+     - 检查编译器路径、``CC``、SDK 和目标架构。
+       清除不需要的覆盖设置，显式选择会停用自动回退。
+   * - ``build``
+     - 查看末尾的编译错误、选项和剩余磁盘空间。报告问题时附上模型源码和工具版本。
+   * - ``cache`` 或动态库加载失败
+     - 尝试本机文件系统上的新私有目录。检查权限、挂载选项、运行库依赖与 CPU 架构。
+   * - ``UnsupportedSimulationFeature``
+     - 检查 ``capabilities``。反馈绑定和连续回放需要数值常量输入源以及 ``history_size=0``。
+       轨迹、决策诊断或处理器回调请使用 ``SimulationRuntime``。
+
+还可以从 :doc:`完整示例 </tutorials/compiled_simulation/index_zh>` 入手，
+或了解 :doc:`编译与执行原理 </explanations/compiled_simulation/index_zh>`。

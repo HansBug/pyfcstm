@@ -1,6 +1,6 @@
 """Optional execution through the packaged C template."""
 
-from ._toolchain import CompilerSpec
+from .compiler import CompilerSpec
 from .batch import (
     BatchResult, CommittedTransition, PackedCases, PackedSteps, RunError,
     RunResult, SimulationCase, SimulationStep,

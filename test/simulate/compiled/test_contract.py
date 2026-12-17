@@ -32,7 +32,9 @@ def test_import_without_native_tools():
 import sys
 import pyfcstm.simulate as sim
 assert issubclass(sim.SimulationRuntime, sim.SimulationRuntimeBase)
-assert not set(sys.modules).intersection({"pyfcstm_native", "cmake", "ninja", "ziglang"})
+assert not set(sys.modules).intersection({"pyfcstm_native", "cmake", "ninja", "ziglang",
+    "pyfcstm.render", "pyfcstm.template", "pyfcstm.simulate.compiled._cache",
+    "pyfcstm.simulate.compiled._toolchain", "pyfcstm.simulate.compiled._render"})
 """,
         ],
         check=True,
@@ -88,3 +90,15 @@ def test_windows_loader_uses_an_absolute_extended_path(source, expected):
     from pyfcstm.simulate.compiled.factory import _windows_image_path
 
     assert _windows_image_path(PureWindowsPath(source)) == expected
+
+
+def test_shared_contract_preserves_runtime_imports():
+    from typing import get_type_hints
+
+    from pyfcstm.simulate import base, runtime
+
+    for name in ("CycleResult", "SimulationRuntimeDfsError", "SimulationRuntimeEventError",
+                 "SimulationRuntimeTerminalStateError", "SimulationRuntimeExpressionError"):
+        assert getattr(runtime, name) is getattr(sim, name) is getattr(base, name)
+    assert get_type_hints(sim.SimulationRuntimeBase.cycle)["return"] is sim.CycleResult
+    assert get_type_hints(sim.CycleResult)["trace"].__args__[0] is sim.ExecutionTraceEntry

@@ -9,7 +9,6 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 CREDENTIALS = {
-    "NATIVE_PYPI_PASSWORD": "${{ secrets.NATIVE_PYPI_PASSWORD }}",
     "PYPI_PASSWORD": "${{ secrets.PYPI_PASSWORD }}",
 }
 TARGET = "${{ needs.resolve_release_target.outputs.full_commit }}"
@@ -135,21 +134,30 @@ def check_pipeline(pipeline, text):
                 problems.append(
                     "release_pipeline.yml: step {!r} has condition {!r}".format(step.get("name"), condition)
                 )
-    if len(publish_steps) != 4:
-        problems.append("release_pipeline.yml: expected 4 publishing steps, got {}".format(len(publish_steps)))
+    if len(publish_steps) != 3:
+        problems.append("release_pipeline.yml: expected 3 publishing steps, got {}".format(len(publish_steps)))
     elif "gh release upload" not in publish_steps[0].get("run", "") or "gh release edit" not in publish_steps[-1].get(
         "run", ""
     ):
         problems.append("release_pipeline.yml: draft must precede PyPI and become public last")
     packages = [step.get("with") for step in publish_steps if "uses" in step]
-    if packages != [
-        {
-            "password": CREDENTIALS["NATIVE_PYPI_PASSWORD"],
-            "packages-dir": "native-dist",
-        },
-        {"password": CREDENTIALS["PYPI_PASSWORD"], "packages-dir": "pypi-dist"},
-    ]:
-        problems.append("release_pipeline.yml: publish the driver before the main package with separate tokens")
+    if packages != [{"password": CREDENTIALS["PYPI_PASSWORD"], "packages-dir": "pypi-dist", "skip-existing": True}]:
+        problems.append("release_pipeline.yml: both packages must use one retryable PyPI upload")
+    check = 'python3 -I tools/release_distributions.py '
+    steps = pipeline["jobs"]["publish_release"]["steps"]
+    staged = [step for step in steps if check + 'check "$TARGET_TAG"' in step.get("run", "")]
+    if len(staged) != 1 or staged[0]["run"].count("pypi / ") != 2 or "if" in staged[0]:
+        problems.append("release_pipeline.yml: verify both projects in one directory during rehearsal")
+    if len(publish_steps) == 3:
+        if publish_steps[0].get("env", {}).get("HAS_PYPI_TOKEN") != "${{ secrets.PYPI_PASSWORD != '' }}":
+            problems.append("release_pipeline.yml: require the shared publishing credential before staging")
+        draft = publish_steps[0].get("run", "")
+        public = publish_steps[-1].get("run", "")
+        for script, commands in ((draft, ('test "$HAS_PYPI_TOKEN" = true', check + "preflight", check + "draft",
+                                         "gh release upload")), (public, (check + "confirm", "gh release edit"))):
+            positions = [script.find(item) for item in commands]
+            if -1 in positions or positions != sorted(positions) or "--clobber" in script:
+                problems.append("release_pipeline.yml: missing or misordered publication checks")
     for step in publish_steps:
         if "uses" in step:
             if not step["uses"].startswith("pypa/gh-action-pypi-publish@"):
@@ -160,22 +168,23 @@ def check_pipeline(pipeline, text):
             if line and not line.startswith(
                 (
                     "set -euo pipefail",
-                    'test -n "$NATIVE_TOKEN"',
-                    'test -n "$MAIN_TOKEN"',
+                    'test "$HAS_PYPI_TOKEN" = true',
+                    check + 'preflight "$TARGET_TAG"',
+                    "if compgen -G 'draft-pending/*' > /dev/null; then gh release upload ",
                     "gh release ",
                     'test "$(gh release ',
                 )
             ):
                 problems.append(
-                    "release_pipeline.yml: publishing step {!r} runs {!r}; only gh release commands may differ".format(
+                    "release_pipeline.yml: publishing step {!r} runs {!r}; only guarded release commands may differ".format(
                         step.get("name"), line
                     )
                 )
     if not any(
-        "gh release upload" in step.get("run", "") and "release-assets/*" in step.get("run", "")
+        "gh release upload" in step.get("run", "") and "draft-pending/*" in step.get("run", "")
         for step in publish_steps
     ):
-        problems.append("release_pipeline.yml: no publishing step uploads release-assets/*")
+        problems.append("release_pipeline.yml: expected a checked draft upload")
     if len(rehearsal_steps) != 1:
         problems.append("release_pipeline.yml: expected 1 rehearsal step, got {}".format(len(rehearsal_steps)))
     for step in rehearsal_steps:
@@ -230,7 +239,7 @@ def self_check(release, release_test, pipeline, text):
     mutated = copy.deepcopy(pipeline)
     step = next(s for s in mutated["jobs"]["publish_release"]["steps"] if "gh release upload" in s.get("run", ""))
     step["run"] += "\nmake package\n"
-    expect("only gh release commands may differ", pipeline=mutated)
+    expect("only guarded release commands may differ", pipeline=mutated)
     mutated = copy.deepcopy(pipeline)
     mutated["jobs"]["publish_release"]["steps"].append({"name": "late", "run": "true"})
     expect("runs after a publishing step", pipeline=mutated)
@@ -263,10 +272,27 @@ def self_check(release, release_test, pipeline, text):
         for step in mutated["jobs"]["publish_release"]["steps"]
         if "pypa/gh-action-pypi-publish@" in step.get("uses", "")
     ]
-    uploads[0]["with"], uploads[1]["with"] = uploads[1]["with"], uploads[0]["with"]
-    expect("driver before", pipeline=mutated)
+    uploads[0]["with"]["packages-dir"] = "other"
+    expect("one retryable", pipeline=mutated)
     del uploads[0]["if"]
     expect("unguarded publication", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    step = next(s for s in mutated["jobs"]["publish_release"]["steps"] if "gh release upload" in s.get("run", ""))
+    del step["env"]["HAS_PYPI_TOKEN"]
+    expect("shared publishing credential", pipeline=mutated)
+    step["run"] = "gh release edit"
+    expect("checked draft upload", pipeline=mutated)
+    for old in ("preflight", "confirm", "draft", "check"):
+        mutated = copy.deepcopy(pipeline)
+        for step in mutated["jobs"]["publish_release"]["steps"]:
+            if "run" in step:
+                step["run"] = step["run"].replace("release_distributions.py " + old, "release_distributions.py gone")
+        expect("during rehearsal" if old == "check" else "misordered", pipeline=mutated)
+    mutated = copy.deepcopy(pipeline)
+    steps = mutated["jobs"]["publish_release"]["steps"]
+    duplicate = next(step for step in steps if step.get("uses", "").startswith("pypa/gh-action-pypi-publish@"))
+    steps.insert(-1, copy.deepcopy(duplicate))
+    expect("expected 3 publishing", pipeline=mutated)
     expect("refers to github.event", text=text + "\n# ${{ github.event_name }}\n")
 
 

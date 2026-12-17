@@ -75,5 +75,6 @@ def test_interrupted_load_and_execution_leave_no_handles(controller, tmp_path, o
             assert set(open_descriptors()) == set(before)
         layout = factory._get().layout
     gc.collect()
-    report = inject_per_line(module._load, lambda: module._load(library, layout))
+    driver = module._require_driver()
+    report = inject_per_line(module._load, lambda: module._load(driver, library, layout))
     assert not report.body_windows, report.describe()

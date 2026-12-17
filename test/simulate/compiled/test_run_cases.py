@@ -157,18 +157,18 @@ def test_structural_failure_is_located_before_any_case_runs(factory, off):
 
 
 def test_reuse_frozen_rows_within_one_packet_only(factory, off, monkeypatch):
-    from pyfcstm.simulate.compiled import batch
+    from pyfcstm.simulate.compiled import _packing
 
     step = SimulationStep(off)
     start = SimulationStep(off, "Controller.Start")
     calls = []
-    number = batch._number
+    number = _packing._number
 
     def checked(value, kind):
         calls.append(kind)
         return number(value, kind)
 
-    monkeypatch.setattr(batch, "_number", checked)
+    monkeypatch.setattr(_packing, "_number", checked)
     case = SimulationCase([step] * 128, prefix=[step, start])
     packed = factory.pack_cases([case] * 16)
     assert calls == ["int"] * 4
@@ -195,16 +195,16 @@ def test_row_reuse_does_not_alias_a_changing_mapping_or_equal_values(dividing):
 
 
 def test_default_start_is_prepared_once_without_sharing_case_state(dividing, monkeypatch):
-    from pyfcstm.simulate.compiled import batch
+    from pyfcstm.simulate.compiled import _packing
 
     calls = []
-    prepare = batch.start_options
+    prepare = _packing.start_options
 
     def tracked(model, layout, position, variables, parameters):
         calls.append((position, variables, parameters))
         return prepare(model, layout, position, variables, parameters)
 
-    monkeypatch.setattr(batch, "start_options", tracked)
+    monkeypatch.setattr(_packing, "start_options", tracked)
     step = SimulationStep({"divisor": 3})
     custom = SimulationCase([], initial_vars={"value": 7.5})
     hot = SimulationCase([], initial_state="Root.A", initial_vars={"value": 19.5})
@@ -250,3 +250,21 @@ def test_private_adapter_names_are_legal_model_fields(tmp_path):
             rt.cycle()
             assert rt.outputs == values
         assert factory.run_cases([[{}]], observe=names)[0].last == values
+
+
+def test_one_pass_mutable_case_rows_keep_a_replayable_snapshot(dividing):
+    def rows():
+        row = {"divisor": 3}
+        yield row
+        row["divisor"] = 4
+        yield row
+        row.clear()
+
+    packet = dividing.pack_cases(rows() for _ in range(2))
+    for index in range(2):
+        assert [step.inputs["divisor"] for step in packet.case(index).steps] == [3, 4]
+        assert list(dividing.run_cases(packet, observe=["value"], record="steps")[index].columns["value"]) == [4, 3]
+    with pytest.raises(BatchInputError) as caught:
+        dividing.pack_cases([rows(), iter([{"divisor": 3}, None])])
+    error = caught.value
+    assert (error.case_index, error.phase, error.step_index) == (1, "steps", 1)

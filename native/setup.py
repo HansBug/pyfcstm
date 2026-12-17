@@ -37,6 +37,11 @@ setup(
     long_description=(here / "README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
     url="https://github.com/HansBug/pyfcstm",
+    project_urls={
+        "Documentation": "https://pyfcstm.readthedocs.io/en/latest/tutorials/compiled_simulation/index.html",
+        "Source": "https://github.com/HansBug/pyfcstm/tree/main/native",
+        "Issues": "https://github.com/HansBug/pyfcstm/issues",
+    },
     license="GNU Lesser General Public License v3 (LGPLv3)",
     python_requires=">=3.7",
     packages=["pyfcstm_native"],
@@ -50,6 +55,7 @@ setup(
                 "driver.c", "values.c", "binding.c", "packet.c", "batch.c", "results.c"
             )],
             include_dirs=[str(headers)],
+            define_macros=[("PYFCSTM_NATIVE_VERSION", '"' + version + '"')],
             extra_compile_args=["/O2", "/std:c11"] if os.name == "nt" else ["-O3", "-std=c99"],
             libraries=["dl"] if sys.platform.startswith("linux") else [],
         )

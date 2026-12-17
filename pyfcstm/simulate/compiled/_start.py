@@ -7,7 +7,7 @@ from ...model.configuration import _lookup
 from ...semantics.concrete import normalize_persistent
 from ...semantics.errors import WritebackError
 from ..inputs import _number
-from ..runtime import SimulationRuntime, _expression_error
+from ..base import _expression_error, _position_of_state
 
 
 class Start(NamedTuple):
@@ -35,7 +35,7 @@ def _position(model, start):
             raise ValueError("The supplied path names a region")
     else:
         raise TypeError("initial_state must be a path, State or Configuration")
-    position = SimulationRuntime._position_of_state(state)
+    position = _position_of_state(state)
     return str(Configuration(model, position, "transient"))
 
 

@@ -57,3 +57,30 @@ def test_compile_renders_only_the_sources_and_preserves_template_bytes(controlle
     }
     for filename in ("machine.c", "machine.h"):
         assert (base / filename).read_bytes() == (target / filename).read_bytes()
+
+
+def test_all_generated_failure_codes_have_one_decoder(controller, tmp_path):
+    import re
+
+    from pyfcstm.simulate import SimulationRuntimeDfsError, SimulationRuntimeExpressionError
+    from pyfcstm.simulate.compiled.errors import _FAILURES, _execution_error
+
+    render_model(controller, tmp_path)
+    engine = (tmp_path / "machine.c").read_text("utf-8")
+    codes = {int(value): name for name, value in re.findall(r"_K_E_(\w+) = (\d+)", engine)}
+    assert codes == {0: "NONE", 1: "LOOP", 2: "STEP", 3: "DEPTH", 4: "CAPACITY", 5: "OTHER"}
+    header = (tmp_path / "model_api.h").read_text("utf-8")
+    fields = re.search(r"enum \{\s*(FC_DIVISION_BY_ZERO[^}]+)\}", header).group(1)
+    first = int(fields.split("=", 1)[1].split(",")[0])
+    assert first == 16
+    for code, name in enumerate(re.findall(r"FC_(\w+)", fields), first):
+        codes[code] = name
+        kind = "overflow" if name == "OVERFLOW_ERROR" else name.lower()
+        error = _execution_error(code, "failed")
+        assert isinstance(error, SimulationRuntimeExpressionError)
+        assert error.kind == _FAILURES[code][0] == kind
+        assert isinstance(error.__cause__, _FAILURES[code][1])
+    assert set(codes) == set(_FAILURES)
+    assert all(isinstance(_execution_error(code, "x"), SimulationRuntimeDfsError) for code in range(1, 6))
+    assert type(_execution_error(0, "x")) is ValueError
+    assert type(_execution_error(999, "x")) is ValueError

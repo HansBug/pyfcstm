@@ -14,13 +14,6 @@ ASSETS
 .. autodata:: ASSETS
 
 
-ModelLayout
------------------------------------------------------
-
-.. autoclass:: ModelLayout
-    :members: variable_names,variable_types,parameter_names,parameter_types,input_names,input_types,output_names,events,digest,key
-
-
 render\_model
 -----------------------------------------------------
 

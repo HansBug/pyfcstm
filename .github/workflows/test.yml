@@ -545,6 +545,7 @@ jobs:
           cd "$RUNNER_TEMP"
           python -I "$GITHUB_WORKSPACE/tools/check_compiled_install.py" --smoke
           python -I "$GITHUB_WORKSPACE/docs/source/how_to/simulation/replay_cases.py"
+          python -I "$GITHUB_WORKSPACE/docs/source/tutorials/compiled_simulation/measure.py"
       - name: Exercise the native driver and the selected fixture runner
         run: |
           options=()
@@ -1749,6 +1750,12 @@ jobs:
           # is antlr/image tooling this job has no use for.
           python -m pip install "$(grep -E '^ruff' requirements-dev.txt)"
           python -m pip install -r requirements.txt
+      - name: Check publication safeguards without credentials
+        run: |
+          python -m pip install coverage
+          python tools/check_release_workflow_parity.py --check --self-check
+          python -m coverage run --branch --include='*/tools/release_distributions.py' tools/check_release_distributions.py
+          python -m coverage report --fail-under=100 --show-missing
       - name: Lint the diagram surface
         shell: bash
         run: |

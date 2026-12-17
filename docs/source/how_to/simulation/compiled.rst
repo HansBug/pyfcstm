@@ -107,3 +107,99 @@ Keep memory bounded on a long run
 
 See the :doc:`compiled simulation reference <../../reference/simulation/compiled>`
 for toolchain selection, supported operations, cache ownership and result fields.
+
+Install from a checkout or a wheel directory
+--------------------------------------------
+
+For an unreleased checkout, prepare the repository's normal asset build
+dependencies and a host C compiler with the Python development headers.
+Run these commands at the repository root in a fresh environment.
+The local driver is built here, before the first model compilation.
+
+.. code-block:: bash
+
+   make build_assets
+   python -m pip install ./native ".[native]"
+   python -m pip check
+   python docs/source/tutorials/compiled_simulation/measure.py
+
+For an offline host, use a connected machine with the same OS, libc,
+CPU and Python ABI. Resolve all dependencies for an exact published
+version, copy the directory to the target and install from it. Replace
+``X.Y.Z`` in both commands. Requiring wheels makes missing binaries
+visible before deployment.
+
+.. code-block:: bash
+
+   python -m pip download --only-binary=:all: -d wheels "pyfcstm[compiled]==X.Y.Z"
+   python -m pip install --no-index --find-links=wheels "pyfcstm[compiled]==X.Y.Z"
+
+Use the same approach in a slim image. Give the runtime user a writable
+home, temporary directory and private executable cache. Run the tutorial
+inside the final image as that user. Alpine requires musllinux wheels or
+compatible local builds. Check Z3 separately on Alpine and Windows ARM64.
+Use the host toolchain extra if no Zig wheel matches the deployment target.
+A driver wheel covers the extension alone. See the
+:doc:`wheel matrix </reference/simulation/compiled>`.
+
+Identify the compiler and the loaded model
+------------------------------------------
+
+Use the parsed ``model`` from the example above. Replace the GCC path
+with an executable for the current interpreter's architecture. For MSVC,
+run in a developer shell targeting the interpreter's CPU. For Apple Clang,
+install the command line tools and provide a working SDK.
+
+.. code-block:: python
+
+   from pathlib import Path
+   from pyfcstm.simulate import CompilerSpec, CompiledSimulationFactory
+
+   spec = CompilerSpec(Path("/opt/gcc/bin/gcc"), env={"CC": None})
+   cache = Path.home() / ".cache" / "meter"
+   with CompiledSimulationFactory(model, compiler=spec, cache_dir=cache) as factory:
+       info = factory.build_info
+       print(info.cache, info.library.origin, info.library.compiler)
+       print(info.library.path)
+       print(info.render_seconds, info.library.configure_seconds,
+             info.library.build_seconds, info.load_seconds)
+
+Use ``compiler="system"`` to require a working host compiler or
+``compiler="zig"`` to force the installed Zig toolchain. To use a CMake
+toolchain file, pass ``CompilerSpec(toolchain_file="host.cmake", env={"CC": None})``.
+Keep using the open factory for repeated calls. To retire an old cache,
+close its sessions and release packets and factories in all processes.
+Use a new private directory while Windows still holds a DLL open.
+
+Diagnose preparation failures
+------------------------------
+
+Inspect ``CompiledSimulationBuildError.stage``, ``compiler`` and the
+bounded ``log``. Reproduce with the same interpreter and model.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 26 74
+
+   * - Symptom
+     - What to check
+   * - ``load`` before compilation
+     - Run ``python -m pip show pyfcstm pyfcstm-native``. Install the exact
+       extra printed in the diagnostic and restart Python, including
+       any notebook kernel. An old loaded extension survives a pip upgrade.
+   * - ``discovery`` or ``configure``
+     - Check the compiler path, ``CC``, SDK and architecture. Remove unintended
+       overrides. Explicit requests disable automatic fallback.
+   * - ``build``
+     - Check the last compiler errors, flags and available disk space.
+       Keep the model source and tool versions with a bug report.
+   * - ``cache`` or a library load failure
+     - Try a new private directory on a local filesystem. Check permissions,
+       mount options, runtime DLL dependencies and CPU compatibility.
+   * - ``UnsupportedSimulationFeature``
+     - Inspect ``capabilities``. For bound calls and continuous replay
+       create a session with constant numeric sources and ``history_size=0``.
+       Use ``SimulationRuntime`` for trace, diagnostics or handler callbacks.
+
+Start with the :doc:`worked tutorial </tutorials/compiled_simulation/index>`
+or follow the :doc:`build and execution path </explanations/compiled_simulation/index>`.

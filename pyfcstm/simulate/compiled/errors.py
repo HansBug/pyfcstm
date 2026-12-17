@@ -1,5 +1,7 @@
 """Public exceptions raised while preparing or running native simulations."""
 
+from ..base import SimulationRuntimeDfsError, _expression_error
+
 
 class CompiledSimulationBuildError(RuntimeError):
     """Failure to prepare a compiled simulation, with bounded diagnostics.
@@ -24,7 +26,13 @@ class UnsupportedSimulationFeature(NotImplementedError):
 
 
 # Keep the private numerical tags in sync with model_api.h and the C kernel.
-_EXPRESSIONS = {
+_FAILURES = {
+    0: ("initialization", None),
+    1: ("loop", None),
+    2: ("step_limit", None),
+    3: ("depth_limit", None),
+    4: ("capacity", None),
+    5: ("execution", None),
     16: ("division_by_zero", ZeroDivisionError),
     17: ("modulo_by_zero", ZeroDivisionError),
     18: ("zero_negative_power", ZeroDivisionError),
@@ -40,16 +48,14 @@ _EXPRESSIONS = {
 
 def _execution_error(code, text):
     """Translate a typed kernel failure, preserving the template's message."""
-    from ..runtime import SimulationRuntimeDfsError, _expression_error
-
-    if code in _EXPRESSIONS:
-        kind, cause = _EXPRESSIONS[code]
-        error = _expression_error(text, kind)
-        error.__cause__ = cause(text)
-        return error
-    if 1 <= code <= 5:
+    if not code or code not in _FAILURES:
+        return ValueError(text or "Invalid simulation start configuration")
+    kind, cause = _FAILURES[code]
+    if cause is None:
         return SimulationRuntimeDfsError(text)
-    return ValueError(text or "Invalid simulation start configuration")
+    error = _expression_error(text, kind)
+    error.__cause__ = cause(text)
+    return error
 
 
 class BatchInputError(ValueError):

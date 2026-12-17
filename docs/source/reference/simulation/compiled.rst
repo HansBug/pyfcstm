@@ -3,7 +3,10 @@ Compiled simulation reference
 
 Import these types from ``pyfcstm.simulate``. The
 :doc:`worked example <../../how_to/simulation/compiled>` covers ordinary
-cycles, feedback, continuous replay and independent cases.
+cycles, feedback, continuous replay and independent cases. See the
+:doc:`tutorial </tutorials/compiled_simulation/index>` for a complete program
+and :doc:`architecture </explanations/compiled_simulation/index>` for the
+lifetime of each library.
 
 Runtime contract
 ----------------
@@ -101,6 +104,10 @@ The factory does not install or download compilers.
 
 ``pyfcstm[native]`` provides a version-matched ``pyfcstm-native`` CPython
 extension, CMake and Ninja. ``pyfcstm[compiled]`` adds ``ziglang``.
+Both require ``pyfcstm-native==V`` for main package version ``V``. The driver
+has no Python package dependencies. During preparation a missing or different
+binary version raises ``CompiledSimulationBuildError`` at stage ``load``.
+Restart the interpreter after replacing an extension.
 Select a version with wheels for your Python version and architecture.
 
 The driver targets standard CPython with the GIL enabled. The release

@@ -6,6 +6,38 @@ pyfcstm.simulate.base
 .. automodule:: pyfcstm.simulate.base
 
 
+SimulationRuntimeDfsError
+-----------------------------------------------------
+
+.. autoclass:: SimulationRuntimeDfsError
+
+
+SimulationRuntimeTerminalStateError
+-----------------------------------------------------
+
+.. autoclass:: SimulationRuntimeTerminalStateError
+
+
+SimulationRuntimeEventError
+-----------------------------------------------------
+
+.. autoclass:: SimulationRuntimeEventError
+
+
+CycleResult
+-----------------------------------------------------
+
+.. autoclass:: CycleResult
+    :members: __post_init__,value,input_events,consumed_events,unconsumed_events,delta,trace,inputs,diagnostics
+
+
+SimulationRuntimeExpressionError
+-----------------------------------------------------
+
+.. autoclass:: SimulationRuntimeExpressionError
+    :members: kind
+
+
 SimulationRuntimeBase
 -----------------------------------------------------
 

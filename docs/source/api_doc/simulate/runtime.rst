@@ -6,28 +6,10 @@ pyfcstm.simulate.runtime
 .. automodule:: pyfcstm.simulate.runtime
 
 
-SimulationRuntimeDfsError
------------------------------------------------------
-
-.. autoclass:: SimulationRuntimeDfsError
-
-
-SimulationRuntimeTerminalStateError
------------------------------------------------------
-
-.. autoclass:: SimulationRuntimeTerminalStateError
-
-
 SimulationRuntimeRegionQueryError
 -----------------------------------------------------
 
 .. autoclass:: SimulationRuntimeRegionQueryError
-
-
-SimulationRuntimeEventError
------------------------------------------------------
-
-.. autoclass:: SimulationRuntimeEventError
 
 
 ExecutionTraceEntry
@@ -35,20 +17,6 @@ ExecutionTraceEntry
 
 .. autoclass:: ExecutionTraceEntry
     :members: __post_init__,__str__,to_dict,kind,state_path,vars,transition_label,action_path,resolved_action_path,inputs,parameters
-
-
-CycleResult
------------------------------------------------------
-
-.. autoclass:: CycleResult
-    :members: __post_init__,value,input_events,consumed_events,unconsumed_events,delta,trace,inputs,diagnostics
-
-
-SimulationRuntimeExpressionError
------------------------------------------------------
-
-.. autoclass:: SimulationRuntimeExpressionError
-    :members: kind
 
 
 SimulationRuntimeActionReferenceError

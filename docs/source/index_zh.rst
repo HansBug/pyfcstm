@@ -95,6 +95,7 @@ pyfcstm 遵循三阶段流水线：
     tutorials/quick_start/index_zh
     tutorials/dsl/index_zh
     tutorials/simulation/index_zh
+    tutorials/compiled_simulation/index_zh
     tutorials/inspect/index_zh
     tutorials/generation/index_zh
     tutorials/visualization/index_zh
@@ -106,6 +107,7 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`tutorials/quick_start/index_zh`
 * :doc:`tutorials/dsl/index_zh`
 * :doc:`tutorials/simulation/index_zh`
+* :doc:`tutorials/compiled_simulation/index_zh`
 * :doc:`tutorials/inspect/index_zh`
 * :doc:`tutorials/generation/index_zh`
 * :doc:`tutorials/visualization/index_zh`
@@ -165,6 +167,7 @@ pyfcstm 遵循三阶段流水线：
     explanations/architecture/index_zh
     explanations/dsl_semantics/index_zh
     explanations/execution_semantics/index_zh
+    explanations/compiled_simulation/index_zh
     explanations/region_semantics/index_zh
     explanations/region_design/index_zh
     explanations/region_performance/index_zh
@@ -182,6 +185,7 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`explanations/architecture/index_zh`
 * :doc:`explanations/dsl_semantics/index_zh`
 * :doc:`explanations/execution_semantics/index_zh`
+* :doc:`explanations/compiled_simulation/index_zh`
 * :doc:`explanations/region_semantics/index_zh`
 * :doc:`explanations/region_design/index_zh`
 * :doc:`explanations/region_performance/index_zh`

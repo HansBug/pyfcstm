@@ -586,7 +586,21 @@ static PyGetSetDef session_properties[] = {
     {NULL}
 };
 
+PyDoc_STRVAR(version_doc,
+    "release_version($module, /)\n--\n\n"
+    "Read the release embedded when this extension was compiled.\n"
+    "\n"
+    ":return: The pyfcstm version required by the loaded binary.\n"
+    ":rtype: str");
+
+/** Return the build version even if the installed metadata has since changed. */
+static PyObject *release_version(PyObject *module, PyObject *unused)
+{
+    return PyUnicode_FromString(PYFCSTM_NATIVE_VERSION);
+}
+
 static PyMethodDef methods[] = {
+    {"release_version", release_version, METH_NOARGS, version_doc},
     {"open_model", open_model, METH_VARARGS, open_model_doc},
     {NULL}
 };

@@ -536,6 +536,9 @@ with CompiledSimulationFactory(meter) as factory:
 
 `run_many` continues a live instance. `run_cases` starts each supplied
 case independently. Keep `cycle` for ordinary input sources and history.
+Start with the [compiled simulation tutorial](https://pyfcstm.readthedocs.io/en/latest/tutorials/compiled_simulation/index.html)
+or [follow a model from C source to a loaded library](https://pyfcstm.readthedocs.io/en/latest/explanations/compiled_simulation/index.html).
+Both extras require the same release of [pyfcstm-native](native/README.md).
 See the [runnable feedback and replay example](docs/source/how_to/simulation/replay_cases.py),
 [API and toolchain reference](docs/source/reference/simulation/compiled.rst)
 and [native comparison procedure](benchmarks/simulation/README.md).

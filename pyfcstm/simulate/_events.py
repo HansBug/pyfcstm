@@ -30,7 +30,7 @@ class _EventInputs:
             >>> isinstance(SimulationRuntimeEventError("bad event"), ValueError)
             True
         """
-        from .runtime import SimulationRuntimeEventError
+        from .base import SimulationRuntimeEventError
 
         return SimulationRuntimeEventError(message)
 

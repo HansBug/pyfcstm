@@ -9,14 +9,16 @@ import ntpath
 import os
 import shutil
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
 
-from . import _cache
-from ._render import ModelLayout
-from ._toolchain import BuiltLibrary, CompilerSpec
-from .batch import BatchResult, _Observations, _Packer
+from ...config.meta import __VERSION__
+from .compiler import BuiltLibrary, CompilerSpec, _ModelLayout
+from ._observations import _Observations
+from ._packing import _Packer
+from .batch import BatchResult
 from .errors import CompiledSimulationBuildError
 from .runtime import CompiledSimulationRuntime
 
@@ -41,7 +43,7 @@ class BuildInfo:
 
 @dataclass(frozen=True)
 class _Prepared:
-    layout: ModelLayout
+    layout: _ModelLayout
     library: object
     info: BuildInfo
     packer: _Packer
@@ -50,12 +52,21 @@ class _Prepared:
 def _require_driver():
     try:
         from pyfcstm_native import _driver
-        return _driver
     except ImportError as error:
         # ImportError: the optional Python extension or one of its dependencies is absent.
         raise CompiledSimulationBuildError(
-            "load", "Install the matching pyfcstm[native] or pyfcstm[compiled] package"
+            "load", f"Install the matching pyfcstm[native]=={__VERSION__} or pyfcstm[compiled]=={__VERSION__}. "
+            f"Cannot import pyfcstm-native: {error}"
         ) from error
+    release = getattr(_driver, "release_version", None)
+    actual = release() if release else "unknown"
+    if actual != __VERSION__:
+        raise CompiledSimulationBuildError(
+            "load", f"Loaded pyfcstm-native=={actual} with pyfcstm=={__VERSION__}. "
+            f'Run python -m pip install --force-reinstall "pyfcstm[native]=={__VERSION__}" '
+            "and restart the interpreter."
+        )
+    return _driver
 
 
 def _windows_image_path(path):
@@ -73,18 +84,17 @@ def _windows_image_path(path):
     return "\\\\?\\" + name
 
 
-def _load(built: BuiltLibrary, layout: ModelLayout):
-    _driver = _require_driver()
+def _load(driver, built: BuiltLibrary, layout: _ModelLayout):
     try:
         if os.name == "nt":
             # Windows locks the image until the final session releases it.
-            return _driver.open_model(_windows_image_path(built.path), layout.key, layout.digest)
+            return driver.open_model(_windows_image_path(built.path), layout.key, layout.digest)
         # A truncated file still mapped on POSIX can cause SIGBUS. Map a
         # verified private copy, immediately unlinking it after dlopen.
         with TemporaryDirectory(dir=str(built.path.parent)) as temp:
             image = Path(temp) / built.path.name
             shutil.copyfile(str(built.path), str(image))
-            return _driver.open_model(str(image), layout.key, layout.digest)
+            return driver.open_model(str(image), layout.key, layout.digest)
     except (OSError, ImportError) as error:
         # OSError: host loader rejected the image. ImportError: bad model symbol or identity.
         raise CompiledSimulationBuildError("load", str(error), built.compiler) from error
@@ -100,7 +110,7 @@ class CompiledSimulationFactory:
     :param model: Parsed state machine. Keep it unchanged during use.
     :type model: ~pyfcstm.model.model.StateMachine
     :param compiler: Compiler request accepted by
-        :class:`~pyfcstm.simulate.compiled._toolchain.CompilerSpec`, or a prepared specification.
+        :class:`~pyfcstm.simulate.compiled.compiler.CompilerSpec`, or a prepared specification.
     :type compiler: str or os.PathLike or sequence or CompilerSpec
     :param cache_dir: Private model cache. Defaults to
         ``~/.cache/pyfcstm/simulation``.
@@ -127,9 +137,11 @@ class CompiledSimulationFactory:
         self._closed = False
 
     def _build(self):
-        _require_driver()
+        driver = _require_driver()
+        from . import _cache
+
         layout, rendered, result = _cache.prepare(
-            self.state_machine, self.compiler, self.cache_dir, _load
+            self.state_machine, self.compiler, self.cache_dir, partial(_load, driver)
         )
         built, library, status, load_seconds = result
         info = BuildInfo(built, status, rendered, load_seconds)

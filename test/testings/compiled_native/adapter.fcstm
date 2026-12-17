@@ -1,0 +1,8 @@
+input int divisor;
+param float scale = 2.0;
+output float reading = 1.0 / 0.0;
+state Root {
+    [*] -> Active : if [divisor != 0];
+    state Active { enter abstract Started; during { reading = scale / divisor; } }
+    Active -> [*] :: Stop;
+}

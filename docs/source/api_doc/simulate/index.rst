@@ -9,6 +9,8 @@ pyfcstm.simulate
 .. toctree::
     :maxdepth: 3
 
+    base
+    compiled/index
     context
     decorators
     diagnostics

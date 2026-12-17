@@ -27,7 +27,7 @@ on:
         required: false
 
 env:
-  # The publishing job has no checkout, so gh cannot discover the repository.
+  # Always address the caller's repository explicitly during publication.
   GH_REPO: ${{ github.repository }}
 
 jobs:
@@ -37,6 +37,8 @@ jobs:
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       full_commit: ${{ steps.resolve.outputs.full_commit }}
+      native_matrix: ${{ steps.resolve.outputs.native_matrix }}
+      native_contracts: ${{ steps.resolve.outputs.native_contracts }}
     steps:
       - name: Checkout the release commit
         uses: actions/checkout@v7
@@ -69,6 +71,8 @@ jobs:
           test "$tag" = "v$version"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "full_commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
+          python tools/check_compiled_wheel_matrix.py
+          python tools/compiled_wheel_matrix.py >> "$GITHUB_OUTPUT"
           printf 'tag=%s\nfull_commit=%s\n' "$tag" "$TARGET_COMMIT"
 
   package_stage:
@@ -168,6 +172,182 @@ jobs:
           name: pyfcstm-release-python
           if-no-files-found: error
           path: dist/*
+      - name: Build the driver source from the same clean commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/native-source"
+          python -m build --sdist --outdir "$dest" native
+          python -m twine check "$dest"/*.tar.gz
+          test -z "$(git status --porcelain)"
+          python tools/build_compiled_wheels.py --output "$dest" \
+            --identity "$PYFCSTM_BUILD_COMMIT" "$PYFCSTM_BUILD_REF" source
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pyfcstm-release-native-source
+          path: ${{ runner.temp }}/native-source/*
+          if-no-files-found: error
+
+      - name: Render the driver test model with the staged template
+        shell: bash
+        run: python -m tools.check_native_wheel --render "$RUNNER_TEMP/wheel-model"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pyfcstm-wheel-model
+          path: ${{ runner.temp }}/wheel-model/*
+          if-no-files-found: error
+
+  native_wheels:
+    name: Build and install native wheels (${{ matrix.name }})
+    needs: [resolve_release_target, package_stage]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.resolve_release_target.outputs.native_matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      TARGET_TAG: ${{ needs.resolve_release_target.outputs.tag }}
+      TARGET_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve_release_target.outputs.full_commit }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        if: matrix.qemu
+        with:
+          platforms: ${{ matrix.qemu }}
+      - uses: actions/download-artifact@v8
+        if: matrix.host
+        with:
+          name: pyfcstm-release-python
+          path: main-stage
+      - uses: actions/download-artifact@v8
+        with:
+          name: pyfcstm-release-native-source
+          path: native-source
+      - uses: actions/download-artifact@v8
+        with:
+          name: pyfcstm-wheel-model
+          path: wheel-model
+      # cibuildwheel provides the build interpreters. The five main hosts also
+      # install the repaired wheels with all public dependencies, offline.
+      - uses: actions/setup-python@v7
+        id: cp37
+        if: matrix.host && runner.arch == 'X64'
+        with:
+          python-version: '3.7'
+      - uses: actions/setup-python@v7
+        id: cp38
+        if: matrix.host
+        with:
+          python-version: '3.8'
+      - uses: actions/setup-python@v7
+        id: cp39
+        if: matrix.host
+        with:
+          python-version: '3.9'
+      - uses: actions/setup-python@v7
+        id: cp310
+        if: matrix.host
+        with:
+          python-version: '3.10'
+      - uses: actions/setup-python@v7
+        id: cp312
+        if: matrix.host
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-python@v7
+        id: cp313
+        if: matrix.host
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-python@v7
+        id: cp314
+        if: matrix.host
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-python@v7
+        id: cp311
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
+        if: matrix.msvc
+        with:
+          arch: ${{ matrix.msvc }}
+      - name: Build from the staged sdist with cibuildwheel and exercise every wheel
+        env:
+          PY37: ${{ steps.cp37.outputs.python-path }}
+          PY38: ${{ steps.cp38.outputs.python-path }}
+          PY39: ${{ steps.cp39.outputs.python-path }}
+          PY310: ${{ steps.cp310.outputs.python-path }}
+          PY311: ${{ steps.cp311.outputs.python-path }}
+          PY312: ${{ steps.cp312.outputs.python-path }}
+          PY313: ${{ steps.cp313.outputs.python-path }}
+          PY314: ${{ steps.cp314.outputs.python-path }}
+          DRIVER_TARGET: ${{ matrix.name }}
+          TEST_PUBLIC_API: ${{ matrix.host }}
+          PYFCSTM_BENCH_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
+          (cd native-source && python -c 'import hashlib, pathlib
+          digest, size, name = pathlib.Path("artifact-sha256.txt").read_text().split()
+          data = pathlib.Path(name).read_bytes()
+          if len(data) != int(size) or hashlib.sha256(data).hexdigest() != digest:
+              raise SystemExit("driver source digest mismatch")')
+          options=(--identity "$TARGET_COMMIT" "$TARGET_TAG" "$DRIVER_TARGET")
+          if [[ "$TEST_PUBLIC_API" == true ]]; then
+            options+=(--pure main-stage/pyfcstm-*.whl --benchmark host-comparison)
+            if [[ "$RUNNER_OS" == Linux ]]; then options+=(--container-wheels offline); fi
+            options+=(--python "$PY38" "$PY39" "$PY310" "$PY311" "$PY312" "$PY313" "$PY314")
+            if [[ "$RUNNER_ARCH" == X64 ]]; then options+=("$PY37"); fi
+          fi
+          python tools/build_compiled_wheels.py --target "$DRIVER_TARGET" --output native-stage \
+            --source native-source/pyfcstm_native-*.tar.gz --model wheel-model \
+            --test-report wheel-tests.json "${options[@]}"
+      - name: Keep per-wheel pytest counts and timings
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-unit-tests-${{ matrix.name }}
+          path: wheel-tests.json
+          if-no-files-found: error
+      - name: Keep host measurements separate from release files
+        if: matrix.host
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-comparison-${{ matrix.name }}
+          path: |
+            host-comparison/*.csv
+            host-comparison/environment.json
+          if-no-files-found: error
+      - name: Check Bookworm and slim with no network and a read-only root
+        if: matrix.host && runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          for flavor in bookworm slim-bookworm; do
+            flags=''
+            if [[ "$flavor" == slim-bookworm ]]; then flags=--no-system; fi
+            docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges=true \
+              --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,exec,nosuid,nodev,size=3g \
+              -e HOME=/tmp/home -e PYTHONDONTWRITEBYTECODE=1 -e FLAGS="$flags" \
+              -v "$PWD/offline:/wheels:ro" -v "$PWD/tools/check_compiled_install.py:/ci/tools/check_compiled_install.py:ro" \
+              "python:3.11-$flavor" sh -ec '
+                mkdir -m 700 "$HOME"
+                cd /tmp
+                for extra in base native compiled; do
+                  python -I /ci/tools/check_compiled_install.py --wheelhouse /wheels --extra "$extra" $FLAGS
+                done'
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pyfcstm-release-native-${{ matrix.name }}
+          path: native-stage/*
+          if-no-files-found: error
 
   package_fresh:
     name: Fresh Python release self-check
@@ -618,8 +798,8 @@ jobs:
   release_gate:
     name: Aggregate fresh artifact gate
     runs-on: ubuntu-22.04
-    needs: [resolve_release_target, package_fresh, package_fresh_nonlinux, package_export, release_cli_fresh, release_cli_controlled_linux, release_docs_pdf, release_vscode_extension]
-    if: ${{ always() && needs.resolve_release_target.result == 'success' && needs.package_fresh.result == 'success' && needs.package_fresh_nonlinux.result == 'success' && needs.package_export.result == 'success' && needs.release_cli_fresh.result == 'success' && needs.release_cli_controlled_linux.result == 'success' && needs.release_docs_pdf.result == 'success' && needs.release_vscode_extension.result == 'success' }}
+    needs: [resolve_release_target, native_wheels, package_fresh, package_fresh_nonlinux, package_export, release_cli_fresh, release_cli_controlled_linux, release_docs_pdf, release_vscode_extension]
+    if: ${{ always() && needs.resolve_release_target.result == 'success' && needs.native_wheels.result == 'success' && needs.package_fresh.result == 'success' && needs.package_fresh_nonlinux.result == 'success' && needs.package_export.result == 'success' && needs.release_cli_fresh.result == 'success' && needs.release_cli_controlled_linux.result == 'success' && needs.release_docs_pdf.result == 'success' && needs.release_vscode_extension.result == 'success' }}
     steps:
       - name: Download the exact staged Python artifact
         uses: actions/download-artifact@v8
@@ -773,6 +953,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             graphviz \
+            fonts-noto-cjk \
             fonts-freefont-otf \
             latexmk \
             librsvg2-bin \
@@ -1239,7 +1420,12 @@ jobs:
             "${PLANTUML_HOST%/}/" > "$reports/plantuml-readiness.txt" 2>&1
           readiness_status=$?
           set -e
-          unzip -q "$archive" -d "$root"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Git for Windows can omit unzip. The checksum step already uses Python.
+            python -m zipfile -e "$archive" "$root"
+          else
+            unzip -q "$archive" -d "$root"
+          fi
           if [ "${{ matrix.os }}" = "macos-15" ]; then
             if xattr -lr "$root" 2>/dev/null | grep -q com.apple.quarantine; then
               xattr -dr com.apple.quarantine "$root"
@@ -1551,11 +1737,23 @@ jobs:
       TARGET_TAG: ${{ needs.resolve_release_target.outputs.tag }}
       TARGET_COMMIT: ${{ needs.resolve_release_target.outputs.full_commit }}
     steps:
+      - name: Read the release checks from the verified commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve_release_target.outputs.full_commit }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tools/release_distributions.py
       - name: Download the staged Python distributions
         uses: actions/download-artifact@v8
         with:
           name: pyfcstm-release-python
           path: ${{ runner.temp }}/staged/python
+      - name: Download source and all platform wheels for the optional driver
+        uses: actions/download-artifact@v8
+        with:
+          pattern: pyfcstm-release-native-*
+          path: ${{ runner.temp }}/staged/native
       - name: Download the staged ubuntu-22.04 standalone artifact
         uses: actions/download-artifact@v8
         with:
@@ -1582,6 +1780,8 @@ jobs:
           name: pyfcstm-release-vscode
           path: ${{ runner.temp }}/staged/vscode
       - name: Verify and collect the release assets
+        env:
+          NATIVE_CONTRACTS: ${{ needs.resolve_release_target.outputs.native_contracts }}
         shell: bash
         run: |
           set -euo pipefail
@@ -1589,6 +1789,9 @@ jobs:
           mkdir -p release-assets pypi-dist
           python3 - "$RUNNER_TEMP/staged" release-assets pypi-dist "$TARGET_TAG" "$TARGET_COMMIT" <<'PY'
           import hashlib
+          import json
+          import os
+          import re
           import shutil
           import sys
           from pathlib import Path
@@ -1646,25 +1849,58 @@ jobs:
               name for name in names if name.endswith((".whl", ".tar.gz"))
           ]:
               raise SystemExit("unexpected release asset set: {}".format(names))
-          print("\n".join(names))
+          native = staged / "native"
+          targets = json.loads(os.environ["NATIVE_CONTRACTS"])
+          if not targets or not all(targets.values()):
+              raise SystemExit("empty native release matrix")
+          prefix = "pyfcstm-release-native-"
+          if {p.name for p in native.iterdir()} != {prefix + p for p in [*targets, "source"]}:
+              raise SystemExit("incomplete native artifact matrix")
+          package = "pyfcstm_native-" + tag[1:]
+          for platform in [*targets, "source"]:
+              files = verify(native / (prefix + platform), "native-distributions", platform)
+              if platform == "source":
+                  if [file.name for file in files] != [package + ".tar.gz"]:
+                      raise SystemExit("expected a single matching native sdist")
+              else:
+                  required = targets[platform]
+                  for file in files:
+                      matches = [pattern for pattern in required
+                                 if re.fullmatch(re.escape(package + "-") + pattern, file.name)]
+                      if len(matches) != 1:
+                          raise SystemExit("unexpected native wheel for {}: {}".format(platform, file))
+                      required.remove(matches[0])
+                  if required:
+                      raise SystemExit("missing wheels for {}: {}".format(platform, required))
+              for file in files:
+                  if (assets / file.name).exists():
+                      raise SystemExit("duplicate asset {}".format(file.name))
+                  shutil.copy2(file, assets / file.name)
+                  shutil.copy2(file, pypi / file.name)
+          print("\n".join(sorted(path.name for path in assets.iterdir())))
           PY
           sha256sum release-assets/*
-      - name: Upload the assets to a draft GitHub release
+          python3 -I tools/release_distributions.py check "$TARGET_TAG"
+      - name: Check existing files and stage missing assets in a draft GitHub release
         if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
+          HAS_PYPI_TOKEN: ${{ secrets.PYPI_PASSWORD != '' }}
         shell: bash
         run: |
           set -euo pipefail
+          test "$HAS_PYPI_TOKEN" = true
+          python3 -I tools/release_distributions.py preflight "$TARGET_TAG"
           gh release view "$TARGET_TAG" >/dev/null 2>&1 || gh release create "$TARGET_TAG" --draft --verify-tag --title "$TARGET_TAG" --generate-notes
-          test "$(gh release view "$TARGET_TAG" --json isDraft --jq '.isDraft')" = true
-          gh release upload "$TARGET_TAG" release-assets/* --clobber
-      - name: Publish the Python distributions to PyPI
+          gh release view "$TARGET_TAG" --json isDraft,assets | python3 -I tools/release_distributions.py draft "$TARGET_TAG"
+          if compgen -G 'draft-pending/*' > /dev/null; then gh release upload "$TARGET_TAG" draft-pending/*; fi
+      - name: Publish both Python distributions in one PyPI upload
         if: ${{ inputs.publish }}
         uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           password: ${{ secrets.PYPI_PASSWORD }}
           packages-dir: pypi-dist
+          skip-existing: true
       - name: Make the draft GitHub release public
         if: ${{ inputs.publish }}
         env:
@@ -1672,6 +1908,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          gh release view "$TARGET_TAG" --json isDraft,assets | python3 -I tools/release_distributions.py confirm "$TARGET_TAG"
           gh release edit "$TARGET_TAG" --draft=false
       - name: Upload the assets as the rehearsal artifact
         if: ${{ !inputs.publish }}

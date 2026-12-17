@@ -8,6 +8,8 @@ nodes, parser nodes become a semantic state-machine model, and the model can
 then be simulated, inspected, verified within bounded policies, visualized, or
 rendered into target-language code.
 
+For the path from the C template to a shared library called by CPython, see :doc:`../compiled_simulation/index`.
+
 Main pipeline
 -------------
 

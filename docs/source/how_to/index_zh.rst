@@ -149,6 +149,9 @@
 下一步：行为原因看 :doc:`/explanations/execution_semantics/index_zh`；
 精确命令和接口事实看 :doc:`/reference/simulation/index_zh`。
 
+重复运行同一模型时，先看 :doc:`simulation/compiled_zh`，再按任务选择
+:doc:`simulation/random_cases_zh`、:doc:`simulation/performance_zh` 或 :doc:`simulation/container_zh`。
+
 检查任务：:doc:`inspect/index_zh`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

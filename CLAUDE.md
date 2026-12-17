@@ -413,8 +413,8 @@ make templates_package  # Alias of make tpl
 
 A release and its rehearsal run one definition,
 [.github/workflows/release_pipeline.yml](.github/workflows/release_pipeline.yml): build, fresh self-checks on every
-platform, the aggregate gate, the bilingual PDFs, the VS Code extension and the final verify-and-collect of all eight
-release assets. Two thin entry points call it:
+platform, the aggregate gate, the bilingual PDFs, the VS Code extension and the final verification of both
+Python packages and all other release assets. Two thin entry points call it.
 
 - [release.yml](.github/workflows/release.yml) on a `v*` tag push (or a dispatch naming an existing tag), with
   `publish: true`: the assets go to a draft GitHub release, the distributions to PyPI, and the draft is made public.
@@ -426,7 +426,15 @@ The only steps that depend on `publish` are the three publishing steps of `publi
 that replaces them. `make release_pipeline_identity_check` enforces this and every pipeline run executes it first, so
 a release cannot start from files that have drifted apart. Change release behavior only in the pipeline file; never
 add a step to an entry point. The publishing steps themselves (`gh release create/upload/edit`, the PyPI upload) are
-the one part a rehearsal cannot run, so keep them as single commands over files the shared steps prepared.
+the one part a rehearsal cannot run. Keep the live inventory checks and publication commands isolated behind
+the publish guard. Offline checks must exercise retry and digest decisions without credentials.
+
+The optional `pyfcstm-native` driver and `pyfcstm` ship at exactly the same version. Stage a single driver sdist and
+build the matrix in [tools/compiled_wheel_matrix.py](tools/compiled_wheel_matrix.py) from it. Every repaired wheel
+runs [native/test](native/test) on the installed binary. Verify the separate per-platform manifests before collecting
+both sdists and every wheel into one `pypi-dist` directory. Use one PyPA publish action with the existing
+`PYPI_PASSWORD` credential. Keep non-Python files out of that directory. Hash conflicts must stop retries.
+For partial uploads reuse the original artifacts as described in [native/docs/releasing.md](native/docs/releasing.md).
 
 Change the version only with `python tools/bump_version.py <new>`; `python tools/bump_version.py --check` reports any
 location that disagrees. It owns every place the current version is written (the package metadata, its docstring

@@ -105,6 +105,11 @@
 下一步：想执行模型就读 :doc:`simulation/index_zh`；
 想理解构造含义就读 :doc:`/explanations/dsl_semantics/index_zh`。
 
+编译仿真教程
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+要反复执行大量输入序列，可以在学习逐拍仿真后读 :doc:`compiled_simulation/index_zh`。
+
 仿真教程：:doc:`simulation/index_zh`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

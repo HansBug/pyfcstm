@@ -1,0 +1,19 @@
+digraph {
+    graph [bgcolor="transparent", pad=0.12, nodesep=0.25, ranksep=0.32]
+    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, margin="0.13,0.08", penwidth=1.2, color="#436980", fillcolor="#eef6fb", fontcolor="#163d54"]
+    edge [fontname="Helvetica", fontsize=10, arrowsize=0.7, color="#526f83", fontcolor="#31536b"]
+    live [label="factory.create()\nSession"]
+    cycle [label="cycle\nCycleResult"]
+    bound [label="bind_step\nscalar"]
+    continuous [label="run_many\nRunResult"]
+    independent [label="factory.run_cases()\nBatchResult"]
+    packet [label="Typed rows\n+ event IDs", fillcolor="#fff5db", color="#be8139"]
+    current [label="One live state\ncontinue",fillcolor="#dbf6ee", color="#307c6b"]
+    workspace [label="One workspace\nreset per case",fillcolor="#dbf6ee", color="#307c6b"]
+    model [label="Shared C model code",fillcolor="#f2eaff", color="#8665a7"]
+    live -> {cycle bound continuous}
+    packet -> {continuous independent}
+    {cycle bound continuous} -> current
+    independent -> workspace
+    {current workspace} -> model
+}

@@ -536,12 +536,32 @@ static int @P@enter_state(@T@Priv *m, @T@Ctx *c, int stack, int state)
     return 0;
 }
 
+#if defined(PYFCSTM_OBSERVE_TRANSITION)
+static void @P@observe_transition(@T@Priv *m, const @T@Ctx *c, int tid, int event)
+{
+    /* Candidate searches only execute on arena copies. On a model with
+     * abstract actions the first pass decides and the live pass commits. */
+    if (!m->hook_user_data || c != &m->ctx) {
+        return;
+    }
+#if @HAS_HOOKS@
+    if (!m->hooks_live) {
+        return;
+    }
+#endif
+    PYFCSTM_OBSERVE_TRANSITION(m->hook_user_data, tid, event);
+}
+#endif
+
 /* The top is a waiting composite or a region frame. */
 static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
 {
     const @T@Transition *t = &@P@transitions[tid];
     @T@Stack st = @P@stack_of(c, stack);
     int index = *st.size - 1;
+#if defined(PYFCSTM_OBSERVE_TRANSITION)
+    @P@observe_transition(m, c, tid, t->event);
+#endif
     if (@P@run_action(m, c, t->effect) != 0) {
         return -1;
     }
@@ -577,6 +597,9 @@ static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
     const @T@Transition *t = &@P@transitions[tid];
     @T@Stack st = @P@stack_of(c, stack);
     int source = st.frames[*st.size - 1].state;
+#if defined(PYFCSTM_OBSERVE_TRANSITION)
+    @P@observe_transition(m, c, tid, t->event);
+#endif
     if (@P@run_action(m, c, @P@states[source].exit) != 0) {
         return -1;
     }

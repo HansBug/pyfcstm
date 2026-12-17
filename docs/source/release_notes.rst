@@ -4,6 +4,16 @@ Release Notes
 Unreleased
 ----------
 
+Compiled simulation
+~~~~~~~~~~~~~~~~~~~
+
+The optional ``CompiledSimulationFactory`` builds models with the bundled C
+template for single cycles, bound feedback, continuous replay and independent
+cases. Both runtimes implement ``SimulationRuntimeBase``. Choose ``pyfcstm[native]``
+with a host compiler or ``pyfcstm[compiled]`` to include Zig. Both pin the exact
+driver release. The base installation and CLI retain their existing behavior.
+See :doc:`tutorials/compiled_simulation/index`.
+
 Command Line
 ~~~~~~~~~~~~
 

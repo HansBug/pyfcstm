@@ -1,0 +1,18 @@
+digraph {
+    graph [bgcolor="transparent", pad=0.12, nodesep=0.25, ranksep=0.32]
+    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, margin="0.13,0.08", penwidth=1.2, color="#436980", fillcolor="#eef6fb", fontcolor="#163d54"]
+    edge [fontname="Helvetica", fontsize=10, arrowsize=0.7, color="#526f83", fontcolor="#31536b"]
+    ids [label="Range of global indices\nseed + index"]
+    packet [label="Generate one batch\npack_cases"]
+    run [label="run_cases\n4 ticks per start",fillcolor="#dbf6ee",color="#307c6b"]
+    check [label="Status, count, level",shape=hexagon,fillcolor="#fff5db", color="#be8139"]
+    next [label="Next batch or finish"]
+    save [label="Save first failure\nsource + case + rule",fillcolor="#fcebec",color="#aa5159"]
+    replay [label="Replay saved rows\n5, 8, 8, 8",fillcolor="#f2eaff",color="#8665a7"]
+    ids -> packet -> run -> check
+    check -> next [label=" all pass"]
+    check -> save [label=" failure"]
+    save -> replay [label=" detailed records"]
+    {rank=same; ids; packet}
+    {rank=same; next; save}
+}

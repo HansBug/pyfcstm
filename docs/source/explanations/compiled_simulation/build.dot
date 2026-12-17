@@ -1,0 +1,22 @@
+digraph {
+    graph [bgcolor="transparent", pad=0.12, nodesep=0.25, ranksep=0.32]
+    node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=11, margin="0.13,0.08", penwidth=1.2, color="#436980", fillcolor="#eef6fb", fontcolor="#163d54"]
+    edge [fontname="Helvetica", fontsize=10, arrowsize=0.7, color="#526f83", fontcolor="#31536b"]
+    factory [label="StateMachine + CompilerSpec\nCompiledSimulationFactory.prepare()"]
+    wheel [label="pyfcstm-native wheel\n_driver.so / _driver.pyd", fillcolor="#f2eaff", color="#8665a7"]
+    render [label="C template + model.c\nlayout + model key"]
+    cache [label="Private cache\nconfiguration + SHA-256", shape=hexagon, fillcolor="#fff5db", color="#be8139"]
+    build [label="CMake + Ninja\nC compiler"]
+    image [label="Model library\n.so / .dylib / .dll", fillcolor="#dbf6ee", color="#307c6b"]
+    handle [label="Library handle\npyfcstm_model_api()", fillcolor="#dbf6ee", color="#307c6b"]
+    factory -> wheel [label=" version"]
+    factory -> render -> cache
+    cache -> build [label=" miss"]
+    cache -> image [label=" disk"]
+    build -> image [label=" publish"]
+    wheel -> handle [label=" open_model"]
+    image -> handle [label=" ABI + key + layout"]
+    cache -> handle [label=" memory", style=dashed]
+    {rank=same; wheel; render}
+    {rank=same; image; build}
+}

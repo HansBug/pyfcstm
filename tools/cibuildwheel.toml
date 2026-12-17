@@ -1,0 +1,16 @@
+[tool.cibuildwheel]
+# Run from the isolated staging directory containing the unpacked sdist,
+# test driver and rendered model. No repository import or base dependencies.
+# cibuildwheel 2.x installs test requirements through cmd.exe on Windows.
+# Keep shell redirection operators out of these version constraints.
+test-requires = ["pytest==8.*"]
+test-command = 'python -I -m pytest -q -p no:cacheprovider --tb=short "{package}/test" --driver-model "{project}/model" --driver-wheel "{wheel}"'
+container-engine = "docker; disable-host-mount: true"
+manylinux-x86_64-image = "manylinux2014"
+manylinux-i686-image = "manylinux2014"
+manylinux-aarch64-image = "manylinux2014"
+
+# Python 3.7 needs the final compatible pytest release.
+[[tool.cibuildwheel.overrides]]
+select = "cp37-*"
+test-requires = ["pytest==7.4.4"]

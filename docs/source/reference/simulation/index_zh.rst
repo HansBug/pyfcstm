@@ -5,6 +5,8 @@
 
 当你需要精确的仿真（simulation）事实时，使用本页：命令形式、事件输入、设置、历史/导出格式、Python 运行时应用程序接口（API）和公开失败边界。第一次运行见 :doc:`../../tutorials/simulation/index_zh`；任务步骤见 :doc:`../../how_to/simulation/index_zh`；执行顺序语义见 :doc:`../../explanations/execution_semantics/index_zh`。
 
+公共运行时接口、可选 CPython 驱动、编译器选择和批次结果字段见 :doc:`compiled_zh`。
+
 命令行调用
 ------------
 

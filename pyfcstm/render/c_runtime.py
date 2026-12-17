@@ -824,9 +824,18 @@ def _zero_division_message(
     return _DIVISION_BY_ZERO_MESSAGE
 
 
+def _emit_error_kind(lines: List[str], indent: str, level: int, kind: str) -> None:
+    # Opt-in metadata for embedders. Never infer a category by parsing a
+    # diagnostic, whose wording can differ between Python versions.
+    _line(lines, indent, level, "#ifdef PYFCSTM_EXPRESSION_ERROR")
+    _line(lines, indent, level, "PYFCSTM_EXPRESSION_ERROR(machine, %s);" % kind)
+    _line(lines, indent, level, "#endif")
+
+
 def _emit_error(
-    lines: List[str], names: _CNames, indent: str, level: int, message: str
+    lines: List[str], names: _CNames, indent: str, level: int, message: str, kind: str
 ) -> None:
+    _emit_error_kind(lines, indent, level, kind)
     _line(
         lines,
         indent,
@@ -878,6 +887,7 @@ def _emit_expr_checks(
                 indent,
                 level + 1,
                 "%s evaluation failed: %s" % (usage, _NAN_TO_INTEGER_MESSAGE),
+                "MATH_DOMAIN",
             )
             _line(lines, indent, level, "}")
         if domain is not None:
@@ -888,6 +898,7 @@ def _emit_expr_checks(
                 indent,
                 level + 1,
                 "%s evaluation failed: %s" % (usage, MATH_DOMAIN_MESSAGE),
+                "MATH_DOMAIN",
             )
             _line(lines, indent, level, "}")
         if expr.func in _INTEGRAL_RESULT_FUNCTIONS and argument.value_type != "int":
@@ -1054,6 +1065,7 @@ def _emit_expr_checks(
                         right.text,
                     ),
                 ),
+                "DIVISION_BY_ZERO" if expr.op == "/" else "MODULO_BY_ZERO",
             )
             _line(lines, indent, level, "}")
         if expr.op == "**":
@@ -1078,6 +1090,7 @@ def _emit_expr_checks(
                     level + 1,
                     "%s evaluation failed: %s"
                     % (usage, _ZERO_BASE_NEGATIVE_POWER_MESSAGE),
+                    "ZERO_NEGATIVE_POWER",
                 )
                 _line(lines, indent, level, "}")
             if right.value_type != "int":
@@ -1097,6 +1110,7 @@ def _emit_expr_checks(
                     indent,
                     level + 1,
                     "%s evaluation failed: %s" % (usage, COMPLEX_POWER_MESSAGE),
+                    "COMPLEX_RESULT",
                 )
                 _line(lines, indent, level, "}")
         if expr.op in _INT_OPERATORS:
@@ -1111,7 +1125,7 @@ def _emit_expr_checks(
                         _python_type_name(right.value_type),
                     )
                 )
-                _emit_error(lines, names, indent, level, message)
+                _emit_error(lines, names, indent, level, message, "INVALID_OPERAND")
                 return False
         if expr.op in {"<<", ">>"}:
             # Python rejects a negative shift count with ValueError, while C
@@ -1135,6 +1149,7 @@ def _emit_expr_checks(
                     indent,
                     level,
                     "%s evaluation failed: negative shift count" % usage,
+                    "NEGATIVE_SHIFT_COUNT",
                 )
             else:
                 _line(lines, indent, level, "if ((%s) < 0) {" % right.text)
@@ -1144,6 +1159,7 @@ def _emit_expr_checks(
                     indent,
                     level + 1,
                     "%s evaluation failed: negative shift count" % usage,
+                    "NEGATIVE_SHIFT_COUNT",
                 )
                 _line(lines, indent, level, "}")
         return safe
@@ -1205,6 +1221,7 @@ def _emit_integral_range_check(
         level + 1,
         "%s evaluation failed: integer result is outside signed 64-bit range"
         % usage,
+        "OVERFLOW_ERROR",
     )
     _line(lines, indent, level, "}")
 
@@ -1231,11 +1248,11 @@ def _emit_non_finite_writeback_check(
         variable_name,
     )
     _line(lines, indent, level, "if (%s != %s) {" % (value, value))
-    _emit_error(lines, names, indent, level + 1, detail % "nan")
+    _emit_error(lines, names, indent, level + 1, detail % "nan", "WRITEBACK_NON_FINITE")
     _line(lines, indent, level, "} else if (%s - %s != 0 && %s > 0) {" % (value, value, value))
-    _emit_error(lines, names, indent, level + 1, detail % "inf")
+    _emit_error(lines, names, indent, level + 1, detail % "inf", "WRITEBACK_NON_FINITE")
     _line(lines, indent, level, "} else if (%s - %s != 0) {" % (value, value))
-    _emit_error(lines, names, indent, level + 1, detail % "-inf")
+    _emit_error(lines, names, indent, level + 1, detail % "-inf", "WRITEBACK_NON_FINITE")
     _line(lines, indent, level, "}")
 
 
@@ -1262,6 +1279,7 @@ def _emit_int64_range_check(
         level + 1,
         "Variable '%s' is int type, value is outside signed 64-bit range"
         % variable_name,
+        "OVERFLOW_ERROR",
     )
     _line(lines, indent, level, "}")
 
@@ -1341,6 +1359,7 @@ def _render_statement_sequence(
                     )
                     % (names.set_error, statement.name, temp_name),
                 )
+                _emit_error_kind(lines, indent, level + 1, "WRITEBACK_NON_INTEGRAL")
                 _line(lines, indent, level + 1, "return %s;" % names.failure)
                 _line(lines, indent, level, "}")
                 _line(
@@ -1569,6 +1588,7 @@ def render_c_reset_vars_body(
                     "%s(machine, \"Variable '%s' is int type, cannot assign float %%.15g; non-integer float from variable '%s' initializer\", %s);"
                     % (names.set_error, name, name, temp_name),
                 )
+                _emit_error_kind(lines, indent, level + 1, "WRITEBACK_NON_INTEGRAL")
                 _line(lines, indent, level + 1, "return %s;" % names.failure)
                 _line(lines, indent, level, "}")
                 _line(

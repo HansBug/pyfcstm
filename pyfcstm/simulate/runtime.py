@@ -272,7 +272,6 @@ Example::
 import copy
 import types
 import warnings
-from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple, Union
 
@@ -282,7 +281,6 @@ except ImportError:
     from typing_extensions import Literal
 
 from ..utils.logging import get_logger
-from ..utils.validate import ModelLookupError, ModelValueError
 
 from ..dsl import INIT_STATE, EXIT_STATE
 from ..model import (
@@ -296,8 +294,15 @@ from ..model import (
 )
 from ..model.configuration import Configuration, _Position, _RegionInit, _lookup
 from ..model.region import Region, walk_namespaces
-from .diagnostics import CycleDiagnostics, _DecisionCollector, _transition_label
+from .diagnostics import _DecisionCollector, _transition_label
 from .context import ReadOnlyExecutionContext, _configuration_provider
+from .base import (
+    CycleResult, SimulationRuntimeBase, SimulationRuntimeDfsError,
+    SimulationRuntimeEventError as SimulationRuntimeEventError,
+    SimulationRuntimeExpressionError as SimulationRuntimeExpressionError,
+    SimulationRuntimeTerminalStateError,
+    _expression_error, _position_of_state,
+)
 from .inputs import InputSourceSpec, _InputSources, _number
 from ..semantics.adapters import expression_from_model, statements_from_model
 from ..semantics.concrete import CONCRETE, normalize_persistent
@@ -398,72 +403,6 @@ def _safe_runtime_repr(value: Any) -> str:
     return repr(value)
 
 
-class SimulationRuntimeDfsError(RuntimeError):
-    """
-    Raised when validation finds a closed loop or exceeds safety limits.
-
-    This exception indicates that the state machine contains an invalid
-    unbounded execution chain that prevents the runtime from reaching a
-    stable stoppable state. The runtime enforces two safety limits during
-    speculative validation:
-
-    1. **Step Limit**: Maximum 1000 speculative steps per validation attempt
-    2. **Depth Limit**: Maximum 64 structural stack frames
-
-    When either limit is exceeded, validation aborts and raises this exception
-    to prevent infinite loops or stack overflow. A repeated execution signature
-    on one search path is pruned; if no candidate can reach a stoppable state or
-    termination and a cyclic path was found, this exception also reports that
-    path. Candidates with a valid alternative remain executable.
-
-    **Why This Happens**:
-
-    This error typically occurs when a state machine has:
-
-    * Composite states with no valid initial transitions
-    * Chains of pseudo states that never reach a stoppable state
-    * Circular dependencies between exit transitions and parent continuations
-    * Guard conditions that create infinite validation loops
-
-    **Error Prevention**:
-
-    To avoid this error, ensure your state machine:
-
-    * Every composite state has at least one unconditional initial transition
-    * Pseudo state chains eventually reach a stoppable leaf state
-    * Exit transitions lead to valid parent continuations
-    * Guard conditions don't create circular validation dependencies
-
-    Example of problematic state machine::
-
-        >>> from pyfcstm.dsl import parse_with_grammar_entry
-        >>> from pyfcstm.model import parse_dsl_node_to_state_machine
-        >>> from pyfcstm.simulate import SimulationRuntime
-        >>> dsl_code = '''
-        ... state Root {
-        ...     state A {
-        ...         [*] -> B : if [false];  # Always blocked
-        ...         pseudo state B;
-        ...     }
-        ...     [*] -> A;
-        ... }
-        ... '''
-        >>> ast = parse_with_grammar_entry(dsl_code, 'state_machine_dsl')
-        >>> sm = parse_dsl_node_to_state_machine(ast)
-        >>> runtime = SimulationRuntime(sm)
-        >>> result = runtime.cycle()
-        >>> result.delta  # no stoppable successor was committed
-        True
-
-    .. note::
-       This exception is raised during validation, not during normal execution.
-       If you encounter this error, review your state machine definition for
-       unbounded execution chains or missing stoppable states.
-    """
-
-    pass
-
-
 class _SimulationRuntimeLivelockError(SimulationRuntimeDfsError):
     """A repeated execution path has no stoppable continuation."""
 
@@ -475,25 +414,6 @@ class _SimulationRuntimeLivelockError(SimulationRuntimeDfsError):
             + ". Add an exit to a stoppable leaf, a terminating guard, or separate "
             "the events driving exit and re-entry."
         )
-
-
-class SimulationRuntimeTerminalStateError(IndexError):
-    """
-    Raised when an active-state query is unavailable after termination.
-
-    The exception is emitted by active-stack queries such as
-    :attr:`SimulationRuntime.current_state` when the runtime has naturally
-    ended and no active state remains. It subclasses :class:`IndexError` for
-    compatibility with callers that previously caught the generic exception,
-    while giving new callers a simulator-owned terminal-state diagnostic to
-    catch directly.
-
-    Example::
-
-        >>> err = SimulationRuntimeTerminalStateError("runtime has ended")
-        >>> isinstance(err, IndexError)
-        True
-    """
 
 
 class SimulationRuntimeRegionQueryError(RuntimeError):
@@ -515,25 +435,6 @@ class SimulationRuntimeRegionQueryError(RuntimeError):
         ...     runtime.brief_stack
         ... except SimulationRuntimeRegionQueryError as err:
         ...     print('configuration' in str(err))
-        True
-    """
-
-
-class SimulationRuntimeEventError(ValueError):
-    """
-    Raised when a user-supplied cycle event input is invalid.
-
-    This exception is intentionally narrower than ``LookupError`` so CLI
-    callers can report invalid event input without also swallowing internal
-    ``KeyError`` / ``IndexError`` defects from runtime or model state. It is
-    used both for event paths that cannot be resolved and for unsupported
-    public ``cycle(events=...)`` input shapes.
-
-    Example::
-
-        >>> from pyfcstm.simulate import SimulationRuntimeEventError
-        >>> err = SimulationRuntimeEventError("Unsupported event input")
-        >>> "event" in str(err)
         True
     """
 
@@ -670,94 +571,6 @@ class ExecutionTraceEntry:
         if self.parameters:
             result["parameters"] = dict(self.parameters)
         return result
-
-
-@dataclass(frozen=True)
-class CycleResult:
-    """
-    Immutable result returned by one :meth:`SimulationRuntime.cycle` call.
-
-    The result keeps the historical ``None`` return semantics in
-    :attr:`value` while exposing event-accounting metadata for the same cycle.
-    Event fields use resolved :attr:`pyfcstm.model.Event.path_name` strings so
-    callers can compare canonical event identities instead of user-supplied
-    relative paths.
-
-    :param value: Legacy cycle return value, currently always ``None``.
-    :type value: typing.Any
-    :param input_events: Canonical event paths supplied for this cycle, in
-        normalized input order.
-    :type input_events: Tuple[str, ...]
-    :param consumed_events: Canonical event paths for evented transitions that
-        executed during this cycle, in execution order. A path appears once per
-        executed transition, so one event that moves several regions of a model
-        is listed once for each of them.
-    :type consumed_events: Tuple[str, ...]
-    :param unconsumed_events: Canonical input event paths that did not
-        correspond to an executed evented transition.
-    :type unconsumed_events: Tuple[str, ...]
-    :param delta: Whether this cycle was a successful no-progress Delta step.
-    :type delta: bool
-    :param trace: Committed execution observations when ``cycle(trace=True)``
-        was requested. Empty when disabled, on Delta, or on an ignored call.
-        Failed cycles raise without returning a partial trace.
-    :type trace: Tuple[ExecutionTraceEntry, ...]
-    :param diagnostics: Detached candidate evidence, or ``None`` when disabled.
-    :type diagnostics: Optional[CycleDiagnostics]
-
-    Example::
-
-        >>> result = CycleResult(
-        ...     input_events=("Root.A.Go", "Root.A.Noise"),
-        ...     consumed_events=("Root.A.Go",),
-        ...     unconsumed_events=("Root.A.Noise",),
-        ... )
-        >>> result.value is None
-        True
-        >>> result.consumed_events
-        ('Root.A.Go',)
-        >>> result.delta
-        False
-    """
-
-    value: Any = None
-    input_events: Tuple[str, ...] = ()
-    consumed_events: Tuple[str, ...] = ()
-    unconsumed_events: Tuple[str, ...] = ()
-    delta: bool = False
-    #: Ordered committed observations from a call with trace=True.
-    trace: Tuple[ExecutionTraceEntry, ...] = field(default=(), repr=False)
-    inputs: Mapping[str, Union[int, float]] = field(default_factory=dict, repr=False)
-
-    #: Candidate evidence when cycle(diagnostics=True) was requested.
-    diagnostics: Optional[CycleDiagnostics] = field(default=None, repr=False)
-
-    def __post_init__(self) -> None:
-        """Detach the per-cycle input vector from caller-owned mappings."""
-        object.__setattr__(self, "inputs", types.MappingProxyType(dict(self.inputs)))
-
-
-class SimulationRuntimeExpressionError(ValueError, ArithmeticError):
-    """
-    Raised when a DSL guard, action expression or writeback fails during execution.
-
-    The class keeps legacy ``ValueError`` / ``ArithmeticError`` catch
-    compatibility while giving command-line callers a precise exception to
-    handle without swallowing abstract-handler or internal runtime defects.
-
-    :ivar kind: Runtime error kind from the operator catalog, such as
-        ``"division_by_zero"`` or ``"writeback_non_integral"``, or ``None``
-        when unknown.
-    :vartype kind: Optional[str]
-    """
-
-    kind: Optional[str] = None
-
-
-def _expression_error(message: str, kind: Optional[str]) -> SimulationRuntimeExpressionError:
-    error = SimulationRuntimeExpressionError(message)
-    error.kind = kind
-    return error
 
 
 class SimulationRuntimeActionReferenceError(RuntimeError):
@@ -946,7 +759,7 @@ _CONTINUE = "continue"
 _REGION_DONE = "region_done"
 
 
-class SimulationRuntime:
+class SimulationRuntime(SimulationRuntimeBase):
     """
     Runtime environment for executing hierarchical finite state machines.
 
@@ -1054,6 +867,11 @@ class SimulationRuntime:
         >>> runtime.vars['counter']
         11
     """
+
+    capabilities = frozenset({
+        "history", "input_sources", "multi_event", "short_events",
+        "trace", "diagnostics", "handlers",
+    })
 
     _DFS_STEP_LIMIT = 1000
     _DFS_STRUCTURAL_DEPTH_LIMIT = 64
@@ -1598,7 +1416,7 @@ class SimulationRuntime:
         elif isinstance(start, str) and "{" in start:
             position = Configuration.parse(model, start, mode="transient")._position
         else:
-            position = self._position_of_state(self._resolve_start_state(start))
+            position = _position_of_state(self._resolve_start_state(start))
         self._reject_all_done(position)
         return position
 
@@ -1637,36 +1455,6 @@ class SimulationRuntime:
         if not isinstance(found, State):
             raise ValueError(f"{'.'.join(path)!r} names a region, not a state")
         return found
-
-    @staticmethod
-    def _position_of_state(state: State) -> _Position:
-        """
-        Position tree that holds one state and lets everything else wait.
-
-        :param state: State to hold; it may sit inside any number of regions.
-        :type state: pyfcstm.model.model.State
-        :return: Tree whose root is the outermost owner on the way to ``state``
-            (or ``state`` itself when it sits in no region), with the regions on
-            the way holding their branch and every other region waiting.
-        :rtype: pyfcstm.model.configuration._Position
-        """
-        waiting = lambda owner: tuple(  # noqa: E731
-            (name, _RegionInit.PENDING) for name in owner.regions
-        )
-        node = _Position(state.path, waiting(state))
-        scope = state
-        while scope is not None:
-            if isinstance(scope, Region):
-                owner = scope.parent
-                node = _Position(
-                    owner.path,
-                    tuple(
-                        (name, node if name == scope.name else _RegionInit.PENDING)
-                        for name in owner.regions
-                    ),
-                )
-            scope = scope.parent
-        return node
 
     def _reject_all_done(self, position: _Position) -> None:
         """
@@ -1824,163 +1612,6 @@ class SimulationRuntime:
                 "choose a shallower target state or simplify the state hierarchy."
             )
 
-    def _event_input_error(self, message: str) -> SimulationRuntimeEventError:
-        """
-        Create a public event-input diagnostic for ``cycle(events=...)``.
-
-        The runtime uses this helper so unsupported event values, malformed
-        containers, and unresolved event paths all cross the public API
-        boundary as :class:`SimulationRuntimeEventError` rather than leaking
-        Python-native container or attribute errors.
-
-        :param message: Human-readable diagnostic message.
-        :type message: str
-        :return: A runtime event-input exception.
-        :rtype: SimulationRuntimeEventError
-
-        Example::
-
-            >>> from pyfcstm.simulate import SimulationRuntimeEventError
-            >>> isinstance(SimulationRuntimeEventError("bad event"), ValueError)
-            True
-        """
-        return SimulationRuntimeEventError(message)
-
-    def _parse_event(self, event: Any) -> Event:
-        """
-        Resolve a public cycle event input into a model-owned event object.
-
-        Supported inputs are string event paths and :class:`Event` instances
-        that resolve back to the current runtime's state machine. Arbitrary
-        event-like objects exposing ``path_name`` are intentionally rejected so
-        bare values and container elements use the same public input boundary.
-
-        :param event: Event path string or model event object.
-        :type event: Any
-        :return: The resolved event instance owned by this runtime's model.
-        :rtype: Event
-        :raises SimulationRuntimeEventError: If the input shape is unsupported,
-            the path cannot be resolved, or the object does not belong to this
-            runtime's model.
-
-        Example::
-
-            >>> from pyfcstm.dsl import parse_with_grammar_entry
-            >>> from pyfcstm.model import parse_dsl_node_to_state_machine
-            >>> from pyfcstm.simulate import SimulationRuntime
-            >>> dsl_code = 'state System { state Idle { event Start; } state Active; [*] -> Idle; Idle -> Active :: Start; }'
-            >>> ast = parse_with_grammar_entry(dsl_code, 'state_machine_dsl')
-            >>> sm = parse_dsl_node_to_state_machine(ast)
-            >>> runtime = SimulationRuntime(sm)
-            >>> runtime.cycle()
-            CycleResult(value=None, input_events=(), consumed_events=(), unconsumed_events=(), delta=False)
-            >>> runtime._parse_event('System.Idle.Start').path_name
-            'System.Idle.Start'
-        """
-        if isinstance(event, Event):
-            return self._resolve_model_event(event)
-        if isinstance(event, str):
-            return self._resolve_event_path(event)
-        raise self._event_input_error(
-            f"Unsupported event input {event!r} of type {type(event)!r}; "
-            "expected an event path string or a model Event object."
-        )
-
-    def _resolve_model_event(self, event: Event) -> Event:
-        """
-        Resolve and validate a model event object supplied to ``cycle``.
-
-        Event objects are accepted only when their canonical path resolves to
-        the same object in the current runtime's state machine. This keeps the
-        public boundary deterministic without attempting cross-model remapping.
-
-        :param event: Event object supplied by the caller.
-        :type event: Event
-        :return: The matching event object from this runtime's state machine.
-        :rtype: Event
-        :raises SimulationRuntimeEventError: If the event path is unknown or
-            resolves to a different event object.
-
-        Example::
-
-            >>> from pyfcstm.model import Event
-            >>> event = Event(name="Go", state_path=("Root", "A"))
-            >>> event.path_name
-            'Root.A.Go'
-        """
-        try:
-            resolved = self.state_machine.resolve_event(event.path_name)
-        except (ModelValueError, ModelLookupError) as err:
-            # ModelValueError/ModelLookupError: the caller supplied an Event
-            # object whose canonical path is malformed or absent from this
-            # runtime's state machine.
-            raise self._event_input_error(
-                f"Event object {event!r} does not resolve in this runtime: {err}"
-            ) from err
-        if resolved is not event:
-            raise self._event_input_error(
-                f"Event object {event!r} is not owned by this runtime's state machine."
-            )
-        return resolved
-
-    def _resolve_event_path(self, event: str) -> Event:
-        """
-        Resolve a string event path using runtime-relative lookup rules.
-
-        The resolver first honors definitely state-relative path syntax
-        (leading ``/`` or ``.``). Ambiguous paths try full state-machine lookup
-        before falling back to the current state, matching the historical
-        ``cycle`` event-path behavior.
-
-        :param event: Event path string supplied by the caller.
-        :type event: str
-        :return: The resolved event object.
-        :rtype: Event
-        :raises SimulationRuntimeEventError: If no supported lookup can resolve
-            the path.
-
-        Example::
-
-            >>> isinstance('Root.A.Go', str)
-            True
-        """
-        from .utils import is_state_resolve_event_path
-
-        # ``cycle`` returns before it resolves any name once the runtime has
-        # ended, so the stack is never empty here.
-        if is_state_resolve_event_path(event):
-            try:
-                return self.current_state.resolve_event(event)
-            except (ModelValueError, ModelLookupError) as err:
-                # ModelValueError/ModelLookupError: the user-supplied
-                # state-relative path is malformed or absent from the current
-                # state scope.
-                raise self._event_input_error(str(err)) from err
-
-        try:
-            return self.state_machine.resolve_event(event)
-        except (ModelValueError, ModelLookupError):
-            # ModelValueError/ModelLookupError: the path was not a valid full
-            # state-machine event path, so try current-state lookup before
-            # surfacing a single public diagnostic.
-            try:
-                return self.current_state.resolve_event(event)
-            except (ModelValueError, ModelLookupError) as err:
-                # ModelValueError/ModelLookupError: the same user-supplied
-                # path also failed state-relative lookup.
-                if isinstance(self.current_state, Configuration) and len(
-                    self.current_state.leaves
-                ) > 1:
-                    # With several active leaves the name was resolved from
-                    # each of them, and the error says why it led nowhere or
-                    # to several events; the fallback wording would bury it.
-                    raise self._event_input_error(str(err)) from err
-                raise self._event_input_error(
-                    f"Cannot resolve event path {event!r}: "
-                    f"failed with both StateMachine.resolve_event and State.resolve_event. "
-                    f"Last error: {err}"
-                ) from err
-
     @staticmethod
     def _clone_stack(stack: List[_Frame]) -> List[_Frame]:
         """
@@ -2011,196 +1642,6 @@ class SimulationRuntime:
             )
             for frame in stack
         ]
-
-    @staticmethod
-    def _is_single_event_input(events: Any) -> bool:
-        """
-        Return whether ``events`` is one event value rather than a collection.
-
-        Bare strings and model :class:`Event` objects are accepted public event
-        inputs, but they should not be iterated as containers during
-        normalization.
-
-        :param events: Candidate public event input.
-        :type events: Any
-        :return: ``True`` if ``events`` should be parsed as one event.
-        :rtype: bool
-
-        Example::
-
-            >>> SimulationRuntime._is_single_event_input("Root.A.Go")
-            True
-        """
-        return isinstance(events, (str, Event))
-
-    @staticmethod
-    def _has_event_path_member(value: Any) -> bool:
-        """
-        Return whether ``value`` advertises an unsupported event path member.
-
-        Synthetic event-like objects that expose ``path_name`` are not part of
-        the public ``cycle(events=...)`` input contract. This helper first
-        inspects instance dictionaries and class descriptors without reading the
-        member value, so normal descriptors and properties are rejected without
-        executing user code. It then falls back to normal attribute lookup only
-        for dynamic ``__getattr__`` / ``__getattribute__`` implementations that
-        would otherwise masquerade as plain iterable containers.
-
-        :param value: Candidate public event input.
-        :type value: Any
-        :return: ``True`` if ``value`` declares a ``path_name`` member.
-        :rtype: bool
-
-        Example::
-
-            >>> class EventLike:
-            ...     path_name = "Root.A.Go"
-            >>> SimulationRuntime._has_event_path_member(EventLike())
-            True
-        """
-        for cls in type(value).__mro__:
-            if "path_name" in cls.__dict__:
-                return True
-
-        try:
-            attrs = vars(value)
-        except TypeError:
-            # TypeError: vars(value) raises for instances without __dict__;
-            # class-level descriptors and slots were already checked above.
-            attrs = {}
-        if "path_name" in attrs:
-            return True
-
-        try:
-            getattr(value, "path_name")
-        except AttributeError:
-            # AttributeError: normal Python signal that this unsupported input
-            # shape does not dynamically expose a path_name member.
-            return False
-        return True
-
-    def _iter_event_inputs(self, events: Any) -> List[Any]:
-        """
-        Normalize the public ``cycle(events=...)`` shape into event items.
-
-        ``None`` maps to an empty list; bare string and model-event inputs map
-        to a single-item list; synthetic event-like objects are rejected even if
-        they are iterable; other iterables are materialized without parsing
-        their elements. Unsupported non-iterable values are converted to
-        :class:`SimulationRuntimeEventError` so callers see one public event
-        diagnostic boundary.
-
-        :param events: Raw ``cycle`` event argument.
-        :type events: Any
-        :return: Event input items to resolve.
-        :rtype: List[Any]
-        :raises SimulationRuntimeEventError: If ``events`` is neither
-            ``None``, a single event input, nor an iterable of event inputs.
-
-        Example::
-
-            >>> from pyfcstm.simulate.runtime import SimulationRuntime
-            >>> runtime = object.__new__(SimulationRuntime)
-            >>> runtime._iter_event_inputs(None)
-            []
-        """
-        if events is None:
-            return []
-        if self._is_single_event_input(events):
-            return [events]
-        if self._has_event_path_member(events):
-            raise self._event_input_error(
-                f"Unsupported event input {events!r} of type {type(events)!r}; "
-                "expected an event path string, a model Event object, or an iterable "
-                "of those values."
-            )
-        try:
-            return list(events)
-        except TypeError as e:
-            # TypeError: list(events) raises when the caller supplied a
-            # non-iterable object that is not one of the supported single-event
-            # shapes. Surface the public simulate event-input diagnostic rather
-            # than leaking the Python container protocol error.
-            raise self._event_input_error(
-                f"Unsupported event input {events!r} of type {type(events)!r}; "
-                "expected an event path string, a model Event object, or an iterable "
-                "of those values."
-            ) from e
-
-    def _normalize_events(self, events: Any) -> Tuple[List[Event], Dict[str, Event]]:
-        """
-        Normalize user-provided events into object and lookup forms.
-
-        The runtime accepts event objects, string paths, and iterables
-        containing event objects or string paths. Bare strings and model event
-        objects are treated as single events, not as generic iterables. This
-        helper resolves inputs into concrete :class:`Event` instances and also
-        builds a dictionary keyed by :attr:`Event.path_name` so transition
-        matching can perform constant-time membership checks.
-
-        :param events: Raw event inputs for the current execution attempt.
-        :type events: Any
-        :return: A pair containing the resolved event list and a name-indexed mapping.
-        :rtype: Tuple[List[Event], Dict[str, Event]]
-        :raises SimulationRuntimeEventError: If any input item cannot be
-            resolved as a supported event.
-
-        Example::
-
-            >>> from pyfcstm.dsl import parse_with_grammar_entry
-            >>> from pyfcstm.model import parse_dsl_node_to_state_machine
-            >>> ast = parse_with_grammar_entry(
-            ...     'state Root { state A { event Go; } [*] -> A; }',
-            ...     'state_machine_dsl',
-            ... )
-            >>> runtime = SimulationRuntime(parse_dsl_node_to_state_machine(ast))
-            >>> events, by_name = runtime._normalize_events("Root.A.Go")
-            >>> events[0].path_name == "Root.A.Go" and "Root.A.Go" in by_name
-            True
-        """
-        event_objects = [
-            self._parse_event(event) for event in self._iter_event_inputs(events)
-        ]
-        d_events = {event.path_name: event for event in event_objects}
-        return event_objects, d_events
-
-    @staticmethod
-    def _unconsumed_event_names(
-        input_event_names: List[str], consumed_event_names: List[str]
-    ) -> Tuple[str, ...]:
-        """
-        Compute unconsumed input events with multiset semantics.
-
-        The returned tuple preserves input order. Each consumed event removes at
-        most one matching input event; extra consumed occurrences cannot create
-        negative unconsumed counts, which keeps chained transitions using the
-        same event deterministic.
-
-        :param input_event_names: Canonical input event names in normalized
-            input order.
-        :type input_event_names: List[str]
-        :param consumed_event_names: Canonical consumed event names in
-            transition execution order.
-        :type consumed_event_names: List[str]
-        :return: Canonical unconsumed event names in input order.
-        :rtype: Tuple[str, ...]
-
-        Example::
-
-            >>> SimulationRuntime._unconsumed_event_names(
-            ...     ["Root.A.Go", "Root.A.Noise", "Root.A.Go"],
-            ...     ["Root.A.Go"],
-            ... )
-            ('Root.A.Noise', 'Root.A.Go')
-        """
-        remaining_consumed = Counter(consumed_event_names)
-        unconsumed = []
-        for event_name in input_event_names:
-            if remaining_consumed[event_name] > 0:
-                remaining_consumed[event_name] -= 1
-            else:
-                unconsumed.append(event_name)
-        return tuple(unconsumed)
 
     def _record_state_trace(
         self,

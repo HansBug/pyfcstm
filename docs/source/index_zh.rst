@@ -95,6 +95,7 @@ pyfcstm 遵循三阶段流水线：
     tutorials/quick_start/index_zh
     tutorials/dsl/index_zh
     tutorials/simulation/index_zh
+    tutorials/compiled_simulation/index_zh
     tutorials/inspect/index_zh
     tutorials/generation/index_zh
     tutorials/visualization/index_zh
@@ -106,6 +107,7 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`tutorials/quick_start/index_zh`
 * :doc:`tutorials/dsl/index_zh`
 * :doc:`tutorials/simulation/index_zh`
+* :doc:`tutorials/compiled_simulation/index_zh`
 * :doc:`tutorials/inspect/index_zh`
 * :doc:`tutorials/generation/index_zh`
 * :doc:`tutorials/visualization/index_zh`
@@ -130,6 +132,10 @@ pyfcstm 遵循三阶段流水线：
     how_to/dsl/index_zh
     how_to/regions/index_zh
     how_to/simulation/index_zh
+    how_to/simulation/compiled_zh
+    how_to/simulation/random_cases_zh
+    how_to/simulation/performance_zh
+    how_to/simulation/container_zh
     how_to/simulation/diagnostics_zh
     how_to/inspect/index_zh
     how_to/generation/index_zh
@@ -144,6 +150,10 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`how_to/dsl/index_zh`
 * :doc:`how_to/regions/index_zh`
 * :doc:`how_to/simulation/index_zh`
+* :doc:`how_to/simulation/compiled_zh`
+* :doc:`how_to/simulation/random_cases_zh`
+* :doc:`how_to/simulation/performance_zh`
+* :doc:`how_to/simulation/container_zh`
 * :doc:`how_to/inspect/index_zh`
 * :doc:`how_to/generation/index_zh`
 * :doc:`how_to/visualization/index_zh`
@@ -164,6 +174,8 @@ pyfcstm 遵循三阶段流水线：
     explanations/architecture/index_zh
     explanations/dsl_semantics/index_zh
     explanations/execution_semantics/index_zh
+    explanations/compiled_simulation/index_zh
+    explanations/compiled_simulation/driver_zh
     explanations/region_semantics/index_zh
     explanations/region_design/index_zh
     explanations/region_performance/index_zh
@@ -181,6 +193,8 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`explanations/architecture/index_zh`
 * :doc:`explanations/dsl_semantics/index_zh`
 * :doc:`explanations/execution_semantics/index_zh`
+* :doc:`explanations/compiled_simulation/index_zh`
+* :doc:`explanations/compiled_simulation/driver_zh`
 * :doc:`explanations/region_semantics/index_zh`
 * :doc:`explanations/region_design/index_zh`
 * :doc:`explanations/region_performance/index_zh`
@@ -211,6 +225,7 @@ pyfcstm 遵循三阶段流水线：
     reference/inspect_report/index_zh
     reference/diagnostics_codes/index_zh
     reference/simulation/index_zh
+    reference/simulation/compiled_zh
     reference/simulation/diagnostics_zh
     reference/visualization_options/index_zh
     reference/template_config/index_zh

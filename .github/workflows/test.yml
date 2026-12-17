@@ -27,6 +27,7 @@ jobs:
       template_matrix: ${{ steps.detect.outputs.template_matrix }}
       selected_full_count: ${{ steps.detect.outputs.selected_full_count }}
       selected_suites: ${{ steps.detect.outputs.selected_suites }}
+      compiled_simulation: ${{ steps.detect.outputs.compiled_simulation }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -136,6 +137,7 @@ jobs:
           full_count = len(matrix.get('include', []))
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
               print('template_matrix=' + json.dumps(matrix, separators=(',', ':')), file=out)
+              print('compiled_simulation=' + str('c' in selected_suites).lower(), file=out)
               print('selected_full_count=' + str(full_count), file=out)
               print('selected_suites=' + ','.join(selected_suites), file=out)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
@@ -463,6 +465,155 @@ jobs:
           echo "Running template suite '${TEMPLATE_SUITE}' selected because '${TEMPLATE_SUITE_REASON}'."
           make template_unittest TEMPLATE_UNITTEST_ARGS="--include-suites ${TEMPLATE_SUITE}"
 
+  compiled_packages:
+    name: Stage compiled simulation packages
+    needs: [detect_template_suites, detect_ci_routes]
+    if: ${{ needs.detect_template_suites.outputs.compiled_simulation == 'true' && !contains(github.event.head_commit.message, 'ci skip') && !contains(github.event.head_commit.message, 'test skip') && !contains(github.event.head_commit.message, '[python skip]') }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Build the platform-independent wheel and both source distributions
+        run: |
+          python -m pip install --upgrade pip setuptools wheel build
+          make build_assets
+          python -m build --no-isolation --sdist --outdir staged .
+          python -m build --no-isolation --sdist --outdir staged native
+          python -m pip wheel --no-cache-dir --no-deps --no-build-isolation -w staged staged/pyfcstm-[0-9]*.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: compiled-packages
+          path: |
+            staged/pyfcstm-*.whl
+            staged/pyfcstm_native-*.tar.gz
+          if-no-files-found: error
+
+  compiled_simulation:
+    name: Compiled simulation (${{ matrix.os }})
+    needs: compiled_packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, target: linux-x86_64 }
+          - { os: windows-2022, target: windows-x64 }
+          - { os: macos-15, target: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      DRIVER_TARGET: ${{ matrix.target }}
+      SKIP_SLOW_TESTS: ''
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiled-packages
+          path: wheelhouse
+      - name: Build the host driver from the staged source distribution
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -r requirements.txt -r requirements-test.txt
+          python -m pip install 'cmake>=3.28,<4' 'ninja>=1.11,<2' \
+            "ziglang==0.15.2; sys_platform != 'darwin'" "ziglang==0.17.1; sys_platform == 'darwin'"
+          python tools/check_compiled_wheel_matrix.py
+          python tools/check_compiled_install.py --restore wheelhouse
+          python -m tools.check_native_wheel --render wheel-model
+          python tools/build_compiled_wheels.py --target "$DRIVER_TARGET" --host-only \
+            --source wheelhouse/pyfcstm_native-*.tar.gz --model wheel-model --output native-stage \
+            --test-report compiled-wheel-tests.json
+          cp native-stage/*.whl wheelhouse/
+          python tools/check_compiled_install.py --wheelhouse wheelhouse --check-only
+          python -m pip install --no-deps wheelhouse/*.whl
+          python -m pip check
+      - name: Load an installed model outside the checkout
+        run: |
+          cd "$RUNNER_TEMP"
+          python -I "$GITHUB_WORKSPACE/tools/check_compiled_install.py" --smoke
+          python -I "$GITHUB_WORKSPACE/docs/source/how_to/simulation/replay_cases.py"
+          python -I "$GITHUB_WORKSPACE/docs/source/tutorials/compiled_simulation/measure.py"
+          examples="$GITHUB_WORKSPACE/docs/source/_examples/compiled"
+          python -I "$examples/check_tank.py" --cases 1001 --workers 2
+          python -I "$examples/time_replay.py" --ticks 1000
+      - name: Exercise the native driver and the selected fixture runner
+        run: |
+          options=()
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            options+=(--ignore=test/simulate/compiled/test_alignment.py)
+          fi
+          python -m pytest -q -n 3 --disable-warnings --run-native-toolchain \
+            --junitxml=compiled-tests.xml --cov=pyfcstm --cov-branch --cov-report=json:compiled-coverage.json \
+            test/simulate/compiled test/simulate/test_event_inputs.py test/simulate/test_region_event_names.py \
+            test/template/c/test_transition_observation.py test/render/test_c_runtime.py "${options[@]}"
+          python tools/check_compiled_install.py --tests compiled-tests.xml
+      - name: Collect driver and generated adapter coverage
+        if: runner.os != 'macOS'
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export LLVM_DIR='C:/Program Files/LLVM/bin'
+          else
+            for folder in /usr/lib/llvm-{18,17,16,15,14}/bin; do
+              if [[ -x "$folder/llvm-cov" && -x "$folder/llvm-profdata" && -x "$folder/clang" ]]; then
+                export LLVM_DIR="$folder"
+                break
+              fi
+            done
+          fi
+          python tools/check_compiled_native.py --output compiled-native.json --html compiled-native-html
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: compiled-simulation-${{ matrix.os }}
+          path: |
+            compiled-tests.xml
+            compiled-coverage.json
+            compiled-native.json
+            compiled-wheel-tests.json
+            compiled-native-html/
+          if-no-files-found: error
+
+  compiled_coverage:
+    name: Compiled simulation coverage
+    needs: compiled_simulation
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: compiled-simulation-*
+          path: reports
+      - name: Require every changed line and branch across actual platforms
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          base=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+          if [[ "$base" == "$(git rev-parse HEAD)" && -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+            base="$BEFORE_SHA"
+          fi
+          python3 -m benchmarks.simulation.report --check
+          python3 tools/check_compiled_coverage.py --check --base "$base" \
+            reports/compiled-simulation-{ubuntu-22.04,windows-2022,macos-15}/compiled-coverage.json
+          python3 tools/check_compiled_native.py --check --require linux win32 --combine \
+            reports/compiled-simulation-{ubuntu-22.04,windows-2022}/compiled-native.json
+
   diagram_assets:
     name: Diagram assets (Python ${{ matrix.python-version }})
     runs-on: ubuntu-22.04
@@ -577,6 +728,8 @@ jobs:
       - unittest
       - template_representative
       - template_full
+      - compiled_simulation
+      - compiled_coverage
       - build_cli
       - fresh_cli_selfcheck_linux
       - fresh_cli_selfcheck_nonlinux
@@ -592,6 +745,9 @@ jobs:
           UNITTEST_RESULT: ${{ needs.unittest.result }}
           REPRESENTATIVE_RESULT: ${{ needs.template_representative.result }}
           TEMPLATE_FULL_RESULT: ${{ needs.template_full.result }}
+          COMPILED_REQUESTED: ${{ needs.detect_template_suites.outputs.compiled_simulation }}
+          COMPILED_COVERAGE: ${{ needs.compiled_coverage.result }}
+          COMPILED_RESULT: ${{ needs.compiled_simulation.result }}
           BUILD_CLI_RESULT: ${{ needs.build_cli.result }}
           FRESH_CLI_LINUX_RESULT: ${{ needs.fresh_cli_selfcheck_linux.result }}
           FRESH_CLI_NONLINUX_RESULT: ${{ needs.fresh_cli_selfcheck_nonlinux.result }}
@@ -685,6 +841,12 @@ jobs:
                       failures.append('template representative job result is {0}'.format(representative))
               else:
                   print('CI route detector marked Python/template side as Code Test unrelated; skipped unittest and representative template jobs are accepted.')
+
+              if is_true(os.environ.get('COMPILED_REQUESTED')) and os.environ['COMPILED_RESULT'] != 'success':
+                  failures.append('compiled simulation job result is ' + os.environ['COMPILED_RESULT'])
+
+              if is_true(os.environ.get('COMPILED_REQUESTED')) and os.environ['COMPILED_COVERAGE'] != 'success':
+                  failures.append('compiled simulation coverage is ' + os.environ['COMPILED_COVERAGE'])
 
               if selected_count == 0:
                   if template_full not in ('success', 'skipped'):
@@ -1421,7 +1583,12 @@ jobs:
             "${PLANTUML_HOST%/}/" > "$reports/plantuml-readiness.txt" 2>&1
           readiness_status=$?
           set -e
-          unzip -q "$archive" -d "$root"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            # Git for Windows can omit unzip. The checksum step already uses Python.
+            python -m zipfile -e "$archive" "$root"
+          else
+            unzip -q "$archive" -d "$root"
+          fi
           if [ "${{ matrix.os }}" = "macos-15" ]; then
             xattr -dr com.apple.quarantine "$root" 2>/dev/null || true
           fi
@@ -1586,6 +1753,12 @@ jobs:
           # is antlr/image tooling this job has no use for.
           python -m pip install "$(grep -E '^ruff' requirements-dev.txt)"
           python -m pip install -r requirements.txt
+      - name: Check publication safeguards without credentials
+        run: |
+          python -m pip install coverage
+          python tools/check_release_workflow_parity.py --check --self-check
+          python -m coverage run --branch --include='*/tools/release_distributions.py' tools/check_release_distributions.py
+          python -m coverage report --fail-under=100 --show-missing
       - name: Lint the diagram surface
         shell: bash
         run: |

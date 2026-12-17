@@ -5,6 +5,9 @@ This page is the short first-run path for the FCSTM simulator.  It shows the
 minimum concepts you need, one reproducible batch command, and where to go next
 for task recipes or execution-order details.
 
+For repeated runs from Python, continue to
+:doc:`../compiled_simulation/index` after this first model.
+
 What the simulator checks
 -------------------------
 

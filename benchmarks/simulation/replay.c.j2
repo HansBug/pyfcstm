@@ -1,0 +1,173 @@
+{% set M = machine_class_name(model) -%}
+{% set watched = ((model.output_variables.values() | list) or (model.persistent_variables.values() | list))[0] -%}
+{% set n = model.inputs | length -%}
+/* Independent native control. This translation unit uses only the generated
+ * machine and a plain input table. Neither Python nor a model adapter is linked.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef union { int64_t i; double d; } Number;
+#ifdef REFERENCE_TRACE
+/* Fixed test models only. Fail the comparison if a step exceeds the
+ * reference buffer. The runtime itself allocates observations on demand. */
+typedef struct {
+    Number value;
+    int32_t delta, count;
+    int32_t taken[16][2];
+} Trace;
+
+static void note(Trace *trace, int transition, int event)
+{
+    if (trace->count >= 16) abort();
+    trace->taken[trace->count][0] = transition;
+    trace->taken[trace->count++][1] = event;
+}
+#define PYFCSTM_OBSERVE_TRANSITION(ptr, tid, eid) note((Trace *)(ptr), tid, eid)
+#endif
+#include "machine.c"
+
+typedef struct {
+    uint64_t prefix, steps;
+    Number last;
+    uint64_t ended;
+} Result;
+
+static {{ M }} machine;
+
+#if defined(_WIN32)
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+int replay(size_t cases, const size_t *bounds, const Number *values, const size_t *offsets,
+           const int32_t *events, Result *out
+#ifdef REFERENCE_TRACE
+           , Trace *trace
+#endif
+           )
+{
+    size_t index;
+    for (index = 0; index < cases; ++index) {
+        size_t start = bounds[2 * index], segment = bounds[2 * index + 1];
+        size_t end = bounds[2 * index + 2], row;
+        if (!{{ M }}_init(&machine)) return -1;
+        for (row = start; row < end && !{{ M }}_is_ended(&machine); ++row) {
+            size_t first = offsets ? offsets[row] : 0;
+            size_t count = offsets ? offsets[row + 1] - first : 0;
+            {{ M }}Inputs input = {0};
+{% for item in model.inputs.values() %}
+            input.{{ item.name | readonly_value_identifier }} =
+                values[row * {{ n }} + {{ loop.index0 }}].{{ "i" if item.type == "int" else "d" }};
+{% endfor %}
+#ifdef REFERENCE_TRACE
+            trace[row].count = 0;
+            _{{ M }}_priv(&machine)->hook_user_data = trace + row;
+#endif
+            if (!{{ M }}_cycle_with_inputs(&machine, events + first, count, &input)) return -2;
+#ifdef REFERENCE_TRACE
+            if ({{ M }}_last_cycle_was_delta(&machine)) trace[row].count = 0;
+            if (row >= segment) {
+                trace[row].delta = {{ M }}_last_cycle_was_delta(&machine);
+                trace[row].value.{{ "i" if watched.type == "int" else "d" }} =
+                    {{ M }}_vars(&machine)->{{ watched.name | to_c_identifier }};
+            }
+#endif
+        }
+        out[index].prefix = (row < segment ? row : segment) - start;
+        out[index].steps = row > segment ? row - segment : 0;
+        out[index].ended = {{ M }}_is_ended(&machine);
+        out[index].last.{{ "i" if watched.type == "int" else "d" }} =
+            {{ M }}_vars(&machine)->{{ watched.name | to_c_identifier }};
+    }
+    return 0;
+}
+
+#ifdef REFERENCE_MAIN
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+static uint64_t nanos(void)
+{
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    return (uint64_t)((double)now.QuadPart * 1e9 / frequency.QuadPart);
+}
+#else
+#include <time.h>
+static uint64_t nanos(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + ts.tv_nsec;
+}
+#endif
+
+static void *read_items(size_t n, size_t size)
+{
+    void *p = calloc(n ? n : 1, size);
+    if (!p || fread(p, size, n, stdin) != n) exit(2);
+    return p;
+}
+
+/* Only consumes the measurement harness's own trusted native arrays. */
+int main(void)
+{
+    size_t header[4], n, rows, nevents, repeat, i;
+    uint64_t elapsed;
+    size_t *bounds, *offsets;
+    Number *values;
+    int32_t *events;
+    Result *out;
+#ifdef REFERENCE_TRACE
+    Trace *trace;
+#endif
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    if (fread(header, sizeof(size_t), 4, stdin) != 4) return 2;
+    n = header[0];
+    rows = header[1];
+    nevents = header[2];
+    repeat = header[3];
+    if (!n || n > SIZE_MAX / 2 - 1 || rows >= SIZE_MAX / ({{ n }} + 1)) return 3;
+    bounds = read_items(2 * n + 1, sizeof(size_t));
+    values = read_items(rows * {{ n }}, sizeof(Number));
+    offsets = nevents ? read_items(rows + 1, sizeof(size_t)) : NULL;
+    events = read_items(nevents, sizeof(int32_t));
+    out = calloc(n, sizeof(Result));
+    if (!out) return 4;
+    for (i = 0; i < 2 * n; ++i)
+        if (bounds[i] > bounds[i + 1] || bounds[i + 1] > rows) return 5;
+    for (i = 0; offsets && i < rows; ++i)
+        if (offsets[i] > offsets[i + 1] || offsets[i + 1] > nevents) return 5;
+#ifdef REFERENCE_TRACE
+    trace = calloc(rows, sizeof(Trace));
+    if (!trace) return 4;
+#endif
+    elapsed = nanos();
+    for (i = 0; i < repeat; ++i)
+        if (replay(n, bounds, values, offsets, events, out
+#ifdef REFERENCE_TRACE
+                   , trace
+#endif
+                   )) return 6;
+    elapsed = nanos() - elapsed;
+    fwrite(&elapsed, sizeof(elapsed), 1, stdout);
+    fwrite(out, sizeof(Result), n, stdout);
+#ifdef REFERENCE_TRACE
+    fwrite(trace, sizeof(Trace), rows, stdout);
+    free(trace);
+#endif
+    free(out);
+    free(events);
+    free(offsets);
+    free(values);
+    free(bounds);
+    return 0;
+}
+#endif

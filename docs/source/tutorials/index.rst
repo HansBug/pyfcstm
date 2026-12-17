@@ -142,6 +142,11 @@ Next step: read :doc:`simulation/index` to execute the model, or
 :doc:`/explanations/dsl_semantics/index` to understand why those constructs mean
 what they mean.
 
+Compiled simulation tutorial
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+After the first live simulation, try :doc:`compiled_simulation/index` to replay many input sequences.
+
 Simulation tutorial: :doc:`simulation/index`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

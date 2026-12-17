@@ -1,0 +1,13 @@
+input int denominator;
+input float numerator;
+param int gain = 2;
+output float reading = 0.0;
+control int n = 0;
+state Meter {
+    [*] -> A : if [denominator != -3];
+    state A {
+        during { reading = gain * numerator / denominator; n = n + 1; }
+    }
+    A -> A :: Pulse;
+    A -> [*] : if [denominator == -2];
+}

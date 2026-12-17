@@ -863,6 +863,10 @@ pip-selfcheck.json
 *.c
 *.cpp
 *.h
+!pyfcstm/simulate/compiled/assets/*.h
+!pyfcstm/simulate/compiled/assets/probe/*.c
+!native/src/pyfcstm_native/*.c
+!native/src/pyfcstm_native/*.h
 *.vho
 */*/bd/*/ip/*/*.tcl
 */*/*/bd/*/ip/*/*.tcl
@@ -1248,3 +1252,5 @@ junit.xml
 
 # Local demo fixtures (mirrored in jsfcstm test fixtures, see editors/jsfcstm/test/diagnostics-showcase-demos.test.ts)
 /demo/
+!/test/testings/compiled_native/*.c
+!/test/testings/compiled_native/*.h

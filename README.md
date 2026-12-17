@@ -502,6 +502,50 @@ print(f"Current state: {'.'.join(runtime.current_state.path)}")
 print(f"Variables: {runtime.vars}")
 ```
 
+#### Repeat a simulation with the built-in C template
+
+For a release with matching CPython wheels, install `pyfcstm[native]` if
+you have a C compiler, or `pyfcstm[compiled]` to include Zig. CMake selects
+the compiler when you first prepare a model. Use a trusted model and a
+private cache directory because Python loads the generated native library.
+
+```python
+from pyfcstm.model import load_state_machine_from_text
+from pyfcstm.simulate import CompiledSimulationFactory
+
+meter = load_state_machine_from_text("""
+    input int speed;
+    output int total = 0;
+    state Meter {
+        [*] -> Running;
+        state Running { during { total = total + speed; } }
+    }
+""")
+
+with CompiledSimulationFactory(meter) as factory:
+    with factory.create(history_size=0, input_source={"speed": 0}) as runtime:
+        step = runtime.bind_step("total")
+        print(step((2,)))  # 2
+        run = runtime.run_many([{"speed": 3}], observe=("total",))
+        print(run.last["total"])  # 5
+
+    cases = factory.pack_cases([[{"speed": 2}], [{"speed": 3}]])
+    batch = factory.run_cases(cases, observe=("total",))
+    print([case.last["total"] for case in batch])  # [2, 3]
+```
+
+`run_many` continues a live instance. `run_cases` starts each supplied
+case independently. Keep `cycle` for ordinary input sources and history.
+Start with the [compiled simulation tutorial](https://pyfcstm.readthedocs.io/en/latest/tutorials/compiled_simulation/index.html)
+or [follow a model from C source to a loaded library](https://pyfcstm.readthedocs.io/en/latest/explanations/compiled_simulation/index.html).
+For larger jobs, [check a million random cases](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/random_cases.html),
+[measure replay and split the work](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/performance.html)
+or [run offline in Docker](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/container.html).
+Both extras require the same release of [pyfcstm-native](native/README.md).
+See the [runnable feedback and replay example](docs/source/how_to/simulation/replay_cases.py),
+[API and toolchain reference](docs/source/reference/simulation/compiled.rst)
+and [native comparison procedure](benchmarks/simulation/README.md).
+
 ### 3. Example DSL Code (Traffic Light Example)
 
 The following **Traffic Light** state machine example, included in the original `README.md`, demonstrates the core

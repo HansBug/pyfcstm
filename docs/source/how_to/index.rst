@@ -189,6 +189,10 @@ field in isolation.
 Next step: use :doc:`/explanations/execution_semantics/index` for behavior
 reasoning and :doc:`/reference/simulation/index` for exact command/API facts.
 
+For repeated work on one model, start with :doc:`simulation/compiled`.
+Then choose :doc:`simulation/random_cases`, :doc:`simulation/performance`
+or :doc:`simulation/container`.
+
 Inspect tasks: :doc:`inspect/index`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

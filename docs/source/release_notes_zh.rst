@@ -4,6 +4,15 @@
 未发布
 ------
 
+编译仿真
+~~~~~~~~
+
+新增可选的 ``CompiledSimulationFactory``。它通过内置 C 模板构建模型，
+支持逐拍仿真、绑定反馈、连续回放与独立用例。两种运行时共享 ``SimulationRuntimeBase``。
+已有系统编译器时可安装 ``pyfcstm[native]``，需要一起安装 Zig 时可用 ``pyfcstm[compiled]``。
+两者都要求驱动与主包版本完全一致。普通安装和命令行保持原有行为。
+参阅 :doc:`tutorials/compiled_simulation/index_zh`。
+
 命令行
 ~~~~~~
 

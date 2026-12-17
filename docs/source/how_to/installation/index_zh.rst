@@ -15,6 +15,10 @@
 普通包安装是当前公开运行依赖的一体化安装。它会安装命令行、解析器、模型层、模拟器、渲染器、诊断、验证支持和可视化集成。
 它不会安装 Java、PlantUML jar、Graphviz 或桌面查看器这类外部系统程序。
 
+可选的编译仿真使用 ``pyfcstm[native]`` 或 ``pyfcstm[compiled]``。
+前者复用系统编译器，后者还安装 Zig。两者精确绑定同版本驱动。
+安装和排障见 :doc:`../simulation/compiled_zh`，断网部署见 :doc:`../simulation/container_zh`。
+
 .. list-table:: 包安装后的能力
    :header-rows: 1
 

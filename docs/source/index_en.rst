@@ -97,6 +97,7 @@ show the whole learning path directly from this home page.
     tutorials/quick_start/index
     tutorials/dsl/index
     tutorials/simulation/index
+    tutorials/compiled_simulation/index
     tutorials/inspect/index
     tutorials/generation/index
     tutorials/visualization/index
@@ -108,6 +109,7 @@ show the whole learning path directly from this home page.
 * :doc:`tutorials/quick_start/index`
 * :doc:`tutorials/dsl/index`
 * :doc:`tutorials/simulation/index`
+* :doc:`tutorials/compiled_simulation/index`
 * :doc:`tutorials/inspect/index`
 * :doc:`tutorials/generation/index`
 * :doc:`tutorials/visualization/index`
@@ -134,6 +136,10 @@ extra click through a category page.
     how_to/dsl/index
     how_to/regions/index
     how_to/simulation/index
+    how_to/simulation/compiled
+    how_to/simulation/random_cases
+    how_to/simulation/performance
+    how_to/simulation/container
     how_to/simulation/diagnostics
     how_to/inspect/index
     how_to/generation/index
@@ -148,6 +154,10 @@ extra click through a category page.
 * :doc:`how_to/dsl/index`
 * :doc:`how_to/regions/index`
 * :doc:`how_to/simulation/index`
+* :doc:`how_to/simulation/compiled`
+* :doc:`how_to/simulation/random_cases`
+* :doc:`how_to/simulation/performance`
+* :doc:`how_to/simulation/container`
 * :doc:`how_to/inspect/index`
 * :doc:`how_to/generation/index`
 * :doc:`how_to/visualization/index`
@@ -170,6 +180,8 @@ in the global navigation.
     explanations/architecture/index
     explanations/dsl_semantics/index
     explanations/execution_semantics/index
+    explanations/compiled_simulation/index
+    explanations/compiled_simulation/driver
     explanations/region_semantics/index
     explanations/region_design/index
     explanations/region_performance/index
@@ -187,6 +199,8 @@ in the global navigation.
 * :doc:`explanations/architecture/index`
 * :doc:`explanations/dsl_semantics/index`
 * :doc:`explanations/execution_semantics/index`
+* :doc:`explanations/compiled_simulation/index`
+* :doc:`explanations/compiled_simulation/driver`
 * :doc:`explanations/region_semantics/index`
 * :doc:`explanations/region_design/index`
 * :doc:`explanations/region_performance/index`
@@ -218,6 +232,7 @@ generated API documentation remains the last item in this reference area.
     reference/inspect_report/index
     reference/diagnostics_codes/index
     reference/simulation/index
+    reference/simulation/compiled
     reference/simulation/diagnostics
     reference/visualization_options/index
     reference/template_config/index

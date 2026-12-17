@@ -18,6 +18,7 @@ build:
       - make build_assets
   apt_packages:
     - graphviz
+    - fonts-noto-cjk
     - pandoc
     - fonts-freefont-otf
     - texlive-latex-base

@@ -1,0 +1,22 @@
+digraph {
+    graph [bgcolor="transparent", pad=0.12, nodesep=0.25, ranksep=0.32]
+    node [shape=box, style="rounded,filled", fontname="Noto Sans CJK SC", fontsize=11, margin="0.13,0.08", penwidth=1.2, color="#436980", fillcolor="#eef6fb", fontcolor="#163d54"]
+    edge [fontname="Noto Sans CJK SC", fontsize=10, arrowsize=0.7, color="#526f83", fontcolor="#31536b"]
+    factory [label="StateMachine + CompilerSpec\nCompiledSimulationFactory.prepare()"]
+    wheel [label="pyfcstm-native 预构建包\n_driver.so / _driver.pyd", fillcolor="#f2eaff", color="#8665a7"]
+    render [label="C 模板 + model.c\n布局与模型键"]
+    cache [label="私有缓存\n配置与 SHA-256", shape=hexagon, fillcolor="#fff5db", color="#be8139"]
+    build [label="CMake + Ninja\nC 编译器"]
+    image [label="模型动态库\n.so / .dylib / .dll", fillcolor="#dbf6ee", color="#307c6b"]
+    handle [label="模型库句柄\npyfcstm_model_api()", fillcolor="#dbf6ee", color="#307c6b"]
+    factory -> wheel [label=" 检查版本"]
+    factory -> render -> cache
+    cache -> build [label=" 未命中"]
+    cache -> image [label=" 磁盘命中"]
+    build -> image [label=" 发布文件"]
+    wheel -> handle [label=" open_model"]
+    image -> handle [label=" 接口、模型键与布局"]
+    cache -> handle [label=" 内存命中", style=dashed]
+    {rank=same; wheel; render}
+    {rank=same; image; build}
+}

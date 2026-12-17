@@ -4,6 +4,7 @@ include requirements.txt
 include requirements-*.txt
 recursive-include pyfcstm *.json *.yml *.yaml *.png
 recursive-include pyfcstm/template *.zip *.json
+recursive-include pyfcstm/simulate/compiled/assets *.h *.j2 *.cmake *.c CMakeLists.txt
 recursive-include pyfcstm/dsl *.g4 *.interp *.tokens
 recursive-include pyfcstm/bmc/grammar *.g4 *.interp *.tokens
 recursive-include pyfcstm/llm *.md *.sha256

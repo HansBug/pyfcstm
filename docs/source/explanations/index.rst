@@ -140,6 +140,13 @@ editing a model.
 Next step: use :doc:`/reference/dsl/index` for exact forms and
 :doc:`/how_to/dsl/index` for authoring tasks.
 
+Compiled simulation architecture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+See :doc:`compiled_simulation/index` for build costs, caching, driver ownership and batch execution.
+
+Follow a call through the C function table and commit in :doc:`compiled_simulation/driver`.
+
 Execution semantics: :doc:`execution_semantics/index`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

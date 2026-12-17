@@ -106,6 +106,7 @@ Abstract handler registration::
     runtime.register_handlers_from_object(handlers)
 """
 
+from .base import SimulationRuntimeBase
 from .inputs import (
     ScalarInputPattern,
     IntegratedInputPattern,
@@ -140,8 +141,40 @@ from .runtime import (
     SimulationRuntimeTerminalStateError,
 )
 from .utils import is_state_resolve_event_path
+from .compiled import (
+    BatchInputError,
+    BatchResult,
+    CommittedTransition,
+    PackedCases,
+    PackedSteps,
+    RunError,
+    RunResult,
+    SimulationCase,
+    SimulationStep,
+    BuildInfo,
+    CompiledSimulationBuildError,
+    CompiledSimulationFactory,
+    CompiledSimulationRuntime,
+    CompilerSpec,
+    UnsupportedSimulationFeature,
+)
 
 __all__ = [
+    "BatchInputError",
+    "BatchResult",
+    "CommittedTransition",
+    "PackedCases",
+    "PackedSteps",
+    "RunError",
+    "RunResult",
+    "SimulationCase",
+    "SimulationStep",
+    "BuildInfo",
+    "CompiledSimulationBuildError",
+    "CompiledSimulationFactory",
+    "CompiledSimulationRuntime",
+    "CompilerSpec",
+    "UnsupportedSimulationFeature",
     "ScalarInputPattern",
     "IntegratedInputPattern",
     "InputSourceSpec",
@@ -165,6 +198,7 @@ __all__ = [
     "CycleResult",
     "ExecutionTraceEntry",
     "ReadOnlyExecutionContext",
+    "SimulationRuntimeBase",
     "SimulationRuntime",
     "SimulationRuntimeActionReferenceError",
     "SimulationRuntimeDfsError",

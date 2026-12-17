@@ -10,6 +10,8 @@ pyfcstm 围绕模型中心流水线组织。领域特定语言（DSL）文本先
 验证（verification）、渲染器（renderer）、模板（template）、生成运行时（generated runtime）和证据边界（evidence boundary）
 首次在这里对应英文；后文普通说明使用中文术语。模块路径、命令、DSL、AST、LLM 和文件格式保持原文。
 
+关于仿真器复用 C 模板生成模型库、由 CPython 加载并调用的过程，参阅 :doc:`../compiled_simulation/index_zh`。
+
 主流水线
 --------
 

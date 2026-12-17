@@ -1,0 +1,2 @@
+recursive-include test *.py *.fcstm
+recursive-include docs *.md

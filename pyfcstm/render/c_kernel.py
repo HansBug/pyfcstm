@@ -980,6 +980,7 @@ static int @P@configuration_to_ctx(@T@Priv *m, const @M@Configuration *configura
     c->main.size = 0;
     @P@place_chain(c->main.frames, &c->main.size, configuration->at);
     if (c->main.size > @MM@_K_DEPTH_LIMIT) {
+        m->error_kind = @MM@_K_E_DEPTH;
         @P@set_error(
             @P@pub(m),
             "Hot start target exceeds the structural stack-depth safety limit (64) before execution; "

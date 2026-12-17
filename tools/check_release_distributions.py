@@ -74,12 +74,14 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.published("pyfcstm", "1.2.3")
         for code in (404, 403):
-            with patch.object(release, "urlopen", side_effect=HTTPError("url", code, "", {}, None)):
+            response = io.BytesIO()
+            with patch.object(release, "urlopen", side_effect=HTTPError("url", code, "", {}, response)):
                 if code == 404:
                     self.assertEqual(release.published("pyfcstm-native", "1.2.3"), {})
                 else:
                     with self.assertRaises(HTTPError):
                         release.published("pyfcstm-native", "1.2.3")
+            self.assertTrue(response.closed)
 
     def test_resume_partial_upload_and_confirm_both(self):
         main = self.projects["pyfcstm"]

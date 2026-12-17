@@ -188,15 +188,16 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends make ripgrep
+          sudo apt-get install -y --no-install-recommends make ripgrep graphviz fonts-noto-cjk
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-doc.txt
           make build_assets
           python -m pip install -e . --no-deps
-      - name: Check Chinese documentation terminology
+      - name: Check Chinese documentation terminology and prepare the HTML banner
         shell: bash
         run: |
           make docs_terminology_check
+          make -f docs/source/logos.mk SOURCE=docs/source build
       - name: Build English docs without generated contents
         shell: bash
         run: |
@@ -370,6 +371,7 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-doc.txt
           make build_assets
           python -m pip install -e . --no-deps
+          python -m pip install ./native 'cmake>=3.28,<4' 'ninja>=1.11,<2'
       - name: Run the examples written in the documentation pages
         shell: bash
         run: |
@@ -404,6 +406,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             graphviz \
+            fonts-noto-cjk \
             fonts-freefont-otf \
             latexmk \
             librsvg2-bin \

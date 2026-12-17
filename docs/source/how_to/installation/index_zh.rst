@@ -17,7 +17,7 @@
 
 可选的编译仿真使用 ``pyfcstm[native]`` 或 ``pyfcstm[compiled]``。
 前者复用系统编译器，后者还安装 Zig。两者精确绑定同版本驱动。
-详见 :doc:`../simulation/compiled_zh`。
+安装和排障见 :doc:`../simulation/compiled_zh`，断网部署见 :doc:`../simulation/container_zh`。
 
 .. list-table:: 包安装后的能力
    :header-rows: 1

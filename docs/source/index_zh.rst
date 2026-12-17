@@ -133,6 +133,9 @@ pyfcstm 遵循三阶段流水线：
     how_to/regions/index_zh
     how_to/simulation/index_zh
     how_to/simulation/compiled_zh
+    how_to/simulation/random_cases_zh
+    how_to/simulation/performance_zh
+    how_to/simulation/container_zh
     how_to/simulation/diagnostics_zh
     how_to/inspect/index_zh
     how_to/generation/index_zh
@@ -147,6 +150,10 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`how_to/dsl/index_zh`
 * :doc:`how_to/regions/index_zh`
 * :doc:`how_to/simulation/index_zh`
+* :doc:`how_to/simulation/compiled_zh`
+* :doc:`how_to/simulation/random_cases_zh`
+* :doc:`how_to/simulation/performance_zh`
+* :doc:`how_to/simulation/container_zh`
 * :doc:`how_to/inspect/index_zh`
 * :doc:`how_to/generation/index_zh`
 * :doc:`how_to/visualization/index_zh`
@@ -168,6 +175,7 @@ pyfcstm 遵循三阶段流水线：
     explanations/dsl_semantics/index_zh
     explanations/execution_semantics/index_zh
     explanations/compiled_simulation/index_zh
+    explanations/compiled_simulation/driver_zh
     explanations/region_semantics/index_zh
     explanations/region_design/index_zh
     explanations/region_performance/index_zh
@@ -186,6 +194,7 @@ pyfcstm 遵循三阶段流水线：
 * :doc:`explanations/dsl_semantics/index_zh`
 * :doc:`explanations/execution_semantics/index_zh`
 * :doc:`explanations/compiled_simulation/index_zh`
+* :doc:`explanations/compiled_simulation/driver_zh`
 * :doc:`explanations/region_semantics/index_zh`
 * :doc:`explanations/region_design/index_zh`
 * :doc:`explanations/region_performance/index_zh`

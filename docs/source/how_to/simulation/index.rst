@@ -14,6 +14,10 @@ For repeated simulations with a trusted model, see
 :doc:`compiled`. It shows how to bind a Python feedback loop,
 continue a live instance and replay an independent failing case.
 
+* Generate inputs and save counterexamples with :doc:`random_cases`.
+* Measure packing and divide independent cases with :doc:`performance`.
+* Compile as an ordinary user offline with :doc:`container`.
+
 Quick command reminder
 ----------------------
 

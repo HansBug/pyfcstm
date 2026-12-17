@@ -18,7 +18,8 @@ jar files, Graphviz, or desktop viewers.
 
 For compiled simulation install ``pyfcstm[native]`` with a host compiler or
 ``pyfcstm[compiled]`` to include Zig. Both pin the matching driver.
-See :doc:`../simulation/compiled` for deployment instructions.
+See :doc:`../simulation/compiled` for installation and troubleshooting,
+or :doc:`../simulation/container` for offline deployment.
 
 .. list-table:: Capability after package install
    :header-rows: 1

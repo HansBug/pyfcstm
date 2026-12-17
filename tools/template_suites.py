@@ -116,7 +116,7 @@ _PATH_RULES = (  # type: Tuple[PathRule, ...]
     (
         (
             "native/**", "test/simulate/compiled/**", "benchmarks/simulation/**",
-            "docs/source/how_to/simulation/replay_cases.py",
+            "docs/source/how_to/simulation/replay_cases.py", "docs/source/_examples/compiled/*.py",
             "docs/source/tutorials/compiled_simulation/*.py", "docs/source/tutorials/compiled_simulation/*.fcstm",
             "test/testings/compiled_native/**", "tools/build_compiled_wheels.py",
             "tools/cibuildwheel.toml", "tools/compiled_wheel_matrix.py", "tools/check_native_wheel.py",
@@ -856,6 +856,8 @@ def _run_self_check_cases() -> None:
         ("pyfcstm/render/c_kernel_engine.py", c_family),
         ("test/simulate/compiled/test_cycle.py", ["c"]),
         ("docs/source/how_to/simulation/replay_cases.py", ["c"]),
+        ("docs/source/_examples/compiled/check_tank.py", ["c"]),
+        ("docs/source/_examples/compiled/time_replay.py", ["c"]),
         ("docs/source/tutorials/compiled_simulation/measure.py", ["c"]),
         ("docs/source/tutorials/compiled_simulation/meter.fcstm", ["c"]),
         ("native/src/pyfcstm_native/driver.c", ["c"]),

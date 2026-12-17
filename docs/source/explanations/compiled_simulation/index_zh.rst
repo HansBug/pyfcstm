@@ -1,20 +1,22 @@
 编译仿真如何工作
 ================
 
-:doc:`教程 </tutorials/compiled_simulation/index_zh>` 中的流量计需要两部分本机代码。
+:doc:`教程 </tutorials/compiled_simulation/index_zh>` 中的流量计需要两部分本机代码（native code）。
 一部分知道如何处理 Python 对象，另一部分知道流量计的转换和计算规则。
 它们发生变化的时机不同，因此可以分别构建和复用。
 
 两份库各自负责什么
 ------------------
 
-.. graphviz:: build.dot
+.. graphviz:: build_zh.dot
    :alt: 工厂检查已安装的驱动并渲染模型。缓存未命中时构建动态库，命中时复用文件或已打开的句柄。
    :align: center
 
-* **每个 Python 环境安装一次驱动。** ``pyfcstm-native`` 的平台 wheel
+只有缓存未命中的路径经过构建工具。两种缓存命中路径都需要驱动，详见 :doc:`driver_zh`。
+
+* **每个 Python 环境安装一次驱动。** ``pyfcstm-native`` 的平台预构建包（wheel）
   提供 CPython 扩展，负责动态加载、状态句柄和输入缓冲区。驱动不含用户模型。
-  有对应 wheel 时，每换一个模型都可以省去构建 Python 扩展和准备 Python 头文件的工作。
+  有对应预构建包时，每换一个模型都可以省去构建 Python 扩展和准备 Python 头文件的工作。
   两种可选安装方式都精确绑定主包版本，工厂还会检查已加载扩展内部记录的版本。
 * **每个工厂准备一次模型。** 主包提供语言解析、公开接口、模板、CMake 工程和缓存。
   导入普通仿真器时无需加载渲染和编译模块。进入工厂上下文后会检查驱动、
@@ -67,13 +69,13 @@ Windows 用 ``LoadLibraryExW`` 按绝对路径打开 DLL，直至最后一个句
 时间花在哪里
 ------------
 
-.. graphviz:: execution.dot
+.. graphviz:: execution_zh.dot
    :alt: 逐拍执行、反馈绑定和连续回放共用当前实例。独立用例逐条重置另一份工作区。两者调用相同的模型代码。
    :align: center
 
 两种运行时都遵守 ``SimulationRuntimeBase`` 的逐拍接口。
 ``cycle`` 会解析事件、采样输入源并返回不可变的 ``CycleResult``。
-Python 在提交前可以读取暂存状态。这些操作都需要时间。
+Python 封装层在提交前读取暂存状态并准备返回值。这些操作都需要时间。
 绑定函数会预先解析输入列和事件槽，之后每次通过扩展直接返回一个标量。
 
 批量调用先验证所有输入，打包为带类型的数据行和事件编号。
@@ -95,3 +97,5 @@ Python 在提交前可以读取暂存状态。这些操作都需要时间。
 长时间运行可参考 :doc:`操作指南 </how_to/simulation/compiled_zh>` 控制内存，
 只对失败用例开启详细记录。运算及转换行为由 C 模板决定，包括有符号 64 位整数的限制。
 需要 Python 处理器或决策诊断时，使用普通 Python 仿真器。
+
+实测自己的模型时，参阅 :doc:`/how_to/simulation/performance_zh`。

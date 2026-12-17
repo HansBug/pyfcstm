@@ -580,6 +580,14 @@ Examples must be small, real, and attached to a clear purpose.
 
 If a command output is truncated, say so. Do not invent fields, diagnostics, template names, CLI options, or generated files that the current implementation does not produce.
 
+The compiled simulation examples build a trusted model during `make docs_doctest`.
+In a checkout, install the matching driver and tools in the documentation
+environment with `python -m pip install ./native 'cmake>=3.28,<4' 'ninja>=1.11,<2'`.
+Use a host C compiler with Python development headers. Install Graphviz and a
+Chinese font such as Noto Sans CJK SC for the bilingual diagrams. The long
+workloads in `docs/source/_examples/compiled/` have short checked runs in the
+pages. Their full timing and offline Docker recipes require a separate host.
+
 ## Diagram and figure discipline
 
 A diagram is documentation evidence, not decoration. When adding PlantUML, SVG, PNG, or Graphviz figures, explain at least one of the following:

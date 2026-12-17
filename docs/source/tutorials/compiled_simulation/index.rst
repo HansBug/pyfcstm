@@ -15,16 +15,57 @@ checkouts and platforms with limited wheel availability.
 
    python -m pip install "pyfcstm[compiled]"
 
+Run the first tick in one file
+-------------------------------
+
+Save this as ``count.py`` and run ``python count.py``. The factory prepares
+reusable model code. The instance holds the state of one simulation.
+Use only trusted models because preparation loads native code.
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import CompiledSimulationFactory
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           [*] -> On;
+           state On { during { total = total + add; } }
+       }
+   """)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(input_source={"add": 2}) as live:
+           live.cycle()
+           print(live.cycle_count, live.configuration, live.outputs["total"])
+
+.. testoutput::
+
+   1 Count.On 2
+
+The first tick enters ``Count.On`` and runs ``during``. A second call to
+``live.cycle()`` on the same instance raises the total to 4. Create a new
+instance with the same source and its first tick gives 2 again. If preparation
+fails, :doc:`check the versions and compiler </how_to/simulation/compiled>`.
+
+Switch to a meter with an event
+--------------------------------
+
 Save :download:`meter.fcstm` and :download:`measure.py` in the same
 directory. Use a model you trust. Preparing it loads native code into
 the interpreter. Run ``python measure.py`` and keep this output nearby.
 
-.. code-block:: text
+.. code-block:: console
 
+   $ python measure.py
    live 6 [2.0, 12.0]
    cases ['completed', 'error', 'completed']
    division_by_zero 1 steps 1
    replay [4.0]
+
+The sections below show parts of this same script. See
+:doc:`/how_to/simulation/random_cases` to generate larger batches.
 
 Check two ticks before a long run
 ---------------------------------

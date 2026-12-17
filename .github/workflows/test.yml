@@ -546,6 +546,9 @@ jobs:
           python -I "$GITHUB_WORKSPACE/tools/check_compiled_install.py" --smoke
           python -I "$GITHUB_WORKSPACE/docs/source/how_to/simulation/replay_cases.py"
           python -I "$GITHUB_WORKSPACE/docs/source/tutorials/compiled_simulation/measure.py"
+          examples="$GITHUB_WORKSPACE/docs/source/_examples/compiled"
+          python -I "$examples/check_tank.py" --cases 1001 --workers 2
+          python -I "$examples/time_replay.py" --ticks 1000
       - name: Exercise the native driver and the selected fixture runner
         run: |
           options=()

@@ -538,6 +538,9 @@ with CompiledSimulationFactory(meter) as factory:
 case independently. Keep `cycle` for ordinary input sources and history.
 Start with the [compiled simulation tutorial](https://pyfcstm.readthedocs.io/en/latest/tutorials/compiled_simulation/index.html)
 or [follow a model from C source to a loaded library](https://pyfcstm.readthedocs.io/en/latest/explanations/compiled_simulation/index.html).
+For larger jobs, [check a million random cases](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/random_cases.html),
+[measure replay and split the work](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/performance.html)
+or [run offline in Docker](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/container.html).
 Both extras require the same release of [pyfcstm-native](native/README.md).
 See the [runnable feedback and replay example](docs/source/how_to/simulation/replay_cases.py),
 [API and toolchain reference](docs/source/reference/simulation/compiled.rst)

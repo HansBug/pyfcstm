@@ -37,8 +37,75 @@ Python from a Visual Studio developer shell to use MSVC. No extra is needed
 for ``SimulationRuntime`` or ``pyfcstm simulate``.
 
 Download :download:`replay_cases.py` and run ``python replay_cases.py``.
-The expected line is ``division_by_zero steps 1``. It identifies a deliberate
-failure in the second test step of the first case. The other case succeeds.
+The output identifies a deliberate failure in the second test step of the first case. The other case succeeds.
+
+.. code-block:: console
+
+   $ python replay_cases.py
+   division_by_zero steps 1
+
+Migrate construction before changing the loop
+-----------------------------------------------
+
+Keep the original ``cycle`` call. Annotate the function with the shared
+abstract class ``SimulationRuntimeBase``. This standalone script uses the
+old ``SimulationRuntime`` constructor and the new ``factory.create`` side
+by side. Give them identical starts and inputs. Compare the count,
+configuration, consumed events and output after every tick.
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import (
+       CompiledSimulationFactory, SimulationRuntime, SimulationRuntimeBase,
+   )
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           [*] -> On;
+           state On { during { total = total + add; } }
+       }
+   """)
+
+   def sample(runtime: SimulationRuntimeBase, value):
+       tick = runtime.cycle(inputs={"add": value})
+       return (runtime.cycle_count, str(runtime.configuration),
+               tick.consumed_events, runtime.outputs["total"])
+
+   options = dict(input_source={"add": 0}, history_size=0)
+   baseline = SimulationRuntime(model, **options)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(**options) as live:
+           for value in (2, 3, 0):
+               expected = sample(baseline, value)
+               actual = sample(live, value)
+               assert actual == expected
+               print(*actual)
+           print("bind_step" in live.capabilities)
+
+.. testoutput::
+
+   1 Count.On () 2
+   2 Count.On () 5
+   3 Count.On () 5
+   True
+
+The third tick leaves the output unchanged but increments the count. A
+final-value comparison would miss a dropped tick. Give each runtime its own
+stateful input source or use saved rows. A per-tick override still advances
+the underlying source. Compare floats with a domain-specific tolerance and
+start within the C template's numeric range.
+
+* Keep ``SimulationRuntime`` for Python abstract handlers, trace or decision
+  diagnostics. A build failure propagates without switching engines.
+* Constant sources and zero history enable ``bind_step`` here. Try changing
+  ``history_size`` to 8. The last line becomes ``False`` and the three ticks
+  still work. Check ``capabilities`` again after changing history.
+* The next section returns to the divisor model in ``replay_cases.py``. See :doc:`random_cases`
+  for independent tests, :doc:`performance` for processes and timing, and
+  :doc:`container` for offline deployment.
 
 Compare one cycle and bind a feedback loop
 -------------------------------------------
@@ -126,13 +193,13 @@ The local driver is built here, before the first model compilation.
 For an offline host, use a connected machine with the same OS, libc,
 CPU and Python ABI. Resolve all dependencies for an exact published
 version, copy the directory to the target and install from it. Replace
-``X.Y.Z`` in both commands. Requiring wheels makes missing binaries
-visible before deployment.
+``X.Y.Z`` in both commands. Run the first command online so source-only dependencies can build
+wheels. Run the second on the offline host to forbid builds there.
 
 .. code-block:: bash
 
-   python -m pip download --only-binary=:all: -d wheels "pyfcstm[compiled]==X.Y.Z"
-   python -m pip install --no-index --find-links=wheels "pyfcstm[compiled]==X.Y.Z"
+   python -m pip wheel -w wheels "pyfcstm[compiled]==X.Y.Z"
+   python -m pip install --no-index --find-links=wheels --only-binary=:all: "pyfcstm[compiled]==X.Y.Z"
 
 Use the same approach in a slim image. Give the runtime user a writable
 home, temporary directory and private executable cache. Run the tutorial

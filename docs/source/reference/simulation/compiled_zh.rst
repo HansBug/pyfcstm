@@ -1,6 +1,8 @@
 编译仿真参考
 ============
 
+编译仿真（compiled simulation）通过工厂（factory）创建实例并回放用例（case）。
+
 本页的类型都从 ``pyfcstm.simulate`` 导入。
 参阅 :doc:`完整教程 </tutorials/compiled_simulation/index_zh>` 和 :doc:`运行原理 </explanations/compiled_simulation/index_zh>`。
 普通单步、反馈循环、连续回放和独立用例的示例见 :doc:`../../how_to/simulation/compiled_zh`。
@@ -187,6 +189,46 @@ Windows 上的编译工具在探测编译器时可能超出路径长度限制。
 * 并发运行时每条执行路径使用独立实例。工厂与实例都支持上下文管理和重复调用 ``close()``。
   关闭工厂后不能通过它启动新工作，已有实例仍持有动态库。关闭实例后它的绑定失效。
 
+在绑定调用中传入事件
+----------------------
+
+设置非空事件表后，每一行都要多传一个整数。这里的 ``0`` 指向事件表第一项 ``Count.Start``，
+``-1`` 表示不触发事件。即使这一拍没有事件，也不能省去最后一列。
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import CompiledSimulationFactory
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           event Start;
+           [*] -> Idle;
+           state Idle;
+           state On { during { total = total + add; } }
+           Idle -> On : /Start;
+       }
+   """)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(input_source={"add": 0}, history_size=0) as live:
+           step = live.bind_step("total", event_choices=("Count.Start",))
+           print(step((2, -1)), step((5, 0)), step((3, -1)))
+
+.. testoutput::
+
+   0 5 8
+
+第一拍进入 ``Idle``，输入 2 没有累加。第二拍收到启动事件，进入 ``On`` 并立即加 5。
+第三拍不带事件，继续加 3。若一拍需要多个有序事件，请改用 ``cycle`` 或 ``SimulationStep``。
+
+事件表接受完整路径或当前模型的事件对象。上面的表只有一项。``step((3,))`` 缺少事件编号，
+``step((3, 1))`` 选择了不存在的第二项，两者都会抛出 ``ValueError``。
+``step((3, True))`` 用布尔值作为编号，会抛出 ``TypeError``。这三种错误都让计数停留在第三拍。
+在同一个上下文中改用 ``step((3, -1))`` 重试，第四拍得到 11。
+如果模型没有可供观测的持久变量，``capabilities`` 中就没有 ``bind_step``。
+
 独立用例和观测
 --------------
 
@@ -232,3 +274,41 @@ Windows 上的编译工具在探测编译器时可能超出路径长度限制。
 
 无效的具体输入行会在执行前抛出 ``BatchInputError``，可以查看其中的用例编号、阶段和拍号。
 无效的观测配置也可能抛出 ``ValueError``。内存不足、中断及构建失败会单独抛出。
+
+验证失败的定位与修复
+----------------------
+
+以下反例故意在第二行遗漏 ``add``。连续回放没有用例编号。即使首行合法，
+整段验证失败时也不会推进实例。补全输入后可在原实例上重新执行。
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import BatchInputError, CompiledSimulationFactory
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           [*] -> On;
+           state On { during { total = total + add; } }
+       }
+   """)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(input_source={"add": 0}, history_size=0) as live:
+           try:
+               live.run_many([{"add": 2}, {}])
+           except BatchInputError as error:
+               # The second row of run_many omits the required input.
+               print(error.case_index, error.phase, error.step_index, live.cycle_count)
+           fixed = live.run_many([{"add": 2}, {"add": 3}], observe=("total",))
+           print(fixed.status, fixed.committed, fixed.last["total"])
+
+.. testoutput::
+
+   None steps 1 0
+   completed 2 5
+
+与此不同，:doc:`流量计 </tutorials/compiled_simulation/index_zh>` 的除零发生在执行中，
+先前成功的拍仍已提交。:doc:`水箱示例 </how_to/simulation/random_cases_zh>`
+还展示了运行成功但不符合应用预期的情况。

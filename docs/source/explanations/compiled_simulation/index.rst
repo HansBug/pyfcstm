@@ -13,6 +13,9 @@ Two libraries, two lifetimes
    :alt: The factory checks the installed driver and renders the model. A cache miss builds a library. A hit reuses the file or an open handle.
    :align: center
 
+Only a miss goes through the build tools. Both hit paths still need the
+driver. See :doc:`driver`.
+
 * **Install once per Python environment.** The platform wheel for
   ``pyfcstm-native`` supplies the CPython extension. It owns the loader,
   state handles and input buffers. It contains no user model. A matching
@@ -93,8 +96,8 @@ Where the time goes
 
 ``SimulationRuntimeBase`` gives both engines the same ordinary cycle
 contract. ``cycle`` resolves events, samples sources and exposes an
-immutable ``CycleResult``. Python can inspect the pending tick before
-commit. This bookkeeping costs time. A bound step resolves columns and
+immutable ``CycleResult``. The Python wrapper builds the result
+from a provisional snapshot before committing the tick. This bookkeeping costs time. A bound step resolves columns and
 event slots once and returns one scalar directly through the extension.
 
 Batch calls first validate all inputs and pack typed rows and event
@@ -125,3 +128,5 @@ memory and record detailed observations only for a failing case. The C
 template defines arithmetic and transition behavior, including its
 signed 64-bit limits. Use the Python simulator for Python handlers and
 decision diagnostics.
+
+To time your own model, follow :doc:`/how_to/simulation/performance`.

@@ -227,6 +227,51 @@ are read-only snapshots.
   Closing a factory prevents new work through that factory. Existing
   instances retain the library. Closing an instance invalidates its bindings.
 
+Pass an event to a bound call
+------------------------------
+
+A nonempty event table adds one required integer to every row. Here ``0``
+selects the first entry, ``Count.Start``, and ``-1`` means no event.
+Keep the last column even on a tick without an event.
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import CompiledSimulationFactory
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           event Start;
+           [*] -> Idle;
+           state Idle;
+           state On { during { total = total + add; } }
+           Idle -> On : /Start;
+       }
+   """)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(input_source={"add": 0}, history_size=0) as live:
+           step = live.bind_step("total", event_choices=("Count.Start",))
+           print(step((2, -1)), step((5, 0)), step((3, -1)))
+
+.. testoutput::
+
+   0 5 8
+
+The first tick enters ``Idle`` and ignores the two. The second receives
+the start event, enters ``On`` and adds five immediately. The third adds
+three without an event. For several ordered events on one tick, use
+``cycle`` or ``SimulationStep``.
+
+The event table takes full paths or event objects from this model. With the
+single entry above, ``step((3,))`` omits the slot and ``step((3, 1))``
+selects a nonexistent second event. Both raise ``ValueError``.
+``step((3, True))`` raises ``TypeError`` because a Boolean is not a valid
+slot. These errors leave the count at three. Retry with ``step((3, -1))``
+inside the same context to reach eleven on tick four. Without a persistent
+variable to observe, ``bind_step`` is absent from ``capabilities``.
+
 Cases and observations
 ----------------------
 
@@ -281,3 +326,44 @@ An invalid concrete row raises ``BatchInputError`` during validation, before
 any step runs. Check its case, phase and step indices. Invalid observation
 settings can also raise ``ValueError``. Memory exhaustion, interrupts and
 build failures propagate separately.
+
+Locate and repair a validation error
+-------------------------------------
+
+This negative example deliberately omits ``add`` in the second row.
+A continuous run has no case index. The first row is valid but validation
+rejects the whole segment before advancing the instance. Retry the repaired
+rows on the same instance.
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import BatchInputError, CompiledSimulationFactory
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           [*] -> On;
+           state On { during { total = total + add; } }
+       }
+   """)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(input_source={"add": 0}, history_size=0) as live:
+           try:
+               live.run_many([{"add": 2}, {}])
+           except BatchInputError as error:
+               # The second row of run_many omits the required input.
+               print(error.case_index, error.phase, error.step_index, live.cycle_count)
+           fixed = live.run_many([{"add": 2}, {"add": 3}], observe=("total",))
+           print(fixed.status, fixed.committed, fixed.last["total"])
+
+.. testoutput::
+
+   None steps 1 0
+   completed 2 5
+
+In the :doc:`meter </tutorials/compiled_simulation/index>`, division by zero
+occurs during execution. Earlier successful ticks stay committed. The
+:doc:`tank </how_to/simulation/random_cases>` shows how a completed case can
+still fail an application check.

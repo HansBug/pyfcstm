@@ -106,7 +106,9 @@ Building the driver from source also requires CPython development headers.
   on a filesystem that permits executable mappings.
 
 Read the [deployment guide](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/compiled.html),
-[execution model](https://pyfcstm.readthedocs.io/en/latest/explanations/compiled_simulation/index.html)
+[offline Docker recipe](https://pyfcstm.readthedocs.io/en/latest/how_to/simulation/container.html),
+[execution model](https://pyfcstm.readthedocs.io/en/latest/explanations/compiled_simulation/index.html),
+[Python-to-C call walkthrough](https://pyfcstm.readthedocs.io/en/latest/explanations/compiled_simulation/driver.html)
 and [API reference](https://pyfcstm.readthedocs.io/en/latest/reference/simulation/compiled.html).
 
 ## Maintain the extension

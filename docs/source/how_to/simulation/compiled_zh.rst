@@ -1,7 +1,7 @@
 用编译仿真器重复运行模型
 ========================
 
-对同一份可信模型，准备一次工厂就可以创建多个独立实例。选择调用方式时，先看何时能确定下一拍输入。
+编译仿真（compiled simulation）把模型编译成本机代码。对同一份可信模型，准备一次工厂就可以创建多个独立实例。选择调用方式时，先看何时能确定下一拍输入。
 
 .. list-table::
    :header-rows: 1
@@ -21,7 +21,7 @@
 准备环境
 --------
 
-选择提供配套 CPython wheel 的版本，在运行仿真的解释器环境中安装一个可选依赖组。
+选择提供配套 CPython 预构建包（wheel）的版本，在运行仿真的解释器环境中安装一个可选依赖组。
 已有可用的 C 编译器和系统开发工具时，运行 ``python -m pip install "pyfcstm[native]"``。
 在 Debian slim 等缺少编译器的环境下，可以把 Zig 一起装好。
 
@@ -34,8 +34,71 @@
 原有的 ``SimulationRuntime`` 和 ``pyfcstm simulate`` 无需安装这些可选依赖。
 
 下载 :download:`replay_cases.py`，运行 ``python replay_cases.py``。
-预期输出为 ``division_by_zero steps 1``。第一条用例在测试段的第二拍故意触发除零错误，
+第一条用例在测试段的第二拍故意触发除零错误，
 第二条用例仍会成功。
+
+.. code-block:: console
+
+   $ python replay_cases.py
+   division_by_zero steps 1
+
+先迁移构造方式，再优化循环
+----------------------------
+
+先保留原来的 ``cycle`` 调用，把业务函数的参数标成共同抽象基类（abstract base class）
+``SimulationRuntimeBase``。下面的脚本可以直接运行。原先用 ``SimulationRuntime`` 创建实例，
+迁移后改用 ``factory.create``。给两边相同的初值和输入，逐拍核对计数、状态配置、
+已消费事件和输出。
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import (
+       CompiledSimulationFactory, SimulationRuntime, SimulationRuntimeBase,
+   )
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           [*] -> On;
+           state On { during { total = total + add; } }
+       }
+   """)
+
+   def sample(runtime: SimulationRuntimeBase, value):
+       tick = runtime.cycle(inputs={"add": value})
+       return (runtime.cycle_count, str(runtime.configuration),
+               tick.consumed_events, runtime.outputs["total"])
+
+   options = dict(input_source={"add": 0}, history_size=0)
+   baseline = SimulationRuntime(model, **options)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(**options) as live:
+           for value in (2, 3, 0):
+               expected = sample(baseline, value)
+               actual = sample(live, value)
+               assert actual == expected
+               print(*actual)
+           print("bind_step" in live.capabilities)
+
+.. testoutput::
+
+   1 Count.On () 2
+   2 Count.On () 5
+   3 Count.On () 5
+   True
+
+第三拍的输出没变，但计数变了。只比末值会漏掉这类差别。对有状态的输入源，
+给双方分别创建一个源，或预先保存相同的具体输入。覆盖单拍输入仍会推进底层输入源。
+对于浮点输出，按业务精度设置容差。先在 C 模板的数值范围内比较。
+
+* 依赖 Python 抽象处理器、轨迹或决策诊断的代码继续用 ``SimulationRuntime``。
+  构建失败会报错，不会自动切换到普通仿真器。
+* 常量输入源和零历史使本例的 ``bind_step`` 可用。把 ``history_size`` 改为 8 再试，
+  最后一行变为 ``False``，前三拍仍可运行。更改历史设置后重新检查 ``capabilities``。
+* 下一段回到 ``replay_cases.py`` 中用除数计算读数的模型。独立测试看 :doc:`random_cases_zh`，
+  多进程和计时看 :doc:`performance_zh`，离线部署看 :doc:`container_zh`。
 
 对照普通单步并绑定反馈循环
 --------------------------
@@ -109,18 +172,18 @@
    python docs/source/tutorials/compiled_simulation/measure.py
 
 离线部署时，找一台操作系统、C 库、CPU 和 Python ABI 都相同的联网机器，
-下载指定发行版本的所有依赖。把目录复制到目标机后离线安装。
-把两条命令里的 ``X.Y.Z`` 换成实际版本。要求只下载 wheel，便于在部署前发现缺少的二进制包。
+把两条命令里的 ``X.Y.Z`` 换成实际版本。第一条在联网机构建完整的包目录，
+包括只发布源码的依赖。复制到目标机后执行第二条，安装时只允许使用预构建包。
 
 .. code-block:: bash
 
-   python -m pip download --only-binary=:all: -d wheels "pyfcstm[compiled]==X.Y.Z"
-   python -m pip install --no-index --find-links=wheels "pyfcstm[compiled]==X.Y.Z"
+   python -m pip wheel -w wheels "pyfcstm[compiled]==X.Y.Z"
+   python -m pip install --no-index --find-links=wheels --only-binary=:all: "pyfcstm[compiled]==X.Y.Z"
 
 精简镜像也可以这样准备。为运行用户提供可写的主目录、临时目录和允许加载本机代码的私有缓存，
-在最终镜像中以该用户身份运行教程。Alpine 需要 musllinux wheel 或自行构建的兼容包。
-在 Alpine 和 Windows ARM64 上要单独确认 Z3。若缺少目标平台的 Zig wheel，
-可改用系统编译器和 ``pyfcstm[native]``。驱动 wheel 只覆盖扩展本身。
+在最终镜像中以该用户身份运行教程。Alpine 需要 ``musllinux`` 预构建包或自行构建的兼容包。
+在 Alpine 和 Windows ARM64 上要单独确认 Z3。若缺少目标平台的 Zig 预构建包，
+可改用系统编译器和 ``pyfcstm[native]``。驱动预构建包只覆盖扩展本身。
 详见 :doc:`平台矩阵 </reference/simulation/compiled_zh>`。
 
 确认编译器与模型文件

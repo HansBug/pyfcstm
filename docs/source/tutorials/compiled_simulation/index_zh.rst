@@ -4,25 +4,62 @@
 流量计用固定体积除以采样间隔。我们先逐拍操作它，再检查三组相互独立的输入，
 最后单独重放其中一组除零的用例。整个过程只需要编译一次模型。
 
-请选择已提供编译仿真扩展的版本。已有 C 编译器和对应开发环境时，
+编译仿真（compiled simulation）需要配套的驱动（driver）。请选择已提供该扩展的版本。已有 C 编译器和对应开发环境时，
 安装 ``pyfcstm[native]`` 即可。若希望一起安装 Zig，可以执行下面的命令。
-从仓库源码安装或某些平台缺少 wheel 时，参阅
+从仓库源码安装或某些平台缺少预构建包（wheel）时，参阅
 :doc:`安装与排障 </how_to/simulation/compiled_zh>`。
 
 .. code-block:: bash
 
    python -m pip install "pyfcstm[compiled]"
 
+先用一个文件跑通第一拍
+------------------------
+
+把下面的脚本保存为 ``count.py``，运行 ``python count.py``。工厂（factory）准备可复用的模型代码，
+实例（instance）保存这次仿真的状态。准备时会加载本机代码，只对可信模型执行这一步。
+
+.. testcode::
+
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.simulate import CompiledSimulationFactory
+
+   model = load_state_machine_from_text("""
+       input int add;
+       output int total = 0;
+       state Count {
+           [*] -> On;
+           state On { during { total = total + add; } }
+       }
+   """)
+   with CompiledSimulationFactory(model) as factory:
+       with factory.create(input_source={"add": 2}) as live:
+           live.cycle()
+           print(live.cycle_count, live.configuration, live.outputs["total"])
+
+.. testoutput::
+
+   1 Count.On 2
+
+第一拍就进入 ``Count.On`` 并执行 ``during``。在同一实例上再调用一次 ``live.cycle()``，
+总数会从 2 变成 4。重新调用 ``factory.create`` 并传入相同的输入源，新实例的第一拍仍得到 2。
+如果准备失败，先按 :doc:`安装与排障 </how_to/simulation/compiled_zh>` 检查版本与编译器。
+
+换成带事件的流量计
+--------------------
+
 把 :download:`meter.fcstm` 和 :download:`measure.py` 保存到同一目录。
-准备模型时会向解释器进程加载本机代码，请只使用可信的模型。
 执行 ``python measure.py`` 后，可以对照下面四行输出阅读代码。
 
-.. code-block:: text
+.. code-block:: console
 
+   $ python measure.py
    live 6 [2.0, 12.0]
    cases ['completed', 'error', 'completed']
    division_by_zero 1 steps 1
    replay [4.0]
+
+下文分段展示同一份脚本。需要批量生成输入时，可直接转到 :doc:`/how_to/simulation/random_cases_zh`。
 
 先跑两拍，确认启动过程
 ----------------------

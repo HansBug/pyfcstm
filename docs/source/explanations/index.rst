@@ -145,6 +145,8 @@ Compiled simulation architecture
 
 See :doc:`compiled_simulation/index` for build costs, caching, driver ownership and batch execution.
 
+Follow a call through the C function table and commit in :doc:`compiled_simulation/driver`.
+
 Execution semantics: :doc:`execution_semantics/index`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

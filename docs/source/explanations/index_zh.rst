@@ -116,6 +116,8 @@
 
 关于模型编译、缓存、驱动及批量执行开销，参阅 :doc:`compiled_simulation/index_zh`。
 
+跟踪一拍如何进入 C 函数并提交状态，参阅 :doc:`compiled_simulation/driver_zh`。
+
 执行语义：:doc:`execution_semantics/index_zh`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -1,8 +1,13 @@
 Release Notes
 =============
 
-Unreleased
-----------
+v0.9.0
+------
+
+This release adds optional compiled simulation, speeds up formula construction
+for prioritized choices in bounded model checking and fixes PlantUML export.
+**If your scripts check CLI exit codes or match error messages, read the upgrade
+note under Command Line before updating.**
 
 Compiled simulation
 ~~~~~~~~~~~~~~~~~~~
@@ -11,8 +16,29 @@ The optional ``CompiledSimulationFactory`` builds models with the bundled C
 template for single cycles, bound feedback, continuous replay and independent
 cases. Both runtimes implement ``SimulationRuntimeBase``. Choose ``pyfcstm[native]``
 with a host compiler or ``pyfcstm[compiled]`` to include Zig. Both pin the exact
-driver release. The base installation and CLI retain their existing behavior.
+version of ``pyfcstm-native`` that matches ``pyfcstm``. The base installation
+and ``pyfcstm simulate`` continue to use the Python runtime.
 See :doc:`tutorials/compiled_simulation/index`.
+
+Use ``bind_step`` for feedback loops, ``run_many`` to replay a known input
+sequence and ``run_cases`` to check independent starting conditions. In the
+:doc:`counter benchmark <how_to/simulation/performance>`, replaying 100,000
+prepacked ticks took 2.84 ms after preparation. Packing took another 11.25 ms.
+The Python loop took 8.59 s and returned a full result for each tick, while
+the compiled replay returned one summary.
+
+**Known limitation.** Compiled simulation uses the C template's signed 64-bit
+integers and double-precision floats. A mixed comparison near ``2**53`` can
+select a different transition from Python even when the integer fits in 64 bits.
+Use the Python runtime for models that rely on such comparisons. See
+`issue #636 <https://github.com/HansBug/pyfcstm/issues/636>`_.
+
+PlantUML export
+~~~~~~~~~~~~~~~
+
+Names that differ only in case or underscores now get distinct aliases.
+The exporter escapes display text and draws history nodes with their default
+transitions. Regenerate any snapshots that compare the exported PlantUML source.
 
 Command Line
 ~~~~~~~~~~~~

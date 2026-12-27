@@ -22,6 +22,7 @@ pyfcstm.render.emit
     checkpoint_search
     classify
     columns
+    comparison
     conditional_errors
     deferred_rows
     definite_assignment

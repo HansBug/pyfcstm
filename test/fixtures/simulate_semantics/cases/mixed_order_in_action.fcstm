@@ -2,10 +2,20 @@ input int sample;
 input float threshold;
 output int forward = 0;
 output int reverse = 0;
+output int chosen = 0;
 state Readout {
     [*] -> Check;
     state Check {
         during {
+            chosen = 0;
+            if [((sample > 0) ? sample : threshold) > threshold] { chosen = chosen + 1; }
+            if [threshold != ((sample < 0) ? sample : threshold)] { chosen = chosen + 2; }
+            if [((sample > 0) ? sample : threshold) == ((sample > 0) ? threshold : sample)] {
+                chosen = chosen + 4;
+            }
+            if [((sample != 0) ? ((sample > 0) ? sample : threshold) : 0) + 0 > threshold] {
+                chosen = chosen + 8;
+            }
             forward = 0;
             reverse = 0;
             if [sample < threshold]  { forward = forward + 1; }

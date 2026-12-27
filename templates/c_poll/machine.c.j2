@@ -288,7 +288,8 @@ static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 _{{ M }}_ipow_i64(
     return (PYFCSTM_GENERATED_INT64) accumulator;
 }
 
-/* Reset persistent variables to the DSL `def ... = ...;` defaults. */
+{% if plan.numeric_helpers %}{{ plan.numeric_helpers }}
+{% endif %}/* Reset persistent variables to the DSL `def ... = ...;` defaults. */
 static int _{{ M }}_reset_vars(
     {{ M }} *machine,
     {{ M }}Vars *scope,

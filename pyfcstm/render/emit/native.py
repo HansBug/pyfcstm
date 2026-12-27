@@ -13,6 +13,7 @@ from .arrays import layout_stores, modulo_functions, plan_modulo
 from .c_predicates import simplify
 from .catalog import Catalog, UnmappedColumn, use_columns
 from .classify import enabled
+from .comparison import numeric_helpers
 from .dense import NEVER, reset_table
 from .diagnostic_space import ErrorSpace
 from .initial_floats import RESET, group_entries, reset
@@ -215,6 +216,9 @@ class NativePlan:
         self.default_engine = annotate(self.default_engine, machine_layout)
         self.modulo = modulo_functions(machine_layout, self.divisors)
         self.reset = self.variable_defaults()
+        self.numeric_helpers = numeric_helpers(
+            machine_layout, (self.tables, self.engine, self.reset, self.bridge)
+        )
         if self.compact:
             self.diagnostics.include(self.reset)
         self.storage = plan_storage(

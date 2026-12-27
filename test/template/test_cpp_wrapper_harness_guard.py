@@ -163,6 +163,10 @@ def test_cpp_wrapper_harness_rejects_direct_c_runtime_entrypoints(source):
 @pytest.mark.unittest
 @pytest.mark.parametrize("symbol", [
     "RootMachineParameters", "RootMachineParametersPresent", "RootMachineInputs",
+    "RootMachineConfiguration", "RootMachineConfigurationError",
+    "RootMachine_get_configuration", "RootMachine_configuration_parse",
+    "RootMachine_configuration_format", "RootMachine_hot_start_at_with_parameters",
+    "RootMachine_hot_start_at", "RootMachine_configuration_validate",
     "RootMachineInputProvider", "RootMachineInitOptions", "RootMachineVarsPresent",
     "RootMachine_init_with_options", "RootMachine_hot_start_with_parameters",
     "RootMachine_set_input_provider", "RootMachine_cycle_with_inputs",

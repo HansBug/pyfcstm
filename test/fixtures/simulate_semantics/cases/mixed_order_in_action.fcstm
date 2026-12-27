@@ -1,0 +1,25 @@
+input int sample;
+input float threshold;
+output int forward = 0;
+output int reverse = 0;
+state Readout {
+    [*] -> Check;
+    state Check {
+        during {
+            forward = 0;
+            reverse = 0;
+            if [sample < threshold]  { forward = forward + 1; }
+            if [sample <= threshold] { forward = forward + 2; }
+            if [sample == threshold] { forward = forward + 4; }
+            if [sample != threshold] { forward = forward + 8; }
+            if [sample >= threshold] { forward = forward + 16; }
+            if [sample > threshold]  { forward = forward + 32; }
+            if [threshold < sample]  { reverse = reverse + 1; }
+            if [threshold <= sample] { reverse = reverse + 2; }
+            if [threshold == sample] { reverse = reverse + 4; }
+            if [threshold != sample] { reverse = reverse + 8; }
+            if [threshold >= sample] { reverse = reverse + 16; }
+            if [threshold > sample]  { reverse = reverse + 32; }
+        }
+    }
+}

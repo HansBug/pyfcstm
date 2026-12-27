@@ -863,7 +863,7 @@ def test_bmc_semantic_fixture_policy_covers_known_gap_inventory() -> None:
     cases = {case.id: case for case in iter_semantic_cases()}
     assert len(cases) >= 194
     assert BMC_CORE_FIXTURE_LEDGER_CASES <= set(cases)
-    assert len(BMC_CORE_FIXTURE_LEDGER_CASES) == 72
+    assert len(BMC_CORE_FIXTURE_LEDGER_CASES) == 74
 
     excluded_in_yaml = {
         case.id for case in cases.values() if is_runner_excluded(case, BMC_CORE_RUNNER)
@@ -898,11 +898,11 @@ def test_bmc_semantic_fixture_policy_covers_known_gap_inventory() -> None:
         case for case in cases.values() if "regions" in case.data["categories"]
     ]
     assert mode_counts == {
-        "hard_pass": 220,
+        "hard_pass": 222,
         "partial": 0,
-        "runtime_error": 19,
+        "runtime_error": 20,
         "expected_unsupported": 10,
-        "temporary_exclude": 11
+        "temporary_exclude": 12
         + sum(
             1
             for case in cases.values()

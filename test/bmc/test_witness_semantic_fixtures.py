@@ -237,10 +237,10 @@ def test_bmc_witness_fixture_runner_keeps_policy_counts_auditable() -> None:
         policy = policy_for_case(case.id)
         mode_counts[policy.mode] = mode_counts.get(policy.mode, 0) + 1
     assert mode_counts == {
-        "hard_pass": 220,
-        "runtime_error": 19,
+        "hard_pass": 222,
+        "runtime_error": 20,
         "expected_unsupported": 10,
-        "temporary_exclude": 11
+        "temporary_exclude": 12
         + sum(
             1
             for case in iter_semantic_cases()
@@ -256,7 +256,7 @@ def test_bmc_witness_fixture_runner_keeps_policy_counts_auditable() -> None:
         )
         - len(REGION_CORE_EXCLUDE_CASES),
     }
-    assert len(_hard_pass_cases()) == 220
+    assert len(_hard_pass_cases()) == 222
     zero_step_ids = set()
     for case in _hard_pass_cases():
         cycle_count = 0

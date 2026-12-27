@@ -131,6 +131,8 @@ static const {{ M }}Vars *_{{ M }}_active_vars_const(const {{ M }} *machine)
  * Callers guarantee a non-zero divisor: the emitter writes a zero check ahead
  * of every expression that contains `/` or `%`.
  */
+{{ render_c_mixed_comparison(M) }}
+
 static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 _{{ M }}_floormod_i64(
     PYFCSTM_GENERATED_INT64 dividend,
     PYFCSTM_GENERATED_INT64 divisor)

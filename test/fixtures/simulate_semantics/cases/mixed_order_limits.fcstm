@@ -1,0 +1,18 @@
+input int base;
+def float big = 1e308;
+output int flags = 0;
+state Limits {
+    [*] -> Check;
+    state Check {
+        during {
+            flags = 0;
+            if [base - 1 == -9223372036854775808.0] { flags = flags + 1; }
+            if [base - 1 > -9223372036854777856.0] { flags = flags + 2; }
+            if [base - 1 < -9223372036854774784.0] { flags = flags + 4; }
+            if [base < big * 10] { flags = flags + 8; }
+            if [-big * 10 < base] { flags = flags + 16; }
+            if [base != big * 10 - big * 10] { flags = flags + 32; }
+            if [big * 10 - big * 10 <= base] { flags = flags + 64; }
+        }
+    }
+}

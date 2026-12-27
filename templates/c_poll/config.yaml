@@ -44,6 +44,9 @@ globals:
   readonly_value_identifier:
     type: import
     from: pyfcstm.render.c_runtime.readonly_value_identifier
+  render_c_mixed_comparison:
+    type: import
+    from: pyfcstm.render.c_runtime.render_c_mixed_comparison
   render_c_action_body:
     type: import
     from: pyfcstm.render.c_runtime.render_c_action_body

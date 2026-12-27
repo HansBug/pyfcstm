@@ -121,6 +121,7 @@ RUNTIME_ERROR_PREFIX_CASES = {
     "expression_failure_transition_guard_raises_expression_error",
     "hot_start_leaf_defers_during_expression_error",
     "input_error_retry",
+    "mixed_order_short_circuit",
     "math_sqrt_of_negative_raises",
     "persistent_default_int_initializer_rejects_non_integer_float",
     "persistent_operation_writeback_rejects_float_and_rolls_back",
@@ -131,7 +132,17 @@ UNENCODED_FUNCTION_CASES = {
     "math_log_of_zero_raises",
 }
 
-TEMPORARY_BMC_CORE_EXCLUDE_CASES = {
+NONFINITE_CASES = {
+    "arith_floor_of_nan_is_a_math_domain_error",
+    "mixed_order_limits",
+    "sign_of_nan_is_negative_one",
+    "sign_of_nan_selects_the_negative_guard",
+    "writeback_negative_infinity_to_int_is_not_finite",
+    "writeback_nan_to_int_is_not_finite",
+    "writeback_positive_infinity_to_int_is_not_finite",
+}
+
+TEMPORARY_BMC_CORE_EXCLUDE_CASES = NONFINITE_CASES | {
     # Runtime errors raised by bitwise operators, which have no exact Z3
     # encoding yet.
     "arith_integral_results_shift_as_int",
@@ -139,15 +150,6 @@ TEMPORARY_BMC_CORE_EXCLUDE_CASES = {
     "arith_shl_negative_count_raises",
     "arith_shr_negative_count_raises",
     "expression_type_error_wraps_transition_effect",
-    # NaN and infinities have no encoding over the real numbers BMC reasons
-    # about, and their step-error expectations are not modelled by the BMC
-    # core runner.
-    "arith_floor_of_nan_is_a_math_domain_error",
-    "sign_of_nan_is_negative_one",
-    "sign_of_nan_selects_the_negative_guard",
-    "writeback_negative_infinity_to_int_is_not_finite",
-    "writeback_nan_to_int_is_not_finite",
-    "writeback_positive_infinity_to_int_is_not_finite",
 }
 
 SEARCH_LIMIT_EXCLUDE_CASES = {
@@ -291,6 +293,12 @@ def policy_for_case(case_id: str) -> BmcSemanticFixturePolicy:
             mode="runtime_error",
             bucket="runtime_error_prefix",
             reason="BMC reports the first runtime error as a replayed error prefix; later steps exercise simulator recovery, which a bounded execution never reaches.",
+        )
+    if case_id in NONFINITE_CASES:
+        return BmcSemanticFixturePolicy(
+            mode="temporary_exclude",
+            bucket="nonfinite_intermediate",
+            reason="The real-number encoding has no representation for NaN or infinity.",
         )
     if case_id in TEMPORARY_BMC_CORE_EXCLUDE_CASES:
         return BmcSemanticFixturePolicy(

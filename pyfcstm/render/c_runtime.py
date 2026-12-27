@@ -202,6 +202,41 @@ class _CNames:
         return "_%s_ipow_i64" % self.machine_class_name
 
 
+def render_c_mixed_comparison(machine_class_name: str) -> str:
+    """Emit a comparison whose sign orders an integer against a floating value.
+
+    :param machine_class_name: Public C machine type used to qualify local symbols.
+    :return: C99 definition shared by the event and polling kernels.
+
+    The result is compared with zero, so NaN stays unordered in either operand
+    order. A target may have a narrower ``double`` than the host generator.
+    """
+    return """/* Preserve the low bits of an integer outside the exact range of double. */
+static PYFCSTM_GENERATED_UNUSED double _%s_compare_i64_f64(
+    PYFCSTM_GENERATED_INT64 integer, double real)
+{
+    PYFCSTM_GENERATED_INT64 whole;
+    /* Only cast values in [-2^63, 2^63). This also handles infinity and NaN. */
+    if (!(real >= -9223372036854775808.0 && real < 9223372036854775808.0)) {
+        return -real;
+    }
+#if FLT_RADIX == 2 && DBL_MANT_DIG < 63
+    {
+        const PYFCSTM_GENERATED_INT64 limit = (PYFCSTM_GENERATED_INT64)1 << DBL_MANT_DIG;
+        if (integer >= -limit && integer <= limit) {
+            return (double)integer - real;
+        }
+    }
+#endif
+    whole = (PYFCSTM_GENERATED_INT64)real;
+    if (integer != whole) {
+        return integer < whole ? -1.0 : 1.0;
+    }
+    /* The integral part of a finite double converts back exactly. */
+    return (double)whole - real;
+}""" % machine_class_name
+
+
 OperationalNode = Union[OperationStatement, dsl_nodes.OperationalStatement]
 
 
@@ -794,6 +829,15 @@ def _render_expr(
             text = "((%s) != (%s))" % (left.text, right.text)
         elif expr.op == "iff":
             text = "((%s) == (%s))" % (left.text, right.text)
+        elif expr.op in {"<", "<=", "==", "!=", ">=", ">"} and {
+            left.value_type, right.value_type
+        } == {"int", "float"}:
+            integer, real = (left, right) if left.value_type == "int" else (right, left)
+            order = "_%s_compare_i64_f64(%s, %s)" % (
+                names.machine_class_name, integer.text, real.text
+            )
+            lhs, rhs = (order, "0.0") if integer is left else ("0.0", order)
+            text = "(%s %s %s)" % (lhs, expr.op, rhs)
         else:
             text = "((%s) %s (%s))" % (left.text, expr.op, right.text)
         return _ExprRenderResult(text, value_type)

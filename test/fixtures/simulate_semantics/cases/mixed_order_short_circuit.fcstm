@@ -1,0 +1,14 @@
+input int value;
+input int divisor;
+output int result = 0;
+state Branch {
+    [*] -> Active;
+    state Active {
+        during {
+            result = result + 1;
+            if [value <= 9007199254740992.0 && 1 / divisor > 0] {
+                result = 0;
+            }
+        }
+    }
+}

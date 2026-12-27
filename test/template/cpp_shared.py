@@ -55,11 +55,12 @@ _NATIVE_HANDLE_CALL_RE = re.compile(r"\bnative_handle\s*\(")
 _TOKEN_PASTE_RE = re.compile(r"##")
 _DIRECT_C_TYPE_RE = re.compile(
     r"\b[A-Za-z_][A-Za-z0-9_]*Machine"
-    r"(Vars|VarsPresent|Parameters|ParametersPresent|Inputs|InputProvider|InitOptions|StateId|EventId|Int|Hooks|EventChecks|ExecutionContext|EventContext)?\b"
+    r"(Vars|VarsPresent|Parameters|ParametersPresent|Inputs|InputProvider|InitOptions|StateId|EventId|Int|Hooks|EventChecks|ExecutionContext|EventContext|Configuration|ConfigurationError)?\b"
 )
 _DIRECT_C_API_RE = re.compile(
     r"\b[A-Za-z_][A-Za-z0-9_]*Machine_"
     r"(create_uninitialized|create|destroy|init|init_with_options|hot_start|hot_start_with_parameters|set_hooks|set_input_provider|last_inputs|get_(?:param|input)_[A-Za-z_][A-Za-z0-9_]*|"
+    r"hot_start_at(?:_with_parameters)?|get_configuration|configuration_(?:parse|format|validate)|"
     r"set_event_checks|cycle|cycle_with_inputs|vars|is_ended|current_state_id|"
     r"current_state_path|current_state_name|last_error|dsl_source)\b"
 )

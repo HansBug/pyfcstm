@@ -1,0 +1,12 @@
+title: An integer one above the exact double threshold takes the first transition
+origin:
+  files:
+  - https://github.com/HansBug/pyfcstm/issues/636
+categories: [runtime, inputs, template_alignment]
+steps:
+- cycle: []
+  inputs: {x: 0}
+  expect: {state: Root.A, outputs: {y: 0}}
+- cycle: []
+  inputs: {x: 9007199254740993}
+  expect: {state: Root.Yes, outputs: {y: 1}}

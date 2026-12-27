@@ -158,8 +158,12 @@ def test_storage_rejects_quoted_boolean(tmp_path, target):
 @pytest.mark.parametrize("target", ["c", "c_poll"])
 @pytest.mark.parametrize(
     "content",
-    ["温度高于上限时报警。" * 160, "温度 🌡️ 触发报警 ??/"],
-    ids=["long_utf8", "astral"],
+    [
+        "温度高于上限时报警。" * 160,
+        "温度 🌡️ 触发报警 ??/",
+        r"Escaped delimiters: \u0027 \u003c \u003e \u0026, ??/",
+    ],
+    ids=["long_utf8", "astral", "escape_text"],
 )
 def test_canonical_source_round_trips_utf8_under_strict_c99(tmp_path, target, content):
     source = "/* %s */\n" % content + _COUNTER

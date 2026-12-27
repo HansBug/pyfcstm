@@ -1,6 +1,5 @@
 {%- set polling = false -%}
 {%- set plan = plan_native(model, compact_storage, polling, embed_dsl_source) -%}
-{%- macro cstr(value) -%}{{ value | tojson | replace('?', '\\?') | replace('\\u003c', '<') | replace('\\u003e', '>') | replace('\\u0026', '&') | replace('\\u0027', "'") }}{%- endmacro %}
 {%- set M = machine_class_name(model) -%}
 {%- set MM = machine_macro_name(model) -%}
 {%- set event_list = event_paths(model) -%}
@@ -141,7 +140,7 @@ static {{ M }} *_{{ M }}_pub(_{{ M }}Priv *p)
 {% macro canonical_text(dsl_source) %}static const char *_{{ M }}_dsl_source =
 {% if dsl_source -%}
 {% for line in dsl_source.splitlines(True) -%}
-{{ '    ' }}{{ cstr(line) }}{% if loop.last %};{% endif %}
+{{ '    ' }}{{ plan.source_literal(line) }}{% if loop.last %};{% endif %}
 {% endfor -%}
 {% else %}
     "";

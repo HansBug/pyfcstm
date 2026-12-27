@@ -5,7 +5,7 @@ import re
 from pyfcstm.render import c_kernel as kernel
 from pyfcstm.render.c_configuration import _configuration_source
 from pyfcstm.render.c_kernel_engine import ENGINE_CODE, _engine_types
-from pyfcstm.render.c_runtime import render_c_reset_vars_body
+from pyfcstm.render.c_runtime import _quote_c_string, render_c_reset_vars_body
 from pyfcstm.utils import to_c_identifier
 
 from .arith import masks
@@ -231,6 +231,14 @@ class NativePlan:
             machine_layout, self.floats, "hot" if self.hot else "temporary"
         )
         meta.update(short_divisors=len(self.divisors), compact=self.compact)
+
+    @staticmethod
+    def source_literal(line):
+        """Quote one ASCII model line without interpreting backslashes in comments."""
+        # Jinja's tojson escapes HTML punctuation. Unescaping it by substitution
+        # also rewrites literal DSL text such as a documented Unicode escape.
+        # Escape '?' for C99 trigraphs after quoting backslashes and quotes.
+        return _quote_c_string(line).replace("?", r"\?")
 
     def lower(self, fn):
         machine_layout = self.layout

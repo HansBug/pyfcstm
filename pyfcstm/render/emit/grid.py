@@ -74,7 +74,7 @@ def lower(machine_layout, stable, poll):
         ]
     else:
         lines += ["first = m->events.ids[0];"]
-    lines += ["if (first<0) return 1;"]
+    lines += ["if (first<0) @STAY@"]
     search, slots, size = key_range(values)
     lines += search
     if slots != list(range(size)):
@@ -82,6 +82,6 @@ def lower(machine_layout, stable, poll):
         for i, v in enumerate(slots):
             mapping[v] = i
         declaration, index = data_column(mapping, "row_map", "slot")
-        lines.extend([declaration, f"slot={index};", "if (slot<0) return 1;"])
-    lines.extend([f"k = slot*{width}+first;", decision, "return 1;"])
+        lines.extend([declaration, f"slot={index};", "if (slot<0) @STAY@"])
+    lines.extend([f"k = slot*{width}+first;", decision, "@STAY@"])
     return events_block, kind, sid, lines

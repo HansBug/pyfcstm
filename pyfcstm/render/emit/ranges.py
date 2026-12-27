@@ -75,10 +75,10 @@ def range_case(machine_layout, paths):
         "int k;",
         f"@M@Int key = @M@_get_input_{readonly_value_identifier(name)}(machine);",
         table,
-        f"if (key < {lo} || key >= {hi}) return 1;",
+        f"if (key < {lo} || key >= {hi}) @STAY@",
     ]
     if all(group == [i] for i, group in enumerate(slots)):
-        return result + [f"k = ({word})key - {lo};", code, "return 1;"]
+        return result + [f"k = ({word})key - {lo};", code, "@STAY@"]
     ids = []
     starts = [0]
     for group in slots:
@@ -98,6 +98,6 @@ def range_case(machine_layout, paths):
         code,
         "    }",
         "}",
-        "return 1;",
+        "@STAY@",
     ]
     return result

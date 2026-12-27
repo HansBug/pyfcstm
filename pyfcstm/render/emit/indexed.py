@@ -19,6 +19,7 @@ from pyfcstm.render.c_runtime import (
 )
 
 from .bounded import helpers
+from .bus_callbacks import dispatch_body
 from .dense import data_column, table_integer
 from .event_plan import normalize
 from .layout import Unsupported
@@ -231,7 +232,7 @@ def group_access(machine_layout, paths, guards):
         effect
         + "\n            top->state = (short)("
         + dst
-        + ");\n            return 1;"
+        + ");\n            @ARRIVE@"
     )
     return table, guard + "\n            " + commit + "\n        }"
 
@@ -244,9 +245,9 @@ def key_range(keys):
         step = math.gcd(step, k - lo)
     step = max(step, 1)
     width = (hi - lo) // step + 1
-    lines = [f"if (key < {lo} || key > {hi}) return 1;"]
+    lines = [f"if (key < {lo} || key > {hi}) @STAY@"]
     if step > 1:
-        lines.append(f"if ((({word})key - {lo}) % {step} != 0) return 1;")
+        lines.append(f"if ((({word})key - {lo}) % {step} != 0) @STAY@")
     if width <= 4 * len(keys) + 32:
         lines.append(f"slot = (({word})key - {lo}) / {step};")
         return lines, [(k - lo) // step for k in keys], width
@@ -259,7 +260,7 @@ def key_range(keys):
         f"    int first = 0, end = {len(ordered)};",
         "    while (first < end) { int mid = first + (end-first)/2;",
         "        if (values[mid] < key) first = mid + 1; else end = mid; }",
-        f"    if (first >= {len(ordered)} || values[first] != key) return 1;",
+        f"    if (first >= {len(ordered)} || values[first] != key) @STAY@",
         "    slot = first;",
         "}",
     ]
@@ -301,7 +302,7 @@ def integer_case(machine_layout, paths):
         body += ["k = slot; (void)k;", execution]
     else:
         body += ["for (k = offsets[slot]; k < offsets[slot+1]; ++k) {", execution, "}"]
-    return body + ["return 1;"]
+    return body + ["@STAY@"]
 
 
 def priority_plan(stable, n):
@@ -432,7 +433,7 @@ def event_case(machine_layout, paths, poll, pure, poll_once):
             "}",
         ]
     elif pure:
-        lines += ["k = m->events.ids[0];", f"if (k < 0 || k >= {n}) return 1;", choice]
+        lines += ["k = m->events.ids[0];", f"if (k < 0 || k >= {n}) @STAY@", choice]
     else:
         words = (n + 31) // 32
         masks = [0] * words
@@ -448,11 +449,11 @@ def event_case(machine_layout, paths, poll, pure, poll_once):
         implicit = "implicit[w] | " if any(masks) else ""
         if not any(masks):
             lines += [
-                "if (m->events.ids[0] < 0) return 1;",
+                "if (m->events.ids[0] < 0) @STAY@",
                 "if (m->events.count <= 1u) {",
                 "    k = m->events.ids[0];",
                 choice,
-                "    return 1;",
+                "    @STAY@",
                 "}",
             ]
         initial = "0" if any(masks) else "m->events.ids[0]/32"
@@ -472,7 +473,7 @@ def event_case(machine_layout, paths, poll, pure, poll_once):
             "}",
             "}",
         ]
-    return lines + ["return 1;"]
+    return lines + ["@STAY@"]
 
 
 def lower(machine_layout, poll):
@@ -533,7 +534,7 @@ def lower(machine_layout, poll):
     code = (
         helpers(machine_layout, False, False)
         + """
-static int @P@run_cycle(@T@Priv *m)
+static int @P@@DISPATCH@(@T@Priv *m)
 {
     @M@ *machine = @P@pub(m);
     @M@Vars *scope = &m->ctx.vars;
@@ -547,13 +548,13 @@ static int @P@run_cycle(@T@Priv *m)
         m->ctx.main.frames[1].plain_before_pending = 0;
         m->ctx.main.frames[1].state = %d;
         m->ctx.main.size = 2;
-        return 1;
+        @ARRIVE@
 """
         % first
     )
     for sid, paths in stable.items():
         if not paths:
-            lines = ["return 1;"]
+            lines = ["@STAY@"]
         elif sid == grid:
             lines = grid_lines
         elif sid in plans:
@@ -579,7 +580,7 @@ static int @P@run_cycle(@T@Priv *m)
                 "{",
                 "    if (" + guard_body(machine_layout, p.guard) + ") {",
                 action_body(machine_layout, p),
-                f"    top->state = {p.dst}; return 1;",
+                f"    top->state = {p.dst}; @ARRIVE@",
                 "    }",
                 "}",
             ]
@@ -601,24 +602,11 @@ static int @P@run_cycle(@T@Priv *m)
             for i, sid in enumerate(order):
                 code += f"        case {sid}: k = {i}; break;\n"
             code += "        default: return 0;\n        }\n"
-        code += (
-            "        (void)k;\n        "
-            + choice
-            + "\n        m->delta = 1; return 1;\n    }\n"
-        )
+        code += "        (void)k;\n        " + choice + "\n        @WAIT@\n    }\n"
     else:
         code += "    default: return 0;\n"
-    code += "    }\n}\n"
-    if machine_layout.native_proof and any(iter_action_items(machine_layout.model)):
-        from .bus_callbacks import attach
-
-        code = attach(code, machine_layout)
-    elif any(iter_action_items(machine_layout.model)):
-        active = "(@P@run_action(m, &m->ctx, @P@states[m->ctx.main.frames[m->ctx.main.size-1].state].during) == 0)"
-        point = code.index("    switch (top->state) {")
-        code = code[:point] + code[point:].replace(
-            "return 1;", "return " + active + ";"
-        ).replace("m->delta = 1; return " + active + ";", "m->delta = 1; return 1;")
+    code += "    }\n}\n@WRAPPER@"
+    code = dispatch_body(machine_layout, code)
     return (
         events_block,
         machine_layout.fill(code),

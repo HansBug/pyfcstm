@@ -120,11 +120,11 @@ def decision(machine_layout, paths):
     if cost[0] == 1:
         values = [row[0] if row else -1 for row in cells]
         if values[-1] == -1 and values[:-1] == list(range(len(values) - 1)):
-            pre += ["if (segment >= " + str(len(cuts)) + ") return 1;", "k = segment;"]
+            pre += ["if (segment >= " + str(len(cuts)) + ") @STAY@", "k = segment;"]
         else:
             definition, value = data_column(values, "answers", "segment")
-            pre += [definition, "k = " + value + ";", "if (k < 0) return 1;"]
-        return pre + [table, body, "return 1;"]
+            pre += [definition, "k = " + value + ";", "if (k < 0) @STAY@"]
+        return pre + [table, body, "@STAY@"]
     common = set.intersection(*(set(row) for row in cells))
     starts = [0]
     numbers = []
@@ -159,4 +159,4 @@ def decision(machine_layout, paths):
         ]
     else:
         pre += ["for (;pos<limit;++pos) {", f"    k = {entry};"]
-    return pre + [body, "}", "return 1;"]
+    return pre + [body, "}", "@STAY@"]

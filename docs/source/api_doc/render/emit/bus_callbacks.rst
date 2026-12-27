@@ -6,7 +6,7 @@ pyfcstm.render.emit.bus\_callbacks
 .. automodule:: pyfcstm.render.emit.bus_callbacks
 
 
-attach
+dispatch\_body
 -----------------------------------------------------
 
-.. autofunction:: attach
+.. autofunction:: dispatch_body

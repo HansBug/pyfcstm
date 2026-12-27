@@ -3,6 +3,7 @@
 from pyfcstm.render.c_kernel import iter_action_items
 
 from .bounded import helpers
+from .bus_callbacks import dispatch_body
 from .dense import data_column
 from .event_plan import normalize
 from .indexed import group_access, require
@@ -131,6 +132,7 @@ static int @P@run_cycle(@T@Priv *m)
 }
 """
     )
+    code = dispatch_body(machine_layout, code)
     return (
         events_block,
         machine_layout.fill(code),

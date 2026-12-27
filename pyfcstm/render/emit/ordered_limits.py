@@ -108,13 +108,13 @@ def decide(machine_layout, paths):
             "@M@Int left = " + main + ", origin = " + offset + ";",
             "if (left >= origin) {",
             "    PYFCSTM_GENERATED_UINT64 distance = (PYFCSTM_GENERATED_UINT64)left - (PYFCSTM_GENERATED_UINT64)origin;",
-            f"    if (distance >= {cuts[-1]}u) return 1;",
+            f"    if (distance >= {cuts[-1]}u) @STAY@",
             "    @M@Int key = (@M@Int)distance;",
             *locate(cuts),
             "    k=segment;",
             "}",
         ]
-    lines += [f"if (k >= {n}) return 1;"]
+    lines += [f"if (k >= {n}) @STAY@"]
     if secondary is not None:
         measured, origin, comparison = kinds[1]
         real = [v + int(comparison == ">") for v in secondary]
@@ -122,7 +122,7 @@ def decide(machine_layout, paths):
         lines += [
             "@M@Int sample = " + measured + ", base_limit = " + (origin or "0") + ";",
             "PYFCSTM_GENERATED_UINT64 delta;",
-            "if (sample < base_limit) return 1;",
+            "if (sample < base_limit) @STAY@",
             "delta=(PYFCSTM_GENERATED_UINT64)sample - (PYFCSTM_GENERATED_UINT64)base_limit;",
         ]
         # Keep both the first comparison and tree descent wide on 16-bit targets.
@@ -139,7 +139,7 @@ def decide(machine_layout, paths):
                 jump,
                 "while (delta < (" + unsigned + ")(" + bound + ")) {",
                 "    k = " + index + ";",
-                f"    if (k>={n}) return 1;",
+                f"    if (k>={n}) @STAY@",
                 "}",
             ]
         else:
@@ -156,15 +156,15 @@ def decide(machine_layout, paths):
                 "if (delta < (" + unsigned + ")(" + bound + ")) {",
                 f"    unsigned node={size}u+(unsigned)k;",
                 "    while (node>1u && ((node&1u) || delta < (unsigned PYFCSTM_GENERATED_TABLE_INT)lower[node+1u])) node >>= 1u;",
-                "    if (node==1u) return 1;",
+                "    if (node==1u) @STAY@",
                 "    ++node;",
                 f"    while (node < {size}u) {{ node *= 2u; if (delta < (unsigned PYFCSTM_GENERATED_TABLE_INT)lower[node]) ++node; }}",
                 f"    k=(int)node-{size};",
-                f"    if (k>={n}) return 1;",
+                f"    if (k>={n}) @STAY@",
                 "}",
             ]
     table, body = group_access(machine_layout, paths, [None] * n)
-    return lines + [table, body, "return 1;"]
+    return lines + [table, body, "@STAY@"]
 
 
 def boundaries(machine_layout, paths):

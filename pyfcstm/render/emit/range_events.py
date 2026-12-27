@@ -82,7 +82,7 @@ def select(machine_layout, paths, poll):
     ]
     if poll:
         lines.append(rest)
-    return lines + ["return 1;"]
+    return lines + ["@STAY@"]
 
 
 def lower(machine_layout, stable, poll):

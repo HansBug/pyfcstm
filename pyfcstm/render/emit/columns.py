@@ -87,7 +87,7 @@ def grouped(tests, bodies, targets):
             branches.append(f"int local_row={subscript};")
         branches.append("int match = !!(" + test + ");\nif (match) {")
         branches.append(
-            effect + f"\n    top->state = (short)({dst});\n    return 1;\n}}"
+            effect + f"\n    top->state = (short)({dst});\n    @ARRIVE@\n}}"
         )
         if len(groups) > 1:
             branches.append("break;")

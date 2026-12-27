@@ -2,8 +2,6 @@
 
 import re
 
-from pyfcstm.utils import to_c_identifier
-
 from .dense import offsets
 
 RESET = re.compile(r"""(?m)^    if \(options != NULL && options->vars_present\.(\w+)\) \{
@@ -67,54 +65,3 @@ def reset(rows, names):
     }
 """.replace("@VALUE@", values[0] if same else "initial[i]")
     )
-
-
-def check_values(text, machine_layout, meta):
-    fields = {
-        to_c_identifier(k)
-        for k, v in machine_layout.model.persistent_variables.items()
-        if v.type == "float"
-    }
-    if len(fields) < 8 or len(machine_layout.plan.var_names) > 6000:
-        return text
-    text, n = group_entries(text, RESET, reset, fields)
-    if n:
-        meta["float_defaults"] = n
-    for target, pointer in [
-        ("p->ctx.vars.", "&p->ctx.vars"),
-        ("initial_vars->", "initial_vars"),
-    ]:
-        literal = re.escape(target)
-        pattern = re.compile(
-            machine_layout.fill(
-                r"""(?m)^    if \(!\(@PTR@(\w+) >= -DBL_MAX && @PTR@\1 <= DBL_MAX\)\) \{
-        @P@set_error\(machine, "Initial value for ([A-Za-z0-9_]+) must be finite"\);
-        return @MM@_FAILURE;
-    \}\n""".replace("@PTR@", literal)
-            )
-        )
-
-        def emit(rows, names):
-            labels = ", ".join('"' + r[2] + '"' for r in rows)
-            return (
-                "    {\n"
-                + offsets(names, "@M@Vars", "at")
-                + """        static const char *const labels[] = {@LABELS@};
-        typedef char offsets_fit[(sizeof(@M@Vars) < 65536u) ? 1 : -1];
-        unsigned i;
-        (void)sizeof(offsets_fit);
-        for (i = 0; i < sizeof(at)/sizeof(at[0]); ++i) {
-            const double x = *(const double *)(const void *)((const unsigned char *)@PTR@ + at[i]);
-            if (!(x >= -DBL_MAX && x <= DBL_MAX)) {
-                @P@set_error(machine, "Initial value for %s must be finite", labels[i]);
-                return @MM@_FAILURE;
-            }
-        }
-    }
-""".replace("@LABELS@", labels).replace("@PTR@", pointer)
-            )
-
-        text, n = group_entries(text, pattern, emit, fields)
-        if n:
-            meta["finite_checks"] = meta.get("finite_checks", 0) + n
-    return machine_layout.fill(text)

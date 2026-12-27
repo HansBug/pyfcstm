@@ -6,11 +6,18 @@ pyfcstm.render.emit.entry\_key
 .. automodule:: pyfcstm.render.emit.entry_key
 
 
+InputKey
+-----------------------------------------------------
+
+.. autoclass:: InputKey
+    :members: parse,c_expression,python_expression,name,modulus
+
+
 Index
 -----------------------------------------------------
 
 .. autoclass:: Index
-    :members: source,key,first,targets
+    :members: source,key,first,count
 
 
 find
@@ -23,9 +30,3 @@ regular
 -----------------------------------------------------
 
 .. autofunction:: regular
-
-
-prune
------------------------------------------------------
-
-.. autofunction:: prune

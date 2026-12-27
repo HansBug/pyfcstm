@@ -1,5 +1,6 @@
-"""Rollback and retry across public, separately compiled native entry points."""
+"""Rollback and retry through the public interfaces of generated machines."""
 
+import runpy
 import subprocess
 
 import pytest
@@ -560,3 +561,94 @@ int main(void) {
 """
     binary = build_consumer(output, program)
     subprocess.run([str(binary)], check=True)
+
+
+def _bank_selector(overlap):
+    """Route a circular counter through an ordered set of guarded bank entries."""
+    banks = []
+    for i in range(8):
+        initial = "[*] -> Ready : if [channel % 11 == selected];"
+        if overlap:
+            initial = f"""
+                [*] -> Ready : if [channel % 11 == selected && permit > 0];
+                [*] -> Ready : if [{i + 1} == channel % 11 && permit > 1];
+            """
+        banks.append(f"""
+            state Bank{i} {{
+                enter {{ entries = entries + 1; }}
+                {initial}
+                state Ready;
+            }}
+            Idle -> Bank{i} effect {{ selected = {i}; }}
+        """)
+    return """
+        input int channel;
+        input int permit;
+        def int selected = 31;
+        def int entries = 0;
+        state Port {
+            [*] -> Idle;
+            state Idle;
+            %s
+        }
+    """ % "\n".join(banks)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll", "python"])
+@pytest.mark.parametrize("overlap", [False, True], ids=["single", "overlap"])
+def test_composite_entries_keep_priority_and_undo_rejected_writes(
+    tmp_path, target, overlap
+):
+    options = {} if target == "python" else {"compact_storage": target == "c_poll"}
+    output, _ = render_machine(tmp_path, target, _bank_selector(overlap), **options)
+    samples = [(channel, permit) for channel in range(-11, 11) for permit in range(3)]
+    expected = []
+    for channel, permit in samples:
+        # A failed inner entry must leave the original state and variables intact.
+        for bank in range(8):
+            if (channel % 11 == bank and (not overlap or permit)) or (
+                overlap and channel % 11 == bank + 1 and permit > 1
+            ):
+                expected.append((bank, 1))
+                break
+        else:
+            expected.append((31, 0))
+    if target == "python":
+        cls = runpy.run_path(str(output / "machine.py"))["PortMachine"]
+        actual = []
+        for channel, permit in samples:
+            machine = cls()
+            for _ in range(2):
+                machine.cycle(inputs={"channel": channel, "permit": permit})
+            actual.append((machine.vars["selected"], machine.vars["entries"]))
+    else:
+        program = r"""
+#include "machine.h"
+#include <stdio.h>
+static PortMachine m;
+int main(void) {
+    PortMachineInputs input;
+    int i;
+    for (input.channel = -11; input.channel < 11; ++input.channel) {
+        for (input.permit = 0; input.permit < 3; ++input.permit) {
+            if (!PortMachine_init(&m)) return 1;
+            for (i = 0; i < 2; ++i) {
+#ifdef POLLING
+                if (!PortMachine_cycle_with_inputs(&m, &input)) return 2;
+#else
+                if (!PortMachine_cycle_with_inputs(&m, NULL, 0, &input)) return 2;
+#endif
+            }
+            printf("%d %d\n", (int)PortMachine_vars(&m)->selected, (int)PortMachine_vars(&m)->entries);
+        }
+    }
+    return 0;
+}
+"""
+        binary = build_consumer(
+            output, program, ("POLLING",) if target == "c_poll" else ()
+        )
+        lines = subprocess.check_output([str(binary)], text=True).splitlines()
+        actual = [tuple(map(int, line.split())) for line in lines]
+    assert actual == expected

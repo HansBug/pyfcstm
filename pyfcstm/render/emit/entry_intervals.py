@@ -3,50 +3,34 @@
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
+from typing import Tuple
 
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.model.expr import BinaryOp, Integer, Variable
 from pyfcstm.model.model import Operation
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
-from pyfcstm.render.c_runtime import readonly_value_identifier
 
 from .breakpoints import locate
 from .classify import can_raise
 from .columns import column
+from .entry_key import InputKey
 from .indexed import require
 from .layout import Unsupported
 from .ranges import conjunction
 
 
-@dataclass
+@dataclass(frozen=True)
 class Partition:
+    """Candidate transition indices in declaration order for each input interval."""
+
     source: int
-    key: str
-    cuts: list
-    buckets: list
-    by_arm: list
+    key: InputKey
+    cuts: Tuple[int, ...]
+    buckets: Tuple[Tuple[int, ...], ...]
 
 
 def constraints(machine_layout, g, constants):
     result = {}
-
-    def key(x):
-        div = None
-        if (
-            isinstance(x, BinaryOp)
-            and x.op == "%"
-            and isinstance(x.y, Integer)
-            and 0 < x.y.value < 2147483647
-        ):
-            div = x.y.value
-            x = x.x
-        if (
-            not isinstance(x, Variable)
-            or x.name not in machine_layout.model.inputs
-            or machine_layout.model.inputs[x.name].type != "int"
-        ):
-            return None
-        return (x.name, div)
 
     def constant(expr):
         if isinstance(expr, Integer):
@@ -58,9 +42,9 @@ def constraints(machine_layout, g, constants):
     for x in conjunction(g):
         if not isinstance(x, BinaryOp) or x.op not in ("==", ">", "<", ">=", "<="):
             continue
-        k, op, value = key(x.x), x.op, constant(x.y)
+        k, op, value = InputKey.parse(machine_layout, x.x), x.op, constant(x.y)
         if not k:
-            k, value = key(x.y), constant(x.x)
+            k, value = InputKey.parse(machine_layout, x.y), constant(x.x)
             op = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "=="}[op]
         if not k or value is None or not 0 <= value < 2147483000:
             continue
@@ -117,8 +101,6 @@ def analyze(machine_layout, source=None):
         if g == "enter":
             writes[s.path].extend(_resolve(item).operations)
     rows = []
-    paths = []
-    table = {id(t): i for i, (_, _, t) in enumerate(machine_layout.ordered)}
     for i, t in enumerate(src.transitions_from):
         require(
             t.to_state is not EXIT_STATE and t.event is None,
@@ -127,7 +109,6 @@ def analyze(machine_layout, source=None):
         dest = src.parent.substates[t.to_state]
         if dest.is_stoppable and i == len(src.transitions_from) - 1 and t.guard is None:
             rows.append((i, {}))
-            paths.append([(table[id(t)],)])
             continue
         require(
             not dest.is_leaf_state and 1 <= len(dest.init_transitions) <= 8,
@@ -146,7 +127,6 @@ def analyze(machine_layout, source=None):
                 constants[op.var_name] = op.expr.value
             else:
                 constants.pop(op.var_name, None)
-        group = []
         for init in dest.init_transitions:
             require(
                 init.event is None
@@ -159,8 +139,6 @@ def analyze(machine_layout, source=None):
             limits = constraints(machine_layout, t.guard, {})
             limits.update(constraints(machine_layout, init.guard, constants))
             rows.append((i, limits))
-            group.append((table[id(t)], table[id(init)]))
-        paths.append(group)
     require(7 <= len(rows) <= (1100 if wide else 768), "branch specialization bound")
     common = (
         set.intersection(*(set(x) for _, x in rows if x))
@@ -185,11 +163,11 @@ def analyze(machine_layout, source=None):
                 (max(map(len, cells)), sum(map(len, cells)), key, cuts, cells)
             )
     require(options, "no narrow composite entry ranges")
-    _, _, (name, div), cuts, cells = min(options, key=lambda p: p[:2])
-    expr = "@M@_get_input_" + readonly_value_identifier(name) + "(machine)"
-    if div:
-        expr = "@P@floormod_i64(" + expr + ", " + str(div) + ")"
-    return Partition(machine_layout.ids[src.path], expr, cuts, cells, paths)
+    _, _, key, cuts, cells = min(options, key=lambda p: p[:2])
+    # Multiple initial edges can admit the same outer edge. Try the outer
+    # transition once and leave all its inner guards in their original order.
+    buckets = tuple(tuple(dict.fromkeys(rows[j][0] for j in cell)) for cell in cells)
+    return Partition(machine_layout.ids[src.path], key, tuple(cuts), buckets)
 
 
 def build(machine_layout):
@@ -200,55 +178,25 @@ def build(machine_layout):
         return None
 
 
-def iterator(plan, ids, for_direct):
-    cells = [
-        list(dict.fromkeys(ids[k] for k in group if k in ids)) for group in plan.buckets
-    ]
+def iterator(plan, receiver="machine"):
+    """Open a C loop over a bucket, assigning the outer transition index to i."""
     starts = [0]
     sequence = []
-    for members in cells:
+    for members in plan.buckets:
         sequence.extend(members)
         starts.append(len(sequence))
     require(sequence, "no reachable entry")
 
-    def index_column(values, name, index):
-        if len(values) == 1:
-            return "", str(values[0])
-        return column(values, name, index)
-
-    decl, first = index_column(starts, "range_start", "segment")
-    data, value = index_column(sequence, "range_items", "pos")
+    decl, first = column(starts, "range_start", "segment")
+    _, end = column(starts, "range_start", "(segment+1)")
+    data, value = column(sequence, "range_items", "pos")
     lines = [
-        "@M@Int key = " + plan.key + ";",
+        "@M@Int key = " + plan.key.c_expression(receiver) + ";",
         *locate(plan.cuts),
         decl,
         data,
-        "int pos = "
-        + first
-        + ", end = "
-        + first.replace("segment", "(segment+1)")
-        + ";",
+        f"int pos = {first}, end = {end};",
+        "for (; pos<end; ++pos) {",
+        f"i = {value};",
     ]
-    lines.append("for (; pos<end; ++pos) {")
-    lines.append(("int path = " if for_direct else "i = ") + value + ";")
     return "\n".join(x for x in lines if x)
-
-
-def prune(body, plan):
-    ids = [idx for idx, group in enumerate(plan.by_arm) for _ in group]
-    table = iterator(plan, dict(enumerate(ids)), False).replace(
-        "(machine)", "(@P@pub(m))"
-    )
-    start = body.index("    for (i = 0; i < info->outgoing_count; ++i) {")
-    end = body.index("    if (@P@run_leaf_during(", start)
-    trial = body[body.index("        int tid", start) : end]
-    segment = (
-        "    if (s == %d) {\n" % plan.source
-        + "        "
-        + table.replace("\n", "\n        ")
-        + "\n"
-        + trial
-        + "    } else "
-        + body[start:end].lstrip()
-    )
-    return body[:start] + segment + body[end:]

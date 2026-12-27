@@ -10,7 +10,7 @@ Partition
 -----------------------------------------------------
 
 .. autoclass:: Partition
-    :members: source,key,cuts,buckets,by_arm
+    :members: source,key,cuts,buckets
 
 
 constraints
@@ -35,9 +35,3 @@ iterator
 -----------------------------------------------------
 
 .. autofunction:: iterator
-
-
-prune
------------------------------------------------------
-
-.. autofunction:: prune

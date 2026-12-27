@@ -5,12 +5,17 @@ trial. If probes have visible effects or can fail, all siblings must still be
 examined eagerly in reverse order, as in the reference depth-first search.
 """
 
+from string import Template
+
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import iter_action_items
 from pyfcstm.render.c_kernel_engine import _bounded_helpers, _scoped_actions
 
 from .classify import can_raise, region_owner
+from .dense import table_integer
+from .entry_key import Index, find
 from .layout import Unsupported
+from .selective import REPLAY, plan_trial
 from .speculative import NO_ASPECTS
 from .transaction import region_function, stable_function
 
@@ -55,35 +60,33 @@ def peak_slots(machine_layout, eager):
     return max((1 + visit(node) for node in possible), default=0)
 
 
-TRIAL = r"""static int @P@try_edge(@T@Priv *m, int tid, int first_initial)
+_TRIAL = Template(r"""static int @P@try_edge(@T@Priv *m, int tid, int first_initial)
 {
-    int k = 0, status;
-    m->arena[0].ctx = m->ctx;
+    int k = 0, status$history;
+    $checkpoint
     m->work[0] = 0;
-    status = first_initial ? @P@execute_initial(m, &m->arena[0].ctx, -1, tid)
+    ${begin}status = first_initial ? @P@execute_initial(m, &m->arena[0].ctx, -1, tid)
                            : @P@execute_transition(m, &m->arena[0].ctx, -1, tid);
-    if (status < 0) return @MM@_K_B_ERR;
+    ${end}if (status < 0) return @MM@_K_B_ERR;
     while (k >= 0) {
         @T@Ctx *candidate = &m->arena[k].ctx;
         @T@Frame *top;
         int state, initial, i, n;
         const int *ids;
         if (candidate->ended) {
-            m->ctx = *candidate;
-            return @MM@_K_B_TRUE;
+            $finish
         }
         top = &candidate->main.frames[candidate->main.size - 1];
         state = top->state;
         if (top->mode == @MM@_K_AFTER_ENTRY) {
             top->mode = @MM@_K_ACTIVE;
             if (@P@is_stoppable(state)) {
-                m->ctx = *candidate;
-                return @MM@_K_B_TRUE;
+                $stable
             }
         }
         initial = top->mode == @MM@_K_INIT_WAIT;
         @P@candidates(candidate, -1, initial, &ids, &n);
-        @PUSH@
+        $advance
     }
     return @MM@_K_B_FALSE;
 }
@@ -92,9 +95,9 @@ static PYFCSTM_GENERATED_UNUSED int @P@try_branch(@T@Priv *m, int tid)
 {
     return @P@try_edge(m, tid, 0);
 }
-"""
+""")
 
-EAGER = r"""if (m->work[k]) { --k; continue; }
+_EAGER = Template(r"""if (m->work[k]) { --k; continue; }
         m->work[k] = 1;
         for (i = n - 1; i >= 0; --i) {
             int child, result = @P@check_candidate(m, candidate, -1, ids[i], @MM@_K_V_NONE);
@@ -103,7 +106,7 @@ EAGER = r"""if (m->work[k]) { --k; continue; }
             if (n == 1) {
                 child = k;
             } else {
-                if (k + 1 >= @SLOTS@) return @MM@_K_B_ERR;
+                if (k + 1 >= $slots) return @MM@_K_B_ERR;
                 child = ++k;
                 m->arena[child].ctx = *candidate;
             }
@@ -111,32 +114,67 @@ EAGER = r"""if (m->work[k]) { --k; continue; }
             result = initial ? @P@execute_initial(m, &m->arena[child].ctx, -1, ids[i])
                              : @P@execute_transition(m, &m->arena[child].ctx, -1, ids[i]);
             if (result < 0) return @MM@_K_B_ERR;
-        }"""
+        }""")
 
-LAZY = r"""for (i = m->work[k]; i < n; ++i) {
+_LAZY = Template(r"""for (i = m->work[k]; i < n; ++i) {
             int result = @P@check_candidate(m, candidate, -1, ids[i], @MM@_K_V_NONE);
             if (result == @MM@_K_B_FALSE) continue;
             if (result != @MM@_K_B_TRUE) return @MM@_K_B_ERR;
             if (i + 1 < n) {
-                if (k + 1 >= @SLOTS@) return @MM@_K_B_ERR;
+                if (k + 1 >= $slots) return @MM@_K_B_ERR;
                 m->work[k] = i + 1;
                 ++k;
                 m->arena[k].ctx = *candidate;
             }
             m->work[k] = 0;
-            result = initial ? @P@execute_initial(m, &m->arena[k].ctx, -1, ids[i])
+            ${record}result = initial ? @P@execute_initial(m, &m->arena[k].ctx, -1, ids[i])
                              : @P@execute_transition(m, &m->arena[k].ctx, -1, ids[i]);
-            if (result < 0) return @MM@_K_B_ERR;
+            ${end}if (result < 0) return @MM@_K_B_ERR;
             break;
         }
-        if (i == n) --k;"""
+        if (i == n) --k;""")
 
-GENERIC = r"""static int @P@stable_step(@T@Priv *m, int s)
+
+def _trial_body(plan, slots, eager):
+    """Fill explicit checkpoints and callback boundaries before emitting a trial."""
+    history = record = prefix = ""
+    if plan.history:
+        history = f", steps[{plan.history}], count = 1;\n    steps[0] = tid"
+        prefix = REPLAY
+        record = (
+            f"if (count >= {plan.history}) return @MM@_K_B_ERR;\n"
+            "            steps[count++] = ids[i];\n"
+            "            ++m->speculation;\n            "
+        )
+    advance = (
+        _EAGER.substitute(slots=slots)
+        if eager
+        else _LAZY.substitute(
+            slots=slots,
+            record=record,
+            end="--m->speculation;\n            " if plan.history else "",
+        )
+    )
+    return prefix + _TRIAL.substitute(
+        history=history,
+        checkpoint=plan.checkpoint(),
+        finish=plan.commit(12),
+        stable=plan.commit(16),
+        begin="++m->speculation;\n    " if plan.history else "",
+        end="--m->speculation;\n    " if plan.history else "",
+        advance=advance,
+    )
+
+
+_STABLE = Template(r"""static int @P@stable_step(@T@Priv *m, int s)
 {
     int i;
     const @T@StateInfo *info = &@P@states[s];
-    for (i = 0; i < info->outgoing_count; ++i) {
-        int tid = info->outgoing[i];
+${loop}    if (@P@run_leaf_during(m, &m->ctx, s) != 0) return @MM@_K_O_ERR;
+    return @P@flush_after(m, &m->ctx, -1) == 0 ? @MM@_K_O_STABLE : @MM@_K_O_ERR;
+}""")
+
+_ROW = Template(r"""        int tid = info->outgoing[i];
         int ok = @P@check_candidate(m, &m->ctx, -1, tid, @MM@_K_V_NONE);
         int dst = @P@transitions[tid].to;
         if (ok == @MM@_K_B_FALSE) continue;
@@ -145,14 +183,40 @@ GENERIC = r"""static int @P@stable_step(@T@Priv *m, int s)
             if (@P@execute_transition(m, &m->ctx, -1, tid) < 0) return @MM@_K_O_ERR;
             m->ctx.main.frames[m->ctx.main.size - 1].mode = @MM@_K_ACTIVE;
         } else {
-            @TRIAL_CALL@
+            $attempt
         }
         if (m->ctx.ended) return @MM@_K_O_ENDED;
         return @P@flush_after(m, &m->ctx, -1) == 0 ? @MM@_K_O_STABLE : @MM@_K_O_ERR;
     }
-    if (@P@run_leaf_during(m, &m->ctx, s) != 0) return @MM@_K_O_ERR;
-    return @P@flush_after(m, &m->ctx, -1) == 0 ? @MM@_K_O_STABLE : @MM@_K_O_ERR;
-}"""
+""")
+
+
+def _stable_loop(index, attempt):
+    """Keep a single body for linear, contiguous and partitioned searches."""
+    row = _ROW.substitute(attempt=attempt)
+    full = "for (i = 0; i < info->outgoing_count; ++i) {\n" + row
+    if index is None:
+        return "    " + full
+    if isinstance(index, Index):
+        last = index.first + index.count - 1
+        word = table_integer((index.first, last))
+        key = index.key.c_expression("@P@pub(m)")
+        return f"""    int end = info->outgoing_count;
+    i = 0;
+    if (s == {index.source}) {{
+        @M@Int key = {key};
+        if (key < {index.first} || key > {last}) end = 0;
+        else {{ i = ({word})key - {index.first}; end = i + 1; }}
+    }}
+    for (; i < end; ++i) {{
+{row}"""
+    from .entry_intervals import iterator
+
+    table = iterator(index, "@P@pub(m)").replace("\n", "\n        ")
+    return f"""    if (s == {index.source}) {{
+        {table}
+{row}    }} else {full}"""
+
 
 START = r"""static int @P@resume_entry(@T@Priv *m)
 {
@@ -197,7 +261,8 @@ TRIAL_CALL = """ok = @P@try_edge(m, tid, @INIT@);
             if (ok == @MM@_K_B_FALSE) continue;"""
 
 
-def dynamic(machine_layout, poll, ranking, budget, optimize=False):
+def dynamic(machine_layout, poll, ranking, budget):
+    """Emit a bounded traversal or decline a proof that cannot preserve observations."""
     owner = region_owner(machine_layout)
     if owner is None and not machine_layout.within_limits:
         raise Unsupported("graph budget")
@@ -218,7 +283,8 @@ def dynamic(machine_layout, poll, ranking, budget, optimize=False):
         return machine_layout.fill(code), dict(
             slots=0, snapshot=False, features=["flat_region_pass"]
         )
-    eager = fallible or bool(poll and machine_layout.plan.events)
+    polling = bool(poll and machine_layout.plan.events)
+    eager = fallible or polling
     slots = peak_slots(machine_layout, eager)
     if slots > machine_layout.plan.arena_capacity:
         raise Unsupported("worklist bound")
@@ -226,28 +292,14 @@ def dynamic(machine_layout, poll, ranking, budget, optimize=False):
         s is machine_layout.root and group == "enter"
         for s, group, item in iter_action_items(machine_layout.model)
     )
-    if machine_layout.plan.hooks and (
-        (slots and not optimize) or fallible or root_writes
-    ):
+    if machine_layout.plan.hooks and (fallible or root_writes):
         raise Unsupported("hooks need silent pass")
     snapshot = fallible or root_writes
     code = helpers(machine_layout, True, True)
     features = ["lazy_checkpoint", "acyclic_search"]
     if slots:
-        trial_code = TRIAL.replace("@PUSH@", EAGER if eager else LAZY).replace(
-            "@SLOTS@", str(slots)
-        )
-        if optimize and slots == 1 and not (poll and machine_layout.plan.events):
-            from .selective import replay, selective_copy
-
-            if machine_layout.plan.hooks:
-                if eager:
-                    raise Unsupported("eager hook history")
-                trial_code = replay(machine_layout, trial_code, features)
-            trial_code = selective_copy(machine_layout, trial_code, features)
-        elif machine_layout.plan.hooks:
-            raise Unsupported("nonlinear callback replay")
-        code += trial_code
+        trial = plan_trial(machine_layout, slots, polling, features)
+        code += _trial_body(trial, slots, eager)
         features.append("eager_probes" if eager else "ordered_trials")
 
     def on_attempt(init):
@@ -257,17 +309,14 @@ def dynamic(machine_layout, poll, ranking, budget, optimize=False):
             else "return @MM@_K_O_ERR; /* no transient destinations */"
         )
 
-    from .entry_key import find, prune
-
-    key = find(machine_layout) if optimize and slots else None
+    key = find(machine_layout) if slots else None
     stable, trial = (
         stable_function(machine_layout, ranking, budget) if not key else (None, True)
     )
     if stable is None:
-        stable = GENERIC.replace("@TRIAL_CALL@", on_attempt("0"))
+        stable = _STABLE.substitute(loop=_stable_loop(key, on_attempt("0")))
         features.append("table")
         if key:
-            stable = prune(machine_layout, stable, key)
             features.append("entry_precondition")
     else:
         features.append("static_guard_references")

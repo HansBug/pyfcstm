@@ -1,13 +1,9 @@
 """Share long action bodies, compress homogeneous stores and avoid hot-start scratch copies."""
 
 import re
-from itertools import groupby
 
 NEVER = re.compile(
     r"(?m)^    if \(\([1-9][0-9]{0,7}\) == 0\) \{\n(?:        [^\n]*\n)+    \}\n"
-)
-CHECK = re.compile(
-    r"(?m)^    if \(\(([A-Za-z0-9_]+_get_(?:input|param)_\w+\(machine\))\) == 0\) \{\n(?:        [^\n]*\n)+    \}\n"
 )
 FIELD = re.compile(r"\bscope->([A-Za-z_0-9]+)")
 STORE = re.compile(r"^    scope->(\w+) = (.+);$")
@@ -17,20 +13,6 @@ INIT = re.compile(r"""(?m)^    if \(options != NULL && options->vars_present\.(\
     \} else \{
         scope->\1 = ([0-9]{1,9});
     \}\n""")
-
-
-def checked_prefix(text):
-    """Move input-only checks ahead of straight-line stores with no other failures."""
-    cleaned = NEVER.sub("", text + "\n")
-    matches = list(CHECK.finditer(cleaned))
-    operations = CHECK.sub("", cleaned)
-    if len(matches) != 1 or not all(
-        STORE.match(line) for line in operations.splitlines()
-    ):
-        return None
-    if "_FAILURE;" in operations or "PYFCSTM_EXPRESSION_ERROR" in operations:
-        return None
-    return matches[0].group(0), operations.rstrip()
 
 
 def table_integer(values):
@@ -109,42 +91,3 @@ def simple_store(line, ints):
             [int(x) for x in SMALL.findall(param)],
         )
     return None, None, None
-
-
-def loop_body(text, machine_layout, ints, use_loops):
-    def shaped(line):
-        return simple_store(line, ints)[0] if "scope->" in line else None
-
-    result = []
-    folded = 0
-    for shape, block in groupby(text.splitlines(), key=shaped):
-        lines = list(block)
-        if shape is None or len(lines) < 12:
-            result.extend(lines)
-            continue
-        keys = [simple_store(line, ints) for line in lines]
-        fields = [key[1] for key in keys]
-        code = "    {\n" + offsets(fields, "@M@Vars", "at")
-        for k, values in enumerate(zip(*(key[2] for key in keys))):
-            data, expression = data_column(values, "constants" + str(k))
-            code += data
-            shape = shape.replace("@INDEX@", expression, 1)
-        code += (
-            """        unsigned i;
-        for (i = 0; i < sizeof(at)/sizeof(at[0]); ++i) {
-            @M@Int *slot = (@M@Int *)(void *)((unsigned char *)scope + at[i]);
-"""
-            + "        "
-            + shape
-            + """\n        }
-    }"""
-        )
-        if not use_loops:
-            result.append(
-                "#if defined(__OPTIMIZE_SIZE__) || defined(PYFCSTM_DENSE_STORES)"
-            )
-        result.append(machine_layout.fill(code))
-        if not use_loops:
-            result.extend(["#else", *lines, "#endif"])
-        folded += len(fields)
-    return "\n".join(result) + "\n", folded

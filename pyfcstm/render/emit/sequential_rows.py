@@ -271,15 +271,14 @@ class Rows:
         self.emit(d, "{")
         self.emit(d + 1, "int i;")
         if isinstance(key, Index):
-            self.emit(d + 1, "@M@Int key = " + key.key + ";")
+            self.emit(d + 1, "@M@Int key = " + key.key.c_expression() + ";")
             self.emit(
                 d + 1, f"if (key >= {key.first} && key < {key.first + len(choices)}) {{"
             )
             word = table_integer((key.first, key.first + len(choices) - 1))
             self.emit(d + 2, f"i = ({word})key - {key.first};")
         elif isinstance(key, Partition):
-            ids = [i for i, sub in enumerate(key.by_arm) for _ in sub]
-            self.emit(d + 1, iterator(key, dict(enumerate(ids)), False))
+            self.emit(d + 1, iterator(key))
         elif key:
             from .event_entry import loop
 

@@ -6,9 +6,9 @@ from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.model.expr import BinaryOp, Integer, Variable
 
 from .breakpoints import bounds, column
-from .entry_intervals import Partition, build
-from .entry_key import regular
-from .indexed import Path, require
+from .entry_intervals import Partition, analyze
+from .entry_key import find
+from .indexed import Path
 from .layout import Unsupported
 
 
@@ -88,47 +88,21 @@ def lookup(machine_layout, state):
 
 def hierarchy(machine_layout, state):
     if state.is_pseudo:
-        from .entry_intervals import analyze
-
         try:
             plan = analyze(machine_layout, state)
         except Unsupported:
             # A transient row is indexed only when every candidate has a necessary key.
             return None
     else:
-        plan = regular(machine_layout) or build(machine_layout)
+        plan = find(machine_layout)
     if plan is None or plan.source != machine_layout.ids[state.path]:
         return None
-    test = (
-        state.parent.substates[state.transitions_from[0].to_state]
-        .init_transitions[0]
-        .guard
-    )
+    expr = plan.key.python_expression()
     if isinstance(plan, Partition):
-        key = plan.key
-        from pyfcstm.render.c_runtime import readonly_value_identifier
-
-        matched = [
-            n
-            for n in machine_layout.model.inputs
-            if "_get_input_" + readonly_value_identifier(n) + "(machine)" in key
-        ]
-        require(len(matched) == 1, "input key translation")
-        expr = "self.get_input_" + matched[0] + "()"
-        if key.startswith("@P@floormod_i64("):
-            expr = "(" + expr + " % " + str(int(key.rsplit(", ", 1)[1][:-1])) + ")"
-        arms = [i for i, group in enumerate(plan.by_arm) for _ in group]
-        buckets = tuple(
-            tuple(dict.fromkeys(arms[k] for k in cell)) for cell in plan.buckets
-        )
-        return ("computed", buckets, expr, tuple(plan.cuts))
-    name = test.x.x.name if isinstance(test.x, BinaryOp) else test.x.name
-    expr = f"self.get_input_{name}()"
-    if isinstance(test.x, BinaryOp):
-        expr = f"({expr} % {test.x.y.value})"
+        return ("computed", plan.buckets, expr, plan.cuts)
     return (
         "computed-map",
-        {i + plan.first: (i,) for i in range(len(plan.targets))},
+        {i + plan.first: (i,) for i in range(plan.count)},
         expr,
         None,
     )

@@ -123,7 +123,7 @@ def choose(layout, poll, compact):
         priority = None if poll else ranking
         name = "bounded search"
         try:
-            engine, facts = dynamic(layout, poll, priority, 192, True)
+            engine, facts = dynamic(layout, poll, priority, 192)
         except Unsupported as error:
             # Cyclic, deep or observably fallible continuations require checks.
             rejected.append((name, str(error)))

@@ -12,19 +12,20 @@ REPLAY
 .. autodata:: REPLAY
 
 
+TrialPlan
+-----------------------------------------------------
+
+.. autoclass:: TrialPlan
+    :members: checkpoint,commit,saved,written,history
+
+
 access\_sets
 -----------------------------------------------------
 
 .. autofunction:: access_sets
 
 
-selective\_copy
+plan\_trial
 -----------------------------------------------------
 
-.. autofunction:: selective_copy
-
-
-replay
------------------------------------------------------
-
-.. autofunction:: replay
+.. autofunction:: plan_trial

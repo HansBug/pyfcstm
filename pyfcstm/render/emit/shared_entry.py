@@ -23,13 +23,13 @@ def identify(machine_layout):
     ):
         return None
     incoming = [
-        (tid, s, initial, t)
-        for tid, (s, initial, t) in enumerate(machine_layout.ordered)
+        (s, initial, t)
+        for s, initial, t in machine_layout.ordered
         if t.to_state == node.name and (s if initial else s.parent) is node.parent
     ]
     if len(incoming) != 1:
         return None
-    tid, host, initial, t = incoming[0]
+    host, initial, t = incoming[0]
     if (
         initial
         or not host.is_stoppable
@@ -53,11 +53,7 @@ def identify(machine_layout):
     ):
         return None
     try:
-        plan = analyze(machine_layout, node)
+        return analyze(machine_layout, node)
     except Unsupported:
         # Other continuations retain their full list and eager event semantics.
         return None
-    plan.host = machine_layout.ids[host.path]
-    plan.prefix = tid
-    plan.event = machine_layout.plan.event_id(t.event)
-    return plan

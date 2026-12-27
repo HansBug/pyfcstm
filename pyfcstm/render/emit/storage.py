@@ -48,7 +48,7 @@ def plan_storage(machine_layout, note, poll, active, words, buffer):
     plan = machine_layout.plan
     slots = note.get("slots", 0)
     if not note["compact"]:
-        return StoragePlan(slots, ledger=1 if note.get("empty_ledger") else None)
+        return StoragePlan(slots)
     flags = tuple(key for key in _FLAGS if key not in _SEARCH_FLAGS)
     snapshot = bool(note.get("snapshot"))
     exit_workspace = bool(note.get("exit_workspace"))

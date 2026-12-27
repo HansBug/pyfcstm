@@ -1,6 +1,7 @@
 """Index a wide set of composite entries when each requires an immutable input key."""
 
 from dataclasses import dataclass
+from typing import Optional
 
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.model.expr import BinaryOp, Integer, Variable
@@ -9,15 +10,59 @@ from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import readonly_value_identifier
 
 from .classify import can_raise
-from .dense import table_integer
 
 
-@dataclass
+@dataclass(frozen=True)
+class InputKey:
+    """An integer sample, optionally reduced modulo a positive constant.
+
+    Share the proof between targets. In particular, a negative sample needs
+    floor division in C to select the same bucket as the Python expression.
+    """
+
+    name: str
+    modulus: Optional[int] = None
+
+    @classmethod
+    def parse(cls, machine_layout, expr):
+        modulus = None
+        if (
+            isinstance(expr, BinaryOp)
+            and expr.op == "%"
+            and isinstance(expr.y, Integer)
+            and 0 < expr.y.value < 2147483647
+        ):
+            modulus = expr.y.value
+            expr = expr.x
+        if not isinstance(expr, Variable):
+            return None
+        item = machine_layout.model.inputs.get(expr.name)
+        if item is None or item.type != "int":
+            return None
+        return cls(expr.name, modulus)
+
+    def c_expression(self, receiver="machine"):
+        name = readonly_value_identifier(self.name)
+        value = f"@M@_get_input_{name}({receiver})"
+        if self.modulus is None:
+            return value
+        return f"@P@floormod_i64({value}, {self.modulus})"
+
+    def python_expression(self):
+        value = f"self.get_input_{self.name}()"
+        if self.modulus is None:
+            return value
+        return f"({value} % {self.modulus})"
+
+
+@dataclass(frozen=True)
 class Index:
+    """Exactly one contiguous run of keys, in original transition order."""
+
     source: int
-    key: str
+    key: InputKey
     first: int
-    targets: list
+    count: int
 
 
 def find(machine_layout):
@@ -48,7 +93,6 @@ def regular(machine_layout):
     src = candidates[0]
     if can_raise(machine_layout):
         return None
-    endpoints = []
     keys = []
     signature = None
     actions = list(iter_action_items(machine_layout.model))
@@ -67,21 +111,8 @@ def regular(machine_layout):
             return None
         if not isinstance(g, BinaryOp) or g.op != "==" or not isinstance(g.y, Variable):
             return None
-        x = g.x
-        mod = None
-        if (
-            isinstance(x, BinaryOp)
-            and x.op == "%"
-            and isinstance(x.y, Integer)
-            and 0 < x.y.value < 2147483647
-        ):
-            mod = x.y.value
-            x = x.x
-        if (
-            not isinstance(x, Variable)
-            or x.name not in machine_layout.model.inputs
-            or machine_layout.model.inputs[x.name].type != "int"
-        ):
+        key = InputKey.parse(machine_layout, g.x)
+        if key is None:
             return None
         if (
             g.y.name not in machine_layout.model.persistent_variables
@@ -89,8 +120,8 @@ def regular(machine_layout):
         ):
             return None
         if signature is None:
-            signature = x.name, mod
-        if signature != (x.name, mod):
+            signature = key
+        if signature != key:
             return None
         value = None
         ops = list(t.effects)
@@ -104,40 +135,7 @@ def regular(machine_layout):
                 value = op.expr.value if isinstance(op.expr, Integer) else None
         if value is None or not 0 <= value <= 2147483647:
             return None
-        endpoints.append(dest)
         keys.append(value)
     if keys != list(range(keys[0], keys[0] + len(keys))):
         return None
-    expr = "@M@_get_input_" + readonly_value_identifier(signature[0]) + "(machine)"
-    if signature[1]:
-        expr = "@P@floormod_i64(" + expr + ", " + str(signature[1]) + ")"
-    return Index(machine_layout.ids[src.path], expr, keys[0], endpoints)
-
-
-def prune(machine_layout, body, index):
-    if index is None:
-        return body
-    from .entry_intervals import Partition
-    from .entry_intervals import prune as narrow
-
-    if isinstance(index, Partition):
-        return narrow(body, index)
-    n = len(index.targets)
-    word = table_integer((index.first, index.first + n - 1))
-    key = index.key.replace("(machine)", "(@P@pub(m))")
-    pre = """    int end = info->outgoing_count;
-    i = 0;
-    if (s == %d) {
-        @M@Int key = %s;
-        if (key < %d || key > %d) end = 0;
-        else { i = (%s)key - %d; end = i + 1; }
-    }
-    for (; i < end; ++i) {""" % (
-        index.source,
-        key,
-        index.first,
-        index.first + n - 1,
-        word,
-        index.first,
-    )
-    return body.replace("    for (i = 0; i < info->outgoing_count; ++i) {", pre)
+    return Index(machine_layout.ids[src.path], signature, keys[0], len(keys))

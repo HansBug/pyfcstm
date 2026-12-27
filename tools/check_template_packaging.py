@@ -12,6 +12,7 @@ The command contains the following checks:
 * C++ template reuse payload resolution for symlinks and Windows text stubs
 * rejection of unexpected C++ reuse text stubs
 * package/distribution metadata declarations for packaged template assets
+* dynamic renderer imports required by the standalone CLI
 
 Example::
 
@@ -28,6 +29,8 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Dict, Iterable, List, Optional, Tuple
+
+import yaml
 
 
 def _bootstrap_repo_imports() -> Path:
@@ -48,6 +51,7 @@ def _bootstrap_repo_imports() -> Path:
 
 _REPO_ROOT = _bootstrap_repo_imports()
 
+from tools.generate_spec import HIDDEN_IMPORTS  # noqa: E402
 from tools.package_templates import package_templates, _resolve_archive_source  # noqa: E402
 
 
@@ -286,6 +290,7 @@ def assert_packaging_output_preserves_metadata_and_archive_roots(
             repository_template_names(templates_dir)
         )
 
+        renderer_imports = set()
         for item in index["templates"]:
             name = item["name"]
             repo_metadata = load_template_metadata(templates_dir, name)
@@ -298,11 +303,21 @@ def assert_packaging_output_preserves_metadata_and_archive_roots(
             assert archive_path.is_file()
             with zipfile.ZipFile(str(archive_path), "r") as zf:
                 names = zf.namelist()
+                config = yaml.safe_load(zf.read(name + "/config.yaml"))
+            for section in ("globals", "filters", "tests"):
+                for setting in config.get(section, {}).values():
+                    if isinstance(setting, dict) and setting.get("type") == "import":
+                        module = setting["from"].rsplit(".", 1)[0]
+                        if module.startswith("pyfcstm.render."):
+                            renderer_imports.add(module)
             assert names
             assert all(path.startswith(name + "/") for path in names)
             archived_rel_paths = {path[len(name) + 1 :] for path in names}
             assert REQUIRED_TEMPLATE_FILES[name] <= archived_rel_paths
             assert not any("__pycache__" in path for path in names)
+
+        missing = renderer_imports.difference(HIDDEN_IMPORTS)
+        assert not missing, "Missing frozen CLI template imports: %s" % sorted(missing)
 
 
 def assert_distribution_metadata_keeps_template_assets_declared(

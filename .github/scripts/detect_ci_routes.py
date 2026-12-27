@@ -85,7 +85,7 @@ _CLI_PATTERNS = (
     "MANIFEST.in",
     "pyfcstm_cli.py",
     "logos/**",
-    "docs/source/tutorials/cli/simple_machine.fcstm",
+    "docs/source/_models/simple_machine.fcstm",
     ".github/workflows/test.yml",
     ".github/workflows/release.yml",
     ".github/workflows/release_test.yml",
@@ -590,7 +590,7 @@ def run_self_check() -> None:
     )
     _check_case(
         "CLI docs fixture",
-        ["docs/source/tutorials/cli/simple_machine.fcstm"],
+        ["docs/source/_models/simple_machine.fcstm"],
         True,
         False,
         True,

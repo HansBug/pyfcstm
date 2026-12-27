@@ -120,6 +120,19 @@ class CLITester:
             print(f"  [OK] Generated {len(generated_files)} file(s)")
             self.test_results.append(('generate', True))
 
+    def test_builtin_native_template_generation(self):
+        """Exercise dynamic template imports in the standalone executable."""
+        with tempfile.TemporaryDirectory() as td:
+            model = Path(td) / 'light.fcstm'
+            model.write_text('state Light { [*] -> Off; state Off; }', encoding='utf-8')
+            for name in ('c', 'c_poll', 'cpp', 'cpp_poll'):
+                output = Path(td) / name
+                self.run_command(['generate', '--template', name, '-i', str(model), '-o', str(output)])
+                extensions = ('h', 'c', 'hpp', 'cpp') if name.startswith('cpp') else ('h', 'c')
+                for suffix in extensions:
+                    assert (output / ('machine.' + suffix)).stat().st_size, name
+                self.test_results.append(('builtin_' + name + '_template', True))
+
     def test_builtin_python_template_generation(self):
         """Test built-in python template generation and basic generated runtime behavior"""
         print("Testing built-in python template generation...")
@@ -453,6 +466,10 @@ print('builtin_python_template_ok')
 
     def run_all_tests(self, test_dsl_file=None, template_dir=None):
         """Run all tests"""
+        if test_dsl_file and not Path(test_dsl_file).is_file():
+            raise FileNotFoundError(test_dsl_file)
+        if template_dir and not Path(template_dir).is_dir():
+            raise NotADirectoryError(template_dir)
         print(f"\n{'='*60}")
         print(f"Testing CLI: {self.cli_path}")
         print(f"{'='*60}\n")
@@ -461,13 +478,14 @@ print('builtin_python_template_ok')
             ('Version flag', self.test_version),
             ('Help flag', self.test_help),
             ('Built-in python template generation', self.test_builtin_python_template_generation),
+            ('Built-in native template generation', self.test_builtin_native_template_generation),
             ('Error handling', self.test_error_handling),
         ]
 
-        if test_dsl_file and os.path.exists(test_dsl_file):
+        if test_dsl_file:
             tests.append(('PlantUML generation', lambda: self.test_plantuml_generation(test_dsl_file)))
 
-            if template_dir and os.path.exists(template_dir):
+            if template_dir:
                 tests.append(('Code generation', lambda: self.test_code_generation(test_dsl_file, template_dir)))
 
             # Add simulate command tests

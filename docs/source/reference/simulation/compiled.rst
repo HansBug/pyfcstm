@@ -46,11 +46,15 @@ Delta, termination, arithmetic and failure handling. Only prepare trusted
 models, compiler arguments, launchers and toolchain files. Code from the
 generated library executes inside the Python process.
 
-The C template uses signed 64-bit integers and double precision. Its behavior
-can differ from Python for large integers and mixed integer/float comparisons.
-See `integer limits <https://github.com/HansBug/pyfcstm/issues/254>`_ and
-`mixed comparisons <https://github.com/HansBug/pyfcstm/issues/636>`_.
-The runtime carries these semantics through to all execution modes.
+The C template compares signed 64-bit integers with ``double`` values without
+first rounding the integer to ``double``. For example, an ``int`` input of
+``9007199254740993`` is greater than ``9007199254740992.0``. This applies to
+guards and actions in every compiled execution mode. Assigning the input to
+a ``float`` variable before the comparison can already discard the low bit.
+Keep integer intermediates, including products and powers, within the
+signed 64-bit range. See the :doc:`native target limits
+<../builtin_templates/index>` and `integer limits
+<https://github.com/HansBug/pyfcstm/issues/254>`_.
 
 Factory, toolchain and cache
 ----------------------------

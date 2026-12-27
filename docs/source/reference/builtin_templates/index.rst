@@ -898,10 +898,19 @@ Template contracts
 Target-profile notes
 --------------------
 
-C-family templates use fixed-width generated integer storage in the default
-profile. Numeric deployment warnings therefore apply to ``c``, ``c_poll``,
-``cpp``, and ``cpp_poll`` targets. They should not be presented as proof that a
-Python generated runtime has the same fixed-width integer carrying risk.
+Both storage layouts of ``c``, ``c_poll``, ``cpp`` and ``cpp_poll`` use
+signed 64-bit integers. Keep integer intermediate results in range as well.
+For example, squaring ``3037000500`` can exceed the limit even when the
+only output records whether the square was positive. Python integers can
+represent that product exactly.
+
+On a binary64 target, comparing an ``int`` input of ``9007199254740993``
+directly with ``9007199254740992.0`` preserves the order in both directions.
+The same holds if a conditional chooses that integer as a comparison operand.
+Passing the integer through a ``float`` variable first rounds it to
+``9007199254740992.0`` under round-to-nearest. Compare counters as integers
+before scaling them for display. See `mixed comparisons
+<https://github.com/HansBug/pyfcstm/issues/636>`_.
 
 C++ templates reuse C cores by design. ``cpp`` reuses the C99 core; ``cpp_poll``
 reuses the C polling core. Their C++ value is the wrapper integration surface,

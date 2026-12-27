@@ -4,11 +4,11 @@ from pyfcstm.render.c_kernel import iter_action_items
 
 from .bounded import helpers
 from .dense import data_column
-from .event_plan import NORMALIZE
+from .event_plan import normalize
 from .indexed import group_access, require
 
 
-def lower(machine_layout, first, stable, poll, small):
+def lower(machine_layout, first, stable, poll):
     events_block = ""
     n = len(machine_layout.plan.events)
     size = sum(map(len, stable.values()))
@@ -79,11 +79,7 @@ static const unsigned short @P@range[][3] = {
                 }
             }
         }"""
-        normal = definitions + NORMALIZE.split(
-            "static PYFCSTM_GENERATED_UNUSED int @P@event_active("
-        )[0].replace("@SETUP@", setup).replace("@ADD@", add).replace(
-            "@COMPLETE@", "out->ids[0] = best;"
-        )
+        normal = definitions + normalize(setup, add, "out->ids[0] = best;")
         events_block = machine_layout.fill(normal)
         read = "k = m->events.ids[0];\n    if (k<0) return 1;"
     else:

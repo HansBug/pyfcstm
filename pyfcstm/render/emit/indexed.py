@@ -20,7 +20,7 @@ from pyfcstm.render.c_runtime import (
 
 from .bounded import helpers
 from .dense import data_column, table_integer
-from .event_plan import NORMALIZE
+from .event_plan import normalize
 from .layout import Unsupported
 from .poll import unique
 
@@ -332,10 +332,15 @@ LOWBIT = """static int @P@first_priority(unsigned long bits)
 """
 
 
-def activate(machine_layout, stable, plans, small):
+def activate(machine_layout, stable, plans):
     n = len(machine_layout.plan.events)
     if not plans:
-        return "", "no-events", False
+        if not n:
+            return "", "no-events", False
+        # Declared events are valid even if every transition uses only a
+        # guard. Validate each id without writing to the compact one-id slot.
+        validator = normalize("(void)out;", "", "")
+        return machine_layout.fill(validator), "validate-only", False
     pure = all(
         all(p.trigger >= 0 and p.guard is None for p in stable[sid]) for sid in plans
     )
@@ -385,12 +390,8 @@ def activate(machine_layout, stable, plans, small):
         add += """            if (event_count > 1u) out->bitset[(unsigned)k / 32u] |= 1ul << ((unsigned)k % 32u);
 """
     add += "        }"
-    normal = (
-        preamble
-        + NORMALIZE.replace("@SETUP@", setup)
-        .replace("@ADD@", add)
-        .replace("@COMPLETE@", "out->count = event_count; out->ids[0] = best;")
-        .split("static PYFCSTM_GENERATED_UNUSED int @P@event_active(")[0]
+    normal = preamble + normalize(
+        setup, add, "out->count = event_count; out->ids[0] = best;"
     )
     if linear and pure and n >= 8:
         from .priority import first_event
@@ -474,13 +475,13 @@ def event_case(machine_layout, paths, poll, pure, poll_once):
     return lines + ["return 1;"]
 
 
-def lower(machine_layout, poll, small):
+def lower(machine_layout, poll):
     events_block = ""
     first, stable, pseudo = skeleton(machine_layout)
     from .sparse_rows import lower as sparse_lower
 
     try:
-        return sparse_lower(machine_layout, first, stable, poll, small)
+        return sparse_lower(machine_layout, first, stable, poll)
     except Unsupported:
         # A non-sparse event shape may still be a fixed input/event grid.
         if len(stable) * len(machine_layout.plan.events) > 2_000_000:
@@ -500,7 +501,7 @@ def lower(machine_layout, poll, small):
 
     try:
         events_block, events, grid, grid_lines = grid_lower(
-            machine_layout, stable, poll, small
+            machine_layout, stable, poll
         )
     except Unsupported:
         # Non-rectangular event/guard sequences use ordinary ordered candidates.
@@ -511,7 +512,7 @@ def lower(machine_layout, poll, small):
 
         try:
             events_block, events, grid, grid_lines = range_lower(
-                machine_layout, stable, poll, small
+                machine_layout, stable, poll
             )
             shortlist = True
         except Unsupported:
@@ -523,7 +524,7 @@ def lower(machine_layout, poll, small):
             events = "poll-ordered"
             pure = False
         else:
-            events_block, events, pure = activate(machine_layout, stable, plans, small)
+            events_block, events, pure = activate(machine_layout, stable, plans)
     else:
         plans = {grid: ()}
     # Grids and range searches query a cached event several times. Only the

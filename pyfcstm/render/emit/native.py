@@ -159,7 +159,11 @@ class NativePlan:
             if meta["events"] == "priority-mask"
             else self.base_words
         )
-        if self.compact and (self.once or meta["events"].startswith("rank")):
+        if self.compact and (
+            self.once
+            or meta["events"] == "validate-only"
+            or meta["events"].startswith("rank")
+        ):
             self.words = 1
         self.offsets = 12 <= len(model.persistent_variables) <= 6000
         self.ints = {

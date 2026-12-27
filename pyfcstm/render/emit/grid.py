@@ -40,7 +40,7 @@ def rectangular(machine_layout, stable):
     return sid, paths, name, ids, values
 
 
-def lower(machine_layout, stable, poll, small):
+def lower(machine_layout, stable, poll):
     sid, paths, name, ids, values = rectangular(machine_layout, stable)
     rank = [-1] * len(machine_layout.plan.events)
     for j, e in enumerate(ids):

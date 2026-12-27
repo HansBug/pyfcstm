@@ -11,8 +11,8 @@ def stable_target(owner, t):
     )
 
 
-def ranked_source(layout, poll):
-    if poll or layout.plan.regions:
+def ranked_source(layout):
+    if layout.plan.regions:
         return None
     rows = [
         (i, s, init, t)
@@ -57,7 +57,9 @@ NORMALIZE = r"""static int @P@normalize_events(
     return @MM@_SUCCESS;
 }
 
-static PYFCSTM_GENERATED_UNUSED int @P@event_active(@T@Priv *p, const @T@Ctx *context, int event_id)
+"""
+
+_MEMBERSHIP = r"""static PYFCSTM_GENERATED_UNUSED int @P@event_active(@T@Priv *p, const @T@Ctx *context, int event_id)
 {
     (void)context;
     if (event_id < 0) return 1;
@@ -65,14 +67,23 @@ static PYFCSTM_GENERATED_UNUSED int @P@event_active(@T@Priv *p, const @T@Ctx *co
 }"""
 
 
-def tune_events(machine_layout, poll, ranking, enable_rank=True):
+def normalize(setup, add, complete):
+    """Validate the complete packet even when selection needs only one id."""
+    return (
+        NORMALIZE.replace("@SETUP@", setup)
+        .replace("@ADD@", add)
+        .replace("@COMPLETE@", complete)
+    )
+
+
+def tune_events(machine_layout, poll, ranking):
     if poll:
         return "", "poll-ordered"
     n = len(machine_layout.plan.events)
     table = ""
     if n == 0:
         return "", "no-events"
-    if ranking and enable_rank:
+    if ranking:
         base = min(i for i in ranking[1] if i >= 0)
         if all(e == i + base for i, e in enumerate(ranking[1])):
             read = f"id + {base}"
@@ -121,7 +132,5 @@ def tune_events(machine_layout, poll, ranking, enable_rank=True):
     return !!(p->events.bitset[(unsigned)event_id / @MM@_EVENTSET_WORD_BITS_INTERNAL] &
               (1ul << ((unsigned)event_id % @MM@_EVENTSET_WORD_BITS_INTERNAL)));"""
             kind = "singleton-or-bitset"
-    code = table + NORMALIZE.replace("@SETUP@", setup).replace("@ADD@", add).replace(
-        "@TEST@", test
-    ).replace("@COMPLETE@", complete)
+    code = table + normalize(setup, add, complete) + _MEMBERSHIP.replace("@TEST@", test)
     return machine_layout.fill(code), kind

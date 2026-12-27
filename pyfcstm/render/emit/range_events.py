@@ -85,7 +85,7 @@ def select(machine_layout, paths, poll):
     return lines + ["return 1;"]
 
 
-def lower(machine_layout, stable, poll, small):
+def lower(machine_layout, stable, poll):
     require(len(stable) == 1, "multiple sources")
     sid, paths = next(iter(stable.items()))
     result = select(machine_layout, paths, poll)

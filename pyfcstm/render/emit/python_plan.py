@@ -218,7 +218,7 @@ def python_layout(model):
         and machine_layout.within_limits
         and not machine_layout.plan.hooks
         and not machine_layout.aspects
-        and ranked_source(machine_layout, False)
+        and ranked_source(machine_layout)
     ):
         machine_layout.long_program = True
     machine_layout.native_proof = False

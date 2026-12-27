@@ -24,6 +24,12 @@ ranked\_source
 .. autofunction:: ranked_source
 
 
+normalize
+-----------------------------------------------------
+
+.. autofunction:: normalize
+
+
 tune\_events
 -----------------------------------------------------
 

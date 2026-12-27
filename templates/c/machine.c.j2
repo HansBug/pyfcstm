@@ -335,232 +335,127 @@ static int _{{ M }}_event_id_is_valid(int event_id)
     return event_id >= 0 && event_id < {{ MM }}_EVENT_COUNT;
 }
 
+{% macro reference_event_set() -%}
+static void _{{ M }}_event_set_reset(
+    _{{ M }}EventSet *event_set,
+    size_t input_count)
+{
+    size_t i;
+
+    event_set->count = 0u;
+    event_set->use_bitset =
+        {{ MM }}_EVENT_COUNT > 0 &&
+        {{ MM }}_EVENT_COUNT <= {{ MM }}_EVENTSET_BITSET_LIMIT_INTERNAL &&
+        input_count > {{ MM }}_EVENTSET_SMALL_ARRAY_THRESHOLD_INTERNAL;
+    if (event_set->use_bitset) {
+        for (i = 0u; i < sizeof(event_set->bitset) / sizeof(event_set->bitset[0]); ++i) {
+            event_set->bitset[i] = 0ul;
+        }
+    }
+}
+
+static int _{{ M }}_event_set_add(
+    {{ M }} *machine,
+    _{{ M }}EventSet *event_set,
+    int event_id)
+{
+    size_t i;
+
+    if (!_{{ M }}_event_id_is_valid(event_id)) {
+        _{{ M }}_set_error(machine, "Invalid event id: %d", event_id);
+        return {{ MM }}_FAILURE;
+    }
+
+    if (event_set->use_bitset) {
+        size_t word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
+        unsigned long mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
+        if ((event_set->bitset[word_index] & mask) == 0ul) {
+            event_set->bitset[word_index] |= mask;
+            ++event_set->count;
+        }
+        return {{ MM }}_SUCCESS;
+    }
+
+    for (i = 0u; i < event_set->count; ++i) {
+        if (event_set->ids[i] == event_id) {
+            return {{ MM }}_SUCCESS;
+        }
+    }
+    if (event_set->count >= sizeof(event_set->ids) / sizeof(event_set->ids[0])) {
+        _{{ M }}_set_error(machine, "Too many events in one cycle.");
+        return {{ MM }}_FAILURE;
+    }
+    event_set->ids[event_set->count++] = event_id;
+    return {{ MM }}_SUCCESS;
+}
+
+static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_set_has(
+    const _{{ M }}EventSet *event_set,
+    int event_id)
+{
+    size_t i;
+
+    if (event_id < 0) {
+        return 1;
+    }
+    if (event_set->use_bitset) {
+        size_t word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
+        unsigned long mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
+        return (event_set->bitset[word_index] & mask) != 0ul;
+    }
+    for (i = 0u; i < event_set->count; ++i) {
+        if (event_set->ids[i] == event_id) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int _{{ M }}_normalize_events(
+    {{ M }} *machine,
+    const {{ M }}EventId *event_ids,
+    size_t event_count,
+    _{{ M }}EventSet *out_event_set)
+{
+    size_t i;
+
+    _{{ M }}_event_set_reset(out_event_set, event_count);
+    if (event_ids == NULL) {
+        if (event_count == 0u) {
+            return {{ MM }}_SUCCESS;
+        }
+        _{{ M }}_set_error(machine, "event_ids must be NULL when event_count is zero only.");
+        return {{ MM }}_FAILURE;
+    }
+
+    for (i = 0u; i < event_count; ++i) {
+        if (_{{ M }}_event_set_add(machine, out_event_set, event_ids[i]) != {{ MM }}_SUCCESS) {
+            return {{ MM }}_FAILURE;
+        }
+    }
+    return {{ MM }}_SUCCESS;
+}
+
+/* Whether the transition event `event_id` is among the events of this cycle. */
+static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_active(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int event_id)
+{
+    (void)context;
+    return _{{ M }}_event_set_has(&p->events, event_id);
+}
+
+{% endmacro -%}
 {% if plan.events %}
 {% if plan.indexed and plan.default_engine %}
 {{ plan.toggle }}
 {{ plan.events }}
 #else
-static void _{{ M }}_event_set_reset(
-    _{{ M }}EventSet *event_set,
-    size_t input_count)
-{
-    size_t i;
-
-    event_set->count = 0u;
-    event_set->use_bitset =
-        {{ MM }}_EVENT_COUNT > 0 &&
-        {{ MM }}_EVENT_COUNT <= {{ MM }}_EVENTSET_BITSET_LIMIT_INTERNAL &&
-        input_count > {{ MM }}_EVENTSET_SMALL_ARRAY_THRESHOLD_INTERNAL;
-    if (event_set->use_bitset) {
-        for (i = 0u; i < sizeof(event_set->bitset) / sizeof(event_set->bitset[0]); ++i) {
-            event_set->bitset[i] = 0ul;
-        }
-    }
-}
-
-static int _{{ M }}_event_set_add(
-    {{ M }} *machine,
-    _{{ M }}EventSet *event_set,
-    int event_id)
-{
-    size_t i;
-
-    if (!_{{ M }}_event_id_is_valid(event_id)) {
-        _{{ M }}_set_error(machine, "Invalid event id: %d", event_id);
-        return {{ MM }}_FAILURE;
-    }
-
-    if (event_set->use_bitset) {
-        size_t word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
-        unsigned long mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
-        if ((event_set->bitset[word_index] & mask) == 0ul) {
-            event_set->bitset[word_index] |= mask;
-            ++event_set->count;
-        }
-        return {{ MM }}_SUCCESS;
-    }
-
-    for (i = 0u; i < event_set->count; ++i) {
-        if (event_set->ids[i] == event_id) {
-            return {{ MM }}_SUCCESS;
-        }
-    }
-    if (event_set->count >= sizeof(event_set->ids) / sizeof(event_set->ids[0])) {
-        _{{ M }}_set_error(machine, "Too many events in one cycle.");
-        return {{ MM }}_FAILURE;
-    }
-    event_set->ids[event_set->count++] = event_id;
-    return {{ MM }}_SUCCESS;
-}
-
-static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_set_has(
-    const _{{ M }}EventSet *event_set,
-    int event_id)
-{
-    size_t i;
-
-    if (event_id < 0) {
-        return 1;
-    }
-    if (event_set->use_bitset) {
-        size_t word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
-        unsigned long mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
-        return (event_set->bitset[word_index] & mask) != 0ul;
-    }
-    for (i = 0u; i < event_set->count; ++i) {
-        if (event_set->ids[i] == event_id) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int _{{ M }}_normalize_events(
-    {{ M }} *machine,
-    const {{ M }}EventId *event_ids,
-    size_t event_count,
-    _{{ M }}EventSet *out_event_set)
-{
-    size_t i;
-
-    _{{ M }}_event_set_reset(out_event_set, event_count);
-    if (event_ids == NULL) {
-        if (event_count == 0u) {
-            return {{ MM }}_SUCCESS;
-        }
-        _{{ M }}_set_error(machine, "event_ids must be NULL when event_count is zero only.");
-        return {{ MM }}_FAILURE;
-    }
-
-    for (i = 0u; i < event_count; ++i) {
-        if (_{{ M }}_event_set_add(machine, out_event_set, event_ids[i]) != {{ MM }}_SUCCESS) {
-            return {{ MM }}_FAILURE;
-        }
-    }
-    return {{ MM }}_SUCCESS;
-}
-
-/* Whether the transition event `event_id` is among the events of this cycle. */
-static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_active(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int event_id)
-{
-    (void)context;
-    return _{{ M }}_event_set_has(&p->events, event_id);
-}
-
-
+{{ reference_event_set() }}
 #endif
 {% else %}
 {{ plan.events }}
 {% endif %}
 {% else %}
-static void _{{ M }}_event_set_reset(
-    _{{ M }}EventSet *event_set,
-    size_t input_count)
-{
-    size_t i;
-
-    event_set->count = 0u;
-    event_set->use_bitset =
-        {{ MM }}_EVENT_COUNT > 0 &&
-        {{ MM }}_EVENT_COUNT <= {{ MM }}_EVENTSET_BITSET_LIMIT_INTERNAL &&
-        input_count > {{ MM }}_EVENTSET_SMALL_ARRAY_THRESHOLD_INTERNAL;
-    if (event_set->use_bitset) {
-        for (i = 0u; i < sizeof(event_set->bitset) / sizeof(event_set->bitset[0]); ++i) {
-            event_set->bitset[i] = 0ul;
-        }
-    }
-}
-
-static int _{{ M }}_event_set_add(
-    {{ M }} *machine,
-    _{{ M }}EventSet *event_set,
-    int event_id)
-{
-    size_t i;
-
-    if (!_{{ M }}_event_id_is_valid(event_id)) {
-        _{{ M }}_set_error(machine, "Invalid event id: %d", event_id);
-        return {{ MM }}_FAILURE;
-    }
-
-    if (event_set->use_bitset) {
-        size_t word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
-        unsigned long mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
-        if ((event_set->bitset[word_index] & mask) == 0ul) {
-            event_set->bitset[word_index] |= mask;
-            ++event_set->count;
-        }
-        return {{ MM }}_SUCCESS;
-    }
-
-    for (i = 0u; i < event_set->count; ++i) {
-        if (event_set->ids[i] == event_id) {
-            return {{ MM }}_SUCCESS;
-        }
-    }
-    if (event_set->count >= sizeof(event_set->ids) / sizeof(event_set->ids[0])) {
-        _{{ M }}_set_error(machine, "Too many events in one cycle.");
-        return {{ MM }}_FAILURE;
-    }
-    event_set->ids[event_set->count++] = event_id;
-    return {{ MM }}_SUCCESS;
-}
-
-static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_set_has(
-    const _{{ M }}EventSet *event_set,
-    int event_id)
-{
-    size_t i;
-
-    if (event_id < 0) {
-        return 1;
-    }
-    if (event_set->use_bitset) {
-        size_t word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
-        unsigned long mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
-        return (event_set->bitset[word_index] & mask) != 0ul;
-    }
-    for (i = 0u; i < event_set->count; ++i) {
-        if (event_set->ids[i] == event_id) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
-static int _{{ M }}_normalize_events(
-    {{ M }} *machine,
-    const {{ M }}EventId *event_ids,
-    size_t event_count,
-    _{{ M }}EventSet *out_event_set)
-{
-    size_t i;
-
-    _{{ M }}_event_set_reset(out_event_set, event_count);
-    if (event_ids == NULL) {
-        if (event_count == 0u) {
-            return {{ MM }}_SUCCESS;
-        }
-        _{{ M }}_set_error(machine, "event_ids must be NULL when event_count is zero only.");
-        return {{ MM }}_FAILURE;
-    }
-
-    for (i = 0u; i < event_count; ++i) {
-        if (_{{ M }}_event_set_add(machine, out_event_set, event_ids[i]) != {{ MM }}_SUCCESS) {
-            return {{ MM }}_FAILURE;
-        }
-    }
-    return {{ MM }}_SUCCESS;
-}
-
-/* Whether the transition event `event_id` is among the events of this cycle. */
-static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_active(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int event_id)
-{
-    (void)context;
-    return _{{ M }}_event_set_has(&p->events, event_id);
-}
-
-
+{{ reference_event_set() }}
 {% endif %}
 {{ plan.configuration() }}
 {{ plan.modulo }}

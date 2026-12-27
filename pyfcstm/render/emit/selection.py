@@ -93,7 +93,7 @@ def choose(layout, poll, compact):
 
     rejected = []
     try:
-        event_code, engine, facts = lower(layout, poll, compact)
+        event_code, engine, facts = lower(layout, poll)
     except Unsupported as error:
         # The indexed emitter needs one bounded input or event domain.
         rejected.append(("indexed rows", str(error)))
@@ -101,7 +101,7 @@ def choose(layout, poll, compact):
         facts["indexed"] = True
         return Selection("indexed rows", (), event_code, engine, facts)
 
-    ranking = ranked_source(layout, False)
+    ranking = ranked_source(layout)
     event_code, events = tune_events(layout, poll, ranking)
     candidates = (
         _regional_candidates(layout, compact)

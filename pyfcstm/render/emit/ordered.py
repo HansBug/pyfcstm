@@ -1,7 +1,7 @@
 """Single-owner ordered regions, including guarded completion and shared aspects."""
 
 from pyfcstm.dsl import EXIT_STATE
-from pyfcstm.render.c_kernel import iter_action_items
+from pyfcstm.render.c_kernel import _fill, iter_action_items
 
 from .bounded import helpers
 from .classify import can_raise
@@ -133,22 +133,26 @@ def common(machine_layout, owner, dynamic):
     return helpers(machine_layout, needs, dynamic, aspects=aspects)
 
 
-CANDIDATES = """static int @P@choose_candidate(@T@Priv *m, @T@Ctx *c, int s)
+_CANDIDATE_SEARCH = """static int @P@choose_candidate(@T@Priv *m, @T@Ctx *c, int s)
 {
     const @T@StateInfo *row = &@P@states[s];
     int i;
     for (i = 0; i < row->outgoing_count; ++i) {
         int tid = row->outgoing[i];
         int matched = @P@check_candidate(m, c, -1, tid, @MM@_K_V_NONE);
-        if (matched == @MM@_K_B_TRUE) return tid;
+        if (matched == @MM@_K_B_TRUE) @MATCH@
         if (matched != @MM@_K_B_FALSE) return -2;
     }
     return -1;
 }
 """
 
+CANDIDATES = _fill(_CANDIDATE_SEARCH, {"MATCH": "return tid;"})
 
-FLAT_CYCLE = """static int @P@advance_flat(@T@Priv *m)
+_ENTRY = """int tid = @P@regions_info[region].initial[0];
+            if (@P@execute_initial(m,c,region,tid) < 0) return 0;"""
+
+_ADVANCE = """static int @P@advance_flat(@T@Priv *m)
 {
     @T@Ctx *c = &m->ctx;
     int state = c->main.frames[c->main.size-1].state, region;
@@ -156,16 +160,16 @@ FLAT_CYCLE = """static int @P@advance_flat(@T@Priv *m)
     if (state == @ROOT_ID@) {
         int tid = @P@states[@ROOT_ID@].initial[0];
         if (@P@execute_initial(m, c, -1, tid) < 0) return 0;
-        if (@P@transitions[tid].to != @OWNER@) {
+        if (@LEAF_TARGET@) {
             c->main.frames[1].mode = @MM@_K_ACTIVE;
             return 1;
         }
-    } else if (state != @OWNER@) {
+    } else if (@LEAF_SOURCE@) {
         int tid = @P@choose_candidate(m, c, state);
         if (tid == -2) return 0;
-        if (tid == -1) return @P@run_leaf_during(m,c,state) == 0;
+        @WAIT@if (tid == -1) return @P@run_leaf_during(m,c,state) == 0;
         if (@P@execute_transition(m,c,-1,tid) < 0) return 0;
-        if (@P@transitions[tid].to != @OWNER@) {
+        if (@LEAF_TARGET@) {
             c->main.frames[1].mode = @MM@_K_ACTIVE;
             return 1;
         }
@@ -173,12 +177,11 @@ FLAT_CYCLE = """static int @P@advance_flat(@T@Priv *m)
     c->main.frames[1].mode = @MM@_K_ACTIVE;
     c->main.frames[1].plain_before_pending = 0;
     @PREPARE@
-    for (region = 0; region < @NR@; ++region) {
+    @REGIONS@
         @T@RegionStack *slot = &c->regions[region];
         if (slot->region_mode == @MM@_K_POST_CHILD_EXIT) continue;
         if (slot->size == 0) {
-            int tid = @P@regions_info[region].initial[0];
-            if (@P@execute_initial(m,c,region,tid) < 0) return 0;
+            @ENTRY@
         } else {
             int s = slot->frames[0].state;
             @SELECT@
@@ -188,7 +191,9 @@ FLAT_CYCLE = """static int @P@advance_flat(@T@Priv *m)
     return @P@flush_after(m,c,-1) == 0;
 }
 
-static int @P@run_cycle(@T@Priv *m)
+"""
+
+_CYCLE = """static int @P@run_cycle(@T@Priv *m)
 {
     int ok;
     m->ctx.before_done[0] = 0;
@@ -229,7 +234,7 @@ COMPLETING_SELECT = """const @T@StateInfo *row = &@P@states[s];
                         if (next == -2) return 0;
                         if (next == -1) continue;
                         if (@P@execute_transition(m,c,region,tid) < 0) return 0;
-                        if (@P@execute_transition(m,c,-1,next) < 0) return 0;
+                        if (@P@execute_transition(m,c,-1,next) < 0) return 0;@FOLLOW@
                         c->main.frames[1].mode = @MM@_K_ACTIVE;
                         return 1;
                     }
@@ -241,20 +246,75 @@ COMPLETING_SELECT = """const @T@StateInfo *row = &@P@states[s];
             if (i == row->outgoing_count && @P@run_leaf_during(m,c,s) < 0) return 0;"""
 
 
+def flat_cycle(owner_id, done, *, guarded_entry=None, gates=False):
+    """Emit one ordered walk over a fixed owner or the active owner's regions.
+
+    A guarded entry can fail after writing earlier siblings, so its entry
+    and checkpoint wrapper travel together. A transient continuation needs
+    matching trial, commit and hot-start paths even when no region is left.
+    """
+    entry, cycle = _ENTRY, _CYCLE
+    if owner_id is None:
+        owner = "owner"
+        declarations = (
+            "int owner, index, remaining = 0;" if done else "int owner, index;"
+        )
+        leaf_source = "@P@states[state].kind != 2"
+        leaf_target = "@P@states[@P@transitions[tid].to].kind != 2"
+        loop = "for (index=0; index<@P@states[owner].region_count; ++index)"
+        prepare = "owner = c->main.frames[1].state;\n    "
+        if done:
+            prepare += (
+                loop
+                + " remaining += c->regions[@P@states[owner].regions[index]].region_mode != @MM@_K_POST_CHILD_EXIT;"
+            )
+        regions = loop + " {\n        region = @P@states[owner].regions[index];"
+    else:
+        owner = str(owner_id)
+        declarations = "int remaining = 0;" if done else ""
+        leaf_source = "state != @OWNER@"
+        leaf_target = "@P@transitions[tid].to != @OWNER@"
+        loop = "for (region = 0; region < @NR@; ++region)"
+        prepare = (
+            loop
+            + " remaining += c->regions[region].region_mode != @MM@_K_POST_CHILD_EXIT;"
+            if done
+            else ""
+        )
+        regions = loop + " {"
+        if guarded_entry is not None:
+            entry, cycle = guarded_entry
+            if done:
+                declarations = "int remaining=0;"
+                prepare = "for (region=0;region<@NR@;++region) remaining+= !@P@region_done(c,region);"
+
+    candidates, wait, follow = CANDIDATES, "", ""
+    if gates:
+        from .transient_gate import FOLLOW, MATCH, WAIT
+
+        candidates = _fill(_CANDIDATE_SEARCH, {"MATCH": MATCH})
+        wait, follow = WAIT, FOLLOW
+    advance = _fill(
+        _ADVANCE,
+        {
+            "COUNT": declarations,
+            "LEAF_SOURCE": leaf_source,
+            "LEAF_TARGET": leaf_target,
+            "WAIT": wait,
+            "PREPARE": prepare,
+            "REGIONS": regions,
+            "ENTRY": entry,
+            "SELECT": COMPLETING_SELECT if done else PLAIN_SELECT,
+            "FOLLOW": follow,
+        },
+    )
+    return _fill(candidates + advance + cycle, {"OWNER": owner})
+
+
 def transactional_group(machine_layout, owner, done):
-    code = (
-        common(machine_layout, owner, True)
-        + CANDIDATES
-        + FLAT_CYCLE.replace("@SELECT@", COMPLETING_SELECT if done else PLAIN_SELECT)
+    code = common(machine_layout, owner, True) + flat_cycle(
+        machine_layout.ids[owner.path], done
     )
-    code = code.replace("@COUNT@", "int remaining = 0;" if done else "")
-    code = code.replace(
-        "@PREPARE@",
-        "for (region = 0; region < @NR@; ++region) remaining += c->regions[region].region_mode != @MM@_K_POST_CHILD_EXIT;"
-        if done
-        else "",
-    )
-    code = code.replace("@OWNER@", str(machine_layout.ids[owner.path]))
     return machine_layout.fill(code), dict(
         slots=int(done),
         snapshot=False,

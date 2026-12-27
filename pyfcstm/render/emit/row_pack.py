@@ -5,10 +5,9 @@ from collections import defaultdict
 
 from .dense import data_column
 from .indexed import LITERAL
-from .uniform import MEMBER, VALID, portable
+from .uniform import MEMBER, VALID, column_loop
 
 LOCAL = re.compile(r"(?<!\.)\bfcx_v\d+\b")
-ROW = re.compile(r"(?m)^    case (-?\d+):\n")
 
 
 def normalize(raw):
@@ -23,19 +22,19 @@ def normalize(raw):
 
 
 def packed_body(rows, machine_layout, expr):
-    packed = portable(rows, machine_layout, 0)
+    packed = column_loop(rows, machine_layout)
     if not packed:
         return None
-    lines = packed.splitlines()
-    index = next(j for j, line in enumerate(lines) if "for (unit = 0;" in line)
-    body = "\n".join(lines[index + 1 : -2])
-    head = [
-        "    {",
-        "        int unit = (int)(" + expr + ");",
-        "        (void)unit;",
-        *lines[2:index],
-    ]
-    return "\n".join(head + [body, "    }"])
+    return "\n".join(
+        [
+            "    {",
+            "        int unit = (int)(" + expr + ");",
+            "        (void)unit;",
+            *packed.declarations,
+            *packed.body,
+            "    }",
+        ]
+    )
 
 
 def emit_partition(chunks, machine_layout):
@@ -122,39 +121,3 @@ def partition(chunks, machine_layout):
     if len(body) > 115000:
         return compact
     return body, compact[1]
-
-
-def collapse(src, emitter):
-    machine_layout = emitter.l
-    if emitter.is_region or emitter.fallible or len(machine_layout.states) < 18:
-        return src
-    marker = "    switch (fcx->started ? fcx->ctx.main.frames[fcx->ctx.main.size - 1].state : -1) {"
-    if marker not in src:
-        return src
-    first = src.index(marker)
-    last = src.rindex("    default: return 0;")
-    rows = ROW.split(src[first:last])
-    if list(map(int, rows[1::2])) != list(range(-1, len(machine_layout.states))):
-        return src
-    chunks = rows[2::2]
-    result = partition(chunks[1:], machine_layout)
-    if not result:
-        return src
-    packed, n = result
-    code = (
-        """    if (!fcx->started) {
-"""
-        + chunks[0]
-        + """    }
-    {
-        int source = fcx->ctx.main.frames[fcx->ctx.main.size-1].state;
-        if ((unsigned)source >= %du) return 0;
-"""
-        % len(machine_layout.states)
-        + packed
-        + "\n    }\n}"
-    )
-    if len(code) >= 0.75 * (len(src) - first):
-        return src
-    emitter.packed_sources = n
-    return src[:first] + code

@@ -68,29 +68,21 @@ def gates(machine_layout):
     return result
 
 
-def choose_gate(code):
-    # Earlier actions are proven independent of the second guard. Inspect
-    # it on trial state before committing the final exit and continuing.
-    code = code.replace(
-        "if (matched == @MM@_K_B_TRUE) return tid;",
-        """if (matched == @MM@_K_B_TRUE) {
+# The proof above makes the second guard independent of the owner actions.
+# Probe it before committing the exit. An unresolved restored gate waits for
+# a later cycle, while an accepted one is followed in the current cycle.
+MATCH = """{
             int dest = @P@transitions[tid].to;
             if (dest < 0 || !@P@is_pseudo[dest]) return tid;
             matched = @P@check_candidate(m, c, -1, @P@states[dest].outgoing[0], @MM@_K_V_NONE);
             if (matched == @MM@_K_B_TRUE) return tid;
-        }""",
-    )
-    code = code.replace(
-        "if (tid == -1) return @P@run_leaf_during(m,c,state) == 0;",
-        """if (tid == -1 && @P@is_pseudo[state]) { m->delta = 1; return 1; }
-        if (tid == -1) return @P@run_leaf_during(m,c,state) == 0;""",
-    )
-    return code.replace(
-        "if (@P@execute_transition(m,c,-1,next) < 0) return 0;",
-        """if (@P@execute_transition(m,c,-1,next) < 0) return 0;
+        }"""
+
+WAIT = "if (tid == -1 && @P@is_pseudo[state]) { m->delta = 1; return 1; }\n        "
+
+FOLLOW = """
                         if ((unsigned)@P@transitions[next].to >= (unsigned)@NS@) return 0;
                         if (@P@is_pseudo[@P@transitions[next].to]) {
                             int gate = @P@transitions[next].to;
                             if (@P@execute_transition(m,c,-1,@P@states[gate].outgoing[0]) < 0) return 0;
-                        }""",
-    )
+                        }"""

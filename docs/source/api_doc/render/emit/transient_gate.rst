@@ -6,13 +6,25 @@ pyfcstm.render.emit.transient\_gate
 .. automodule:: pyfcstm.render.emit.transient_gate
 
 
+MATCH
+-----------------------------------------------------
+
+.. autodata:: MATCH
+
+
+WAIT
+-----------------------------------------------------
+
+.. autodata:: WAIT
+
+
+FOLLOW
+-----------------------------------------------------
+
+.. autodata:: FOLLOW
+
+
 gates
 -----------------------------------------------------
 
 .. autofunction:: gates
-
-
-choose\_gate
------------------------------------------------------
-
-.. autofunction:: choose_gate

@@ -16,7 +16,7 @@ from .action_fields import FIELD
 from .bounded import helpers
 from .classify import region_owner
 from .indexed import require
-from .uniform import VALID, factor
+from .uniform import VALID, RegionRows, factor
 
 
 class Fallible:
@@ -189,6 +189,7 @@ class Fallible:
             )
             self.emit(1, "fcx->ctx.main.frames[1].mode = @MM@_K_ACTIVE;")
             self.emit(1, "fcx->ctx.main.frames[1].plain_before_pending = 0;")
+        regions = RegionRows(self.out)
         for i, r in enumerate(machine_layout.plan.regions):
             self.emit(1, f"slot = &fcx->ctx.regions[{i}];")
             self.emit(
@@ -204,10 +205,11 @@ class Fallible:
             self.emit(1, "default: return 0;")
             self.emit(1, "}")
             self.emit(0, f"finished_{i}:;")
+            regions.finish()
         self.emit(1, "return 1;")
         self.emit(0, "}")
         require(self.calls and self.checks, "no runtime error checks")
-        body, folded = factor("\n".join(self.out), machine_layout, "force")
+        body, folded = factor(regions, machine_layout)
         require(len(body) < 270000, "excessive check duplication")
         body = body.replace("fcx->ctx.", "target->").replace("&fcx->ctx+", "target+")
         valid = "1" not in self.checks and len(self.checks) <= 12

@@ -255,7 +255,7 @@ class RegionTraversal:
         for pattern, group in groupby(self.chunks, key=lambda x: x[3]):
             rows = list(group)
             folded = (
-                portable([x[2] for x in rows], self.l, rows[0][0])
+                portable([x[2] for x in rows], self.l)
                 if pattern and len(rows) >= 4
                 else None
             )

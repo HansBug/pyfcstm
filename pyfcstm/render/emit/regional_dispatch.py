@@ -320,7 +320,7 @@ class ModeGraph(BranchGraph):
             del self.out[mark:]
             parts.append(text)
         if len(parts) >= 3 and owner is self.owner:
-            packed = portable(parts, self.l, 0)
+            packed = portable(parts, self.l)
             if not packed:
                 groups = [
                     (

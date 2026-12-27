@@ -152,7 +152,7 @@ class OrderedSubtrees(BranchGraph):
             return text
 
         rows = [unit(r) for r in self.owner.regions.values()]
-        packed = portable(rows, self.l, 0) if len(rows) >= 3 else None
+        packed = portable(rows, self.l) if len(rows) >= 3 else None
         if not packed and self.l.native_proof:
             from .uniform import MEMBER, REAL, interleave
 

@@ -7,7 +7,7 @@ from .bounded import helpers
 from .classify import can_raise
 from .forest import unconditional
 from .indexed import require
-from .ordered import CANDIDATES, COMPLETING_SELECT, FLAT_CYCLE, PLAIN_SELECT
+from .ordered import flat_cycle
 
 
 class Modes:
@@ -81,38 +81,9 @@ class Modes:
 
 def transaction(modes):
     machine_layout = modes.l
-    code = helpers(machine_layout, True, True) + CANDIDATES + FLAT_CYCLE
-    code = code.replace(
-        "@COUNT@",
-        "int owner, index, remaining = 0;" if modes.done else "int owner, index;",
+    code = helpers(machine_layout, True, True) + flat_cycle(
+        None, modes.done, gates=bool(modes.gates)
     )
-    code = code.replace(
-        "@P@transitions[tid].to != @OWNER@",
-        "@P@states[@P@transitions[tid].to].kind != 2",
-    )
-    code = code.replace("state != @OWNER@", "@P@states[state].kind != 2")
-    code = code.replace(
-        "    @PREPARE@", "    owner = c->main.frames[1].state;\n    @PREPARE@"
-    )
-    loop = "for (index=0; index<@P@states[owner].region_count; ++index)"
-    code = code.replace(
-        "for (region = 0; region < @NR@; ++region) {",
-        loop + " {\n        region = @P@states[owner].regions[index];",
-    )
-    code = code.replace(
-        "@PREPARE@",
-        loop
-        + " remaining += c->regions[@P@states[owner].regions[index]].region_mode != @MM@_K_POST_CHILD_EXIT;"
-        if modes.done
-        else "",
-    )
-    code = code.replace(
-        "@SELECT@", COMPLETING_SELECT if modes.done else PLAIN_SELECT
-    ).replace("@OWNER@", "owner")
-    if modes.gates:
-        from .transient_gate import choose_gate
-
-        code = choose_gate(code)
     return machine_layout.fill(code), dict(
         features=["active_group", "owner_probe"], slots=int(modes.done), snapshot=False
     )

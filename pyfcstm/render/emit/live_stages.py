@@ -11,7 +11,7 @@ from pyfcstm.render.c_kernel import _STAGE_IDS, _resolve, iter_action_items
 from .indexed import require
 from .local_rows import BranchRows
 from .scoped_rows import extra_scopes
-from .uniform import factor
+from .uniform import RegionRows, factor
 
 
 def eligible(machine_layout, owner, done):
@@ -113,6 +113,7 @@ class Stages(BranchRows):
     fcx->ctx.main.frames[1].plain_before_pending = 0;
     fcx->ctx.before_done[0] = 0;""",
         )
+        regions = RegionRows(self.output)
         for i, r in enumerate(machine_layout.plan.regions):
             self.put(1, f"slot = &fcx->ctx.regions[{i}];")
             self.put(
@@ -135,6 +136,7 @@ class Stages(BranchRows):
             self.put(1, "default: return 0;")
             self.put(1, "}")
             self.put(0, f"finished_{i}:;")
+            regions.finish()
         if machine_layout.aspects:
             self.put(1, "if (@P@flush_after(fcx,&fcx->ctx,-1) < 0) return 0;")
         self.put(
@@ -152,9 +154,9 @@ static int @P@run_cycle(@T@Priv *m)
 }""",
         )
         compiled, count = factor(
-            "\n".join(self.output),
+            regions,
             machine_layout,
-            "force" if len(machine_layout.plan.regions) > 32 else "size",
+            share=len(machine_layout.plan.regions) > 32,
         )
         require(len(compiled) < 900000, "large live row body")
         return machine_layout.fill(

@@ -15,7 +15,7 @@ from .action_fields import FIELD, may_fail
 from .bounded import helpers
 from .indexed import guard_body, require
 from .ordered import shared_actions
-from .uniform import factor
+from .uniform import RegionRows, factor
 
 
 class Groups:
@@ -370,6 +370,7 @@ class Groups:
         self.emit(0, "group:")
         self.emit(1, "fcx->ctx.main.frames[1].mode = @MM@_K_ACTIVE;")
         self.emit(1, "fcx->ctx.main.frames[1].plain_before_pending = 0;")
+        regions = RegionRows(self.out)
         for i, r in enumerate(machine_layout.plan.regions):
             self.emit(1, f"slot = &fcx->ctx.regions[{i}];")
             self.emit(
@@ -387,11 +388,12 @@ class Groups:
             self.emit(1, "default: return 0;")
             self.emit(1, "}")
             self.emit(0, f"finished_{i}:;")
+            regions.finish()
         if self.join:
             self.join.end()
         self.emit(1, "return @P@flush_after(fcx,&fcx->ctx,-1) == 0;")
         self.emit(0, "}")
-        body, count = factor("\n".join(self.out), machine_layout, "force")
+        body, count = factor(regions, machine_layout)
         require(len(body) < 500000, "mixed unit source budget")
         aspects = None
         if machine_layout.aspects:

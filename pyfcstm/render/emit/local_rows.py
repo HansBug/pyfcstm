@@ -15,7 +15,7 @@ from .action_fields import FIELD
 from .bounded import helpers
 from .indexed import guard_body, require
 from .layout import Unsupported
-from .uniform import factor
+from .uniform import RegionRows, factor
 
 
 class BranchRows:
@@ -203,7 +203,7 @@ class BranchRows:
         else:
             self.put(2, "goto rejected;" if self.guarded else "return 0;")
 
-    def compile(self):
+    def compile(self, events):
         if self.modes:
             from .mode_rows import compile_modes
 
@@ -256,6 +256,7 @@ class BranchRows:
                 1,
                 "if (entering) remaining=@NR@; else { int r; for(r=0;r<@NR@;++r) remaining+=fcx->ctx.regions[r].region_mode!=@MM@_K_POST_CHILD_EXIT; }",
             )
+        regions = RegionRows(self.output)
         for i, r in enumerate(machine_layout.plan.regions):
             self.put(1, f"slot = &fcx->ctx.regions[{i}];")
             self.put(
@@ -273,6 +274,7 @@ class BranchRows:
             self.put(1, "default: return 0;")
             self.put(1, "}")
             self.put(0, f"finished_{i}:;")
+            regions.finish()
         if machine_layout.aspects:
             self.put(1, "if (visited) {")
             for s in reversed(self.shared):
@@ -298,22 +300,23 @@ class BranchRows:
                 self.put(1, "}")
             self.put(1, "return 1;")
         self.put(0, "}")
-        from .event_regions import prefer_scan
+        from .event_regions import plan_scan
 
-        fold = (
-            "force"
-            if len(machine_layout.plan.regions) > 16
-            or prefer_scan(machine_layout, self.poll)
-            else "size"
+        scan = (
+            plan_scan(machine_layout, events)
+            if not self.guarded and not self.done
+            else None
         )
-        body, count = factor("\n".join(self.output), machine_layout, fold)
+        share = len(machine_layout.plan.regions) > 16 or scan is not None
+        body, count = factor(regions, machine_layout, share=share, scan=scan)
         require(len(body) < 350000 and count, "no useful repeated branches")
         features = ["specialized_transition_rows"]
         if self.done:
             features.append("last_exit_undo")
         if self.guarded:
             features.append("entry_undo")
-        return machine_layout.fill(helpers(machine_layout, False, False) + body), dict(
+        code = helpers(machine_layout, False, False) + body
+        details = dict(
             features=features,
             poll_probe="parent" if self.parent_probe else "",
             snapshot=self.guarded,
@@ -323,3 +326,7 @@ class BranchRows:
             undo_fields=self.peak_undo,
             direct_chars=len(body),
         )
+        if regions.scan:
+            code = regions.scan.helper() + code
+            details["region_scan"] = regions.scan.metadata()
+        return machine_layout.fill(code), details

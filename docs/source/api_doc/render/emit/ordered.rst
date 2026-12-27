@@ -12,12 +12,6 @@ CANDIDATES
 .. autodata:: CANDIDATES
 
 
-FLAT\_CYCLE
------------------------------------------------------
-
-.. autodata:: FLAT_CYCLE
-
-
 PLAIN\_SELECT
 -----------------------------------------------------
 
@@ -46,6 +40,12 @@ common
 -----------------------------------------------------
 
 .. autofunction:: common
+
+
+flat\_cycle
+-----------------------------------------------------
+
+.. autofunction:: flat_cycle
 
 
 transactional\_group

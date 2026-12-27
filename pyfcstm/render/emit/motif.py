@@ -1,11 +1,8 @@
 """Compact periodic data in generated controllers, with a bounded integer quotient."""
 
-from functools import lru_cache
-
 from .dense import data_column
 
 
-@lru_cache(maxsize=512)
 def multiplier(width, count):
     # Check every possible index. The range is the length of a static array,
     # and the generated multiplication cannot overflow a 32-bit unsigned long.

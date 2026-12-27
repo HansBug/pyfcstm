@@ -20,7 +20,7 @@ from .indexed import guard_body, require
 from .mixed_units import Groups, cycle_wrapper
 from .ordered import shared_actions
 from .supervisor import Join
-from .uniform import VALID, factor
+from .uniform import VALID, RegionRows, factor
 
 
 class BranchGraph(Groups):
@@ -324,7 +324,7 @@ class BranchGraph(Groups):
                     "if (@P@run_leaf_during(fcx,&fcx->ctx,%d) < 0) return 0;"
                     % self.l.ids[s.path],
                 )
-                self.emit(2, f"goto finished_{i};")
+                self.finish_branch(2, i)
                 continue
             self.emit(2, "if (" + self.predicate(seq[0]) + ") {")
             fields = any(
@@ -373,16 +373,28 @@ class BranchGraph(Groups):
                 self.execute(d, i, t)
             if not done:
                 self.emit(d, "slot->frames[slot->size-1].mode = @MM@_K_ACTIVE;")
-            self.emit(d, f"goto finished_{i};")
+            self.finish_branch(d, i)
             while d > 2:
                 d -= 1
                 self.emit(d, "}")
         self.emit(2, "return -1;")
         return cost
 
+    def finish_branch(self, depth, index):
+        """Flush per-region aspects on every successful path, including a stay."""
+        if self.l.aspects and not self.flat_stages:
+            self.emit(
+                depth,
+                f"if (@P@flush_after(fcx,&fcx->ctx,@NS@ + {index}) < 0) return 0;",
+            )
+        self.emit(depth, f"goto finished_{index};")
+
     def emit_regions(self):
+        regions = RegionRows(self.out)
         for i, r in enumerate(self.l.plan.regions):
             self.emit_unit(i, r)
+            regions.finish()
+        return regions
 
     def emit_unit(self, i, r):
         machine_layout = self.l
@@ -396,24 +408,13 @@ class BranchGraph(Groups):
         cost = 1
         for s in [r] + self.units[i]:
             self.emit(1, "case %d:" % (-1 if s is r else machine_layout.ids[s.path]))
-            mark = len(self.out)
             cost = max(cost, self.branch(i, r, s))
-            if machine_layout.aspects and not self.flat_stages:
-                for j in range(mark, len(self.out)):
-                    line = self.out[j]
-                    if line.strip() == f"goto finished_{i};":
-                        self.out[j] = line.replace(
-                            "goto ",
-                            f"if (@P@flush_after(fcx,&fcx->ctx,@NS@ + {i}) < 0) return 0;\n"
-                            + line[: len(line) - len(line.lstrip())]
-                            + "goto ",
-                        )
         self.max_steps += cost
         self.emit(1, "default: return 0;")
         self.emit(1, "}")
         self.emit(0, f"finished_{i}:;")
 
-    def compile(self):
+    def compile(self, events=None):
         machine_layout = self.l
         if self.conditional:
             self.entry_test()
@@ -478,7 +479,7 @@ class BranchGraph(Groups):
                 f"if (fcx->ctx.main.frames[{depth}].plain_before_pending) fcx->ctx.regions[0].plain_before_pending = 1;",
             )
         self.emit(1, f"fcx->ctx.main.frames[{depth}].plain_before_pending=0;")
-        self.emit_regions()
+        regions = self.emit_regions()
         if len(self.units) > 144:
             # ranges() guarantees one owner, unconditional stable starts, no
             # exit, no during or hook, and at most one inner pseudo per path.
@@ -527,11 +528,22 @@ class BranchGraph(Groups):
             )
             self.emit(1, "return 0;")
         self.emit(0, "}")
-        body, count = (
-            ("\n".join(self.out), self.packed)
-            if hasattr(self, "packed")
-            else factor("\n".join(self.out), machine_layout, "force")
-        )
+        if regions is None:
+            # A fixed nested tree packs subtrees in its own visit order.
+            body, count = "\n".join(self.out), self.packed
+        else:
+            from .event_regions import plan_scan
+
+            scan = None
+            if (
+                self.wait
+                and not self.conditional
+                and not (self.join and self.join.finish)
+            ):
+                scan = plan_scan(
+                    machine_layout, events, guarded=True, metered=self.metered_bank
+                )
+            body, count = factor(regions, machine_layout, scan=scan)
         require(len(body) <= 700000, "local output budget")
         aspects = None
         if machine_layout.aspects:
@@ -551,7 +563,7 @@ class BranchGraph(Groups):
                 plan += " || @P@event_active(fcx, &fcx->ctx, %d)" % event_id
         safe = bool(self.wait or self.replay)
         wrapper = cycle_wrapper(machine_layout, plan, safe, self.wait)
-        return machine_layout.fill(base + body + "\n" + wrapper), dict(
+        details = dict(
             slots=0,
             snapshot=safe,
             guard_restart=bool(self.wait),
@@ -568,7 +580,11 @@ class BranchGraph(Groups):
             steps_bound=self.max_steps,
             runtime_steps=bool(self.metered_bank),
         )
+        if regions is not None and regions.scan:
+            base = regions.scan.helper() + base
+            details["region_scan"] = regions.scan.metadata()
+        return machine_layout.fill(base + body + "\n" + wrapper), details
 
 
-def lower(machine_layout, poll):
-    return BranchGraph(machine_layout, poll).compile()
+def lower(machine_layout, poll, events):
+    return BranchGraph(machine_layout, poll).compile(events)

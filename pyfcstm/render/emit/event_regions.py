@@ -1,11 +1,11 @@
 """Scan local event words in region order for quiet flat banks, without a per-instance worklist."""
 
 from collections import Counter
+from dataclasses import dataclass
+from typing import Tuple
 
 from pyfcstm.dsl import EXIT_STATE
-from pyfcstm.render.c_kernel import iter_action_items
-
-from .layout import replace_one
+from pyfcstm.render.c_kernel import _fill, iter_action_items
 
 
 def ranges(machine_layout):
@@ -76,20 +76,97 @@ def ranges(machine_layout):
     return start, width, common
 
 
-def prefer_scan(machine_layout, poll):
-    """Select the factored loop before expanding either transition rows or macros."""
-    return (
-        not poll
-        and 8 <= len(machine_layout.plan.regions) <= 990
-        and bool(machine_layout.plan.events)
-        and ranges(machine_layout) is not None
+@dataclass(frozen=True)
+class RegionScan:
+    """One event interval per region, plus any events shared by several regions."""
+
+    first: int
+    stride: int
+    shared: Tuple[int, ...]
+    count: int
+    singleton: bool
+    guarded: bool
+    metered: bool
+
+    def _fill(self, template):
+        return _fill(
+            template,
+            {
+                "FIRST": str(self.first),
+                "WIDTH": str(self.stride),
+                "END": str(self.first + self.count * self.stride),
+                "N": str(self.count),
+                "SPAN": str(self.count * self.stride),
+                "CUT": str(max(7, self.count // 4)),
+            },
+        )
+
+    def helper(self):
+        """Locate the next active word without allocating a per-instance worklist."""
+        scan = _WORDS if self.singleton else _WORD
+        bit = "word * stride + shift" if self.singleton else "shift"
+        return self._fill(_HEAD + scan + _fill(_TAIL, {"BIT": bit}))
+
+    def header(self):
+        """Only skip inert regions after a complete first visit and a successful resume."""
+        condition = (
+            " && ".join("!@P@event_active(fcx, &fcx->ctx, %d)" % k for k in self.shared)
+            or "1"
+        )
+        # The restart latch stays set across a failed transient resumption.
+        # Both hot-start entry points clear has_last_inputs.
+        ready = (
+            "fcx->has_last_inputs && !fcx->ctx.after_pending[0]"
+            if self.guarded
+            else "!entering && fcx->has_last_inputs"
+        )
+        if self.metered:
+            # Inert slots cost one step as well. Visit them all if the packet
+            # might not fit in the step budget. A broadcast disables skipping.
+            ready = "fcx->events.count <= %du && " % ((999 - self.count) // 2) + ready
+        selector = _SINGLETON if self.singleton else _SPARSE
+        return self._fill(
+            _fill(_LOOP, {"READY": ready, "SELECT": selector, "CHECK": condition})
+        )
+
+    def metadata(self):
+        """Describe the intervals actually used by the emitted loop."""
+        return dict(first=self.first, stride=self.stride, shared=list(self.shared))
+
+
+def plan_scan(machine_layout, events, *, guarded=False, metered=False):
+    """Prove a stable event-to-region mapping for non-polling event sets."""
+    n = len(machine_layout.plan.regions)
+    if not 8 <= n <= 990 or events not in ("word", "singleton-or-bitset"):
+        return None
+    model = ranges(machine_layout)
+    if model is None:
+        return None
+    first, width, common = model
+    return RegionScan(
+        first,
+        width,
+        tuple(common),
+        n,
+        events == "singleton-or-bitset",
+        guarded,
+        metered,
     )
 
 
-NEXT = r"""static PYFCSTM_GENERATED_UNUSED int @P@next_region(const @T@EventSet *ev, int from)
+_HEAD = r"""static PYFCSTM_GENERATED_UNUSED int @P@next_region(const @T@EventSet *ev, int from)
 {
     unsigned int first = @FIRST@u + (unsigned int)from * @WIDTH@u;
-    unsigned int word, shift;
+"""
+
+_WORD = """    unsigned int shift;
+    unsigned long mask;
+    if (first >= @END@u) return @N@;
+    mask = ev->bitset[0] & (~0ul << first);
+    if (!mask) return @N@;
+"""
+
+_WORDS = """    unsigned int word, shift;
     unsigned long mask;
     const unsigned int stride = @MM@_EVENTSET_WORD_BITS_INTERNAL;
     if (first >= @END@u) return @N@;
@@ -100,56 +177,31 @@ NEXT = r"""static PYFCSTM_GENERATED_UNUSED int @P@next_region(const @T@EventSet 
         if (++word > (@END@u - 1u) / stride) return @N@;
         mask = ev->bitset[word];
     }
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(PYFCSTM_PORTABLE_SCAN)
+"""
+
+_TAIL = """#if (defined(__GNUC__) || defined(__clang__)) && !defined(PYFCSTM_PORTABLE_SCAN)
     shift = (unsigned int)__builtin_ctzl(mask);
 #else
     for (shift = 0u; (mask & 1ul) == 0ul; mask >>= 1) ++shift;
 #endif
-    return (int)((word * stride + shift - @FIRST@u) / @WIDTH@u);
+    return (int)((@BIT@ - @FIRST@u) / @WIDTH@u);
 }
 
 """
 
 
-def accelerate(code, machine_layout, poll, meta):
-    n = len(machine_layout.plan.regions)
-    feature = meta.get("features", [])
-    if not (
-        8 <= n <= 990
-        and meta.get("factored") == n
-        and (not meta.get("snapshot") or meta.get("guard_restart"))
-    ):
-        return code
-    guarded = feature in (["bounded_branch_rows"], ["bounded_branch_macros"])
-    if not guarded and feature not in (
-        ["ordered_units", "immediate_commit"],
-        ["specialized_transition_rows"],
-    ):
-        return code
-    if poll or meta.get("events") not in ("word", "singleton-or-bitset"):
-        return code
-    model = ranges(machine_layout)
-    if model is None:
-        return code
-    first, width, common = model
-    original = f"for (unit = 0; unit < {n}; ++unit) {{"
-    if (
-        code.count(original) != 1
-        or code.count("slot = &fcx->ctx.regions[(0 + ((int)unit) * (1))];") != 1
-    ):
-        return code
-    # Layout conversion clears has_last_inputs on both hot start entry points. Thus
-    # even partial, Done and Waiting starts always get a complete first visit.
-    condition = (
-        " && ".join("!@P@event_active(fcx, &fcx->ctx, %d)" % k for k in common) or "1"
-    )
-    gate = """int stop = @N@;
+_LOOP = """int stop = @N@;
         int sparse = 0;
         unit = 0;
-        if (!entering && fcx->has_last_inputs) {
-"""
-    if meta["events"] == "singleton-or-bitset":
-        gate += """            if (fcx->events.count <= 1u) {
+        if (@READY@) {
+@SELECT@        }
+        for (; unit < stop; ++unit) {
+            if (sparse) {
+                unit = @P@next_region(&fcx->events, unit);
+                if (unit >= stop) break;
+            }"""
+
+_SINGLETON = """            if (fcx->events.count <= 1u) {
                 int id = fcx->events.ids[0];
                 if (id < 0) stop = 0;
                 else if ((unsigned int)(id - @FIRST@) < @SPAN@u) {
@@ -158,69 +210,6 @@ def accelerate(code, machine_layout, poll, meta):
                 }
             } else if (fcx->events.count < @CUT@u && @CHECK@) sparse = 1;
 """
-    else:
-        gate += """            if (@CHECK@) sparse = 1;
-"""
-    gate += """        }
-        for (; unit < stop; ++unit) {
-            if (sparse) {
-                unit = @P@next_region(&fcx->events, unit);
-                if (unit >= stop) break;
-            }"""
 
-    def fill(text):
-        for k, v in dict(
-            FIRST=first,
-            WIDTH=width,
-            END=first + n * width,
-            N=n,
-            CHECK=condition,
-            SPAN=n * width,
-            CUT=max(7, n // 4),
-        ).items():
-            text = text.replace("@" + k + "@", str(v))
-        return machine_layout.fill(text)
-
-    if guarded:
-        # A hot start into an inner node can fail to commit for arbitrarily many
-        # cycles. The restart latch, unlike has_last_inputs, stays set on delta.
-        if (
-            not meta.get("guard_restart")
-            or meta.get("guard_entry")
-            or meta.get("ordered_join")
-        ):
-            return code
-        gate = gate.replace(
-            "!entering && fcx->has_last_inputs",
-            "fcx->has_last_inputs && !fcx->ctx.after_pending[0]",
-        )
-    if meta.get("runtime_steps"):
-        # Omitted inert slots would still charge one step in the interpreter.
-        # Skip slots only when the entire packet provably fits. Shared events
-        # disable the sparse and singleton filters in the existing gate.
-        gate = gate.replace(
-            "fcx->has_last_inputs &&",
-            "fcx->events.count <= %du && fcx->has_last_inputs &&" % ((999 - n) // 2),
-        )
-    # A non-uniform branch must never be skipped. Only a single unconditional
-    # factored loop can be selected during planning.
-    if "defined(PYFCSTM_UNIFORM_REGIONS)" in code:
-        return code
-    meta.update(region_scan=dict(first=first, stride=width, shared=common))
-    # The output buffer pass needs every context reference in the body to
-    # refer to the destination. Scalar event membership has no context reads.
-    helper = NEXT
-    if meta["events"] == "word":
-        helper = (
-            NEXT[: NEXT.index("    unsigned int word, shift;")]
-            + """    unsigned int shift;
-    unsigned long mask;
-    if (first >= @END@u) return @N@;
-    mask = ev->bitset[0] & (~0ul << first);
-    if (!mask) return @N@;
+_SPARSE = """            if (@CHECK@) sparse = 1;
 """
-            + NEXT[NEXT.index("#if (defined") :].replace(
-                "word * stride + shift", "shift"
-            )
-        )
-    return fill(helper) + replace_one(code, original, fill(gate))

@@ -7,12 +7,7 @@ from .bounded import helpers
 from .classify import can_raise
 from .forest import unconditional
 from .indexed import require
-from .ordered import (
-    CANDIDATES,
-    COMPLETING_SELECT,
-    FLAT_CYCLE,
-    PLAIN_SELECT,
-)
+from .ordered import flat_cycle
 
 
 def shape(machine_layout, poll):
@@ -103,22 +98,8 @@ ENTRY = """const @T@RegionInfo *info = &@P@regions_info[region];
 
 
 def trial(machine_layout, owner, done):
-    core = FLAT_CYCLE[: FLAT_CYCLE.index("static int @P@run_cycle(")] + DYNAMIC
-    core = core.replace("@SELECT@", COMPLETING_SELECT if done else PLAIN_SELECT)
-    core = core.replace("@COUNT@", "int remaining=0;" if done else "")
-    core = core.replace(
-        "@PREPARE@",
-        "for (region=0;region<@NR@;++region) remaining+= !@P@region_done(c,region);"
-        if done
-        else "",
-    )
-    start = core.index("int tid = @P@regions_info[region].initial[0];")
-    end = core.index("\n        } else", start)
-    core = core[:start] + ENTRY + core[end:]
-    code = (
-        helpers(machine_layout, True, True)
-        + CANDIDATES
-        + core.replace("@OWNER@", str(machine_layout.ids[owner.path]))
+    code = helpers(machine_layout, True, True) + flat_cycle(
+        machine_layout.ids[owner.path], done, guarded_entry=(ENTRY, DYNAMIC)
     )
     return machine_layout.fill(code), dict(
         snapshot=True,

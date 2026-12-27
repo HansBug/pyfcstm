@@ -1,7 +1,9 @@
 """Factor structurally identical region units by literal columns and typed field offsets."""
 
 import re
+from dataclasses import dataclass
 from itertools import groupby
+from typing import Tuple
 
 from pyfcstm.utils import to_c_identifier
 
@@ -45,7 +47,39 @@ def normal(machine_layout, i, raw):
     return text.rstrip()
 
 
-def portable(columns, machine_layout, start):
+@dataclass(frozen=True)
+class ColumnLoop:
+    """Typed tables and one row, usable with either a loop or an existing index."""
+
+    count: int
+    declarations: Tuple[str, ...]
+    body: Tuple[str, ...]
+
+    def render(self, header=None):
+        """Walk rows in order, optionally using a proven sparse iterator."""
+        if header is None:
+            header = f"for (unit = 0; unit < {self.count}; ++unit) {{"
+        return "\n".join(
+            [
+                "    {",
+                "        int unit;",
+                *self.declarations,
+                "        " + header,
+                *self.body,
+                "        }",
+                "    }",
+            ]
+        )
+
+
+def portable(columns, machine_layout):
+    """Emit the ordered loop when all columns can share typed accesses."""
+    loop = column_loop(columns, machine_layout)
+    return loop.render() if loop else None
+
+
+def column_loop(columns, machine_layout):
+    """Plan matching rows or decline if any access cannot use one type."""
     types = {
         to_c_identifier(n): ("@M@Int" if t.type == "int" else "double")
         for n, t in machine_layout.model.persistent_variables.items()
@@ -117,28 +151,45 @@ def portable(columns, machine_layout, start):
         template = template.replace("@FIELD@", expr, 1)
     if "@NUM@" in template or "@FIELD@" in template:
         raise ValueError("column shift")
-    code = ["    {", "        int unit;"]
+    declarations = []
     if previous:
-        code += [
+        declarations += [
             "        typedef char fields_fit[(sizeof(@M@Vars) < 65536u) ? 1 : -1];",
             "        (void)sizeof(fields_fit);",
         ]
-    code.extend(x.strip("\n") for x in definitions)
-    code += ["        for (unit = 0; unit < %d; ++unit) {" % len(columns)]
-    code.extend("        " + row for row in template.splitlines())
-    code += ["        }", "    }"]
-    return "\n".join(code)
+    declarations.extend(x.strip("\n") for x in definitions)
+    return ColumnLoop(
+        len(columns),
+        tuple(declarations),
+        tuple("        " + row for row in template.splitlines()),
+    )
 
 
-def factor(compiled, machine_layout, policy):
-    marker = "    slot = &fcx->ctx.regions[0];"
-    first = compiled.index(marker)
-    begin = first
+class RegionRows:
+    """Keep the source order and boundaries supplied by a region emitter."""
+
+    def __init__(self, lines):
+        self.lines = lines
+        self.start = len(lines)
+        self.blocks = []
+        self.scan = None
+
+    def finish(self):
+        """Seal the current region before the emitter starts a sibling or epilogue."""
+        self.blocks.append("\n".join(self.lines[self.start :]))
+        del self.lines[self.start :]
+
+    def assemble(self, body):
+        """Place the chosen rows between the original prologue and epilogue."""
+        return "\n".join([*self.lines[: self.start], body, *self.lines[self.start :]])
+
+
+def factor(regions, machine_layout, *, share=True, scan=None):
+    """Share compatible row bodies without changing their visit order."""
+    if len(regions.blocks) != len(machine_layout.plan.regions):
+        raise ValueError("expected one block per region")
     groups = []
-    for i in range(len(machine_layout.plan.regions)):
-        label = f"finished_{i}:;"
-        end = compiled.index(label, begin) + len(label)
-        raw = compiled[begin:end].strip("\n")
+    for i, raw in enumerate(regions.blocks):
         text = normal(machine_layout, i, raw)
         shape = (
             LITERAL.sub("@NUM@", MEMBER.sub("@FIELD@", text))
@@ -148,31 +199,36 @@ def factor(compiled, machine_layout, policy):
         if shape and (not machine_layout.plain_columns):
             shape = REAL.sub("@REAL@", shape)
         groups.append((i, raw, text, shape))
-        begin = end
     woven = interleave(groups, machine_layout)
-    if woven and len(woven) < 0.7 * (begin - first):
-        return compiled[:first] + woven + compiled[begin:], len(groups)
+    if woven and len(woven) < 0.7 * (sum(map(len, regions.blocks)) + len(groups) - 1):
+        return regions.assemble(woven), len(groups)
     result = []
     count = 0
     for pattern, batch in groupby(groups, key=lambda p: p[3]):
         rows = list(batch)
         raw = "\n".join(t[1] for t in rows)
-        compressed = None
+        loop = None
         if pattern and len(rows) >= 4:
-            compressed = portable([t[2] for t in rows], machine_layout, rows[0][0])
-        if compressed is None:
+            loop = column_loop([t[2] for t in rows], machine_layout)
+        if loop is None:
             result.append(raw)
             continue
+        # emitters supply the slot for region i as the first literal in
+        # block i. Only one full, unconditional loop has unit == region.
+        if share and scan is not None and loop.count == len(groups):
+            regions.scan = scan
+            return regions.assemble(loop.render(scan.header())), loop.count
+        compressed = loop.render()
         count += len(rows)
         local = (
-            policy in ("local_fields", "size")
+            not share
             and len(raw) <= 96 * 1024
             and any(
                 len(set(column)) == len(rows)
                 for column in zip(*(MEMBER.findall(row[2]) for row in rows))
             )
         )
-        if policy == "size" or local:
+        if not share:
             # Default to the shared loop on microcontrollers. Even a modest
             # expansion of a live branch can exceed the remaining flash.
             condition = (
@@ -193,7 +249,7 @@ def factor(compiled, machine_layout, policy):
             ]
         else:
             result.append(compressed)
-    return compiled[:first] + "\n".join(result) + compiled[begin:], count
+    return regions.assemble("\n".join(result)), count
 
 
 def interleave(groups, machine_layout):
@@ -224,16 +280,14 @@ def interleave(groups, machine_layout):
         "            switch (" + kind + ") {",
     ]
     for i, columns in enumerate(by_shape.values()):
-        packed = portable(columns, machine_layout, 0)
+        packed = column_loop(columns, machine_layout)
         if not packed:
             return None
-        rows = packed.splitlines()
-        start = next(j for j, z in enumerate(rows) if "for (unit = 0;" in z)
         out.extend(
             [
                 "            case %d: {" % i,
-                *rows[2:start],
-                *rows[start + 1 : -2],
+                *packed.declarations,
+                *packed.body,
                 "                break;",
                 "            }",
             ]

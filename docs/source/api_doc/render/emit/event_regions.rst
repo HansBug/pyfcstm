@@ -6,10 +6,11 @@ pyfcstm.render.emit.event\_regions
 .. automodule:: pyfcstm.render.emit.event_regions
 
 
-NEXT
+RegionScan
 -----------------------------------------------------
 
-.. autodata:: NEXT
+.. autoclass:: RegionScan
+    :members: helper,header,metadata,first,stride,shared,count,singleton,guarded,metered
 
 
 ranges
@@ -18,13 +19,7 @@ ranges
 .. autofunction:: ranges
 
 
-prefer\_scan
+plan\_scan
 -----------------------------------------------------
 
-.. autofunction:: prefer_scan
-
-
-accelerate
------------------------------------------------------
-
-.. autofunction:: accelerate
+.. autofunction:: plan_scan

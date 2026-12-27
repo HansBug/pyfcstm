@@ -1,0 +1,166 @@
+"""Observable order and rollback when dispatching events to parallel regions."""
+
+from contextlib import closing
+
+import pytest
+
+from ._utils import build_c_runtime
+
+
+pytestmark = pytest.mark.unittest
+
+
+def _annunciator(count):
+    source = [
+        'input int signal;',
+        'param int limit = 10;',
+        'output int alarm_count = 0;',
+        'output int audit = 0;',
+        'state Panel { event Reset; [*] -> Armed;',
+    ]
+    for index in range(count):
+        source.append(f'event Alarm{index}; event Ack{index};')
+    source.append('state Armed {')
+    for index in range(count):
+        source.append(f'''
+            region Detector{index} {{
+                [*] -> Idle;
+                state Idle;
+                state Latched;
+                Idle -> Latched : /Alarm{index} + [signal + alarm_count >= limit] effect {{
+                    alarm_count = alarm_count + 1;
+                    audit = (audit * 3 + {index}) % 251;
+                }}
+                Latched -> Idle : /Ack{index} effect {{
+                    alarm_count = alarm_count - 1;
+                    audit = (audit * 5 + {index}) % 251;
+                }}
+                Latched -> Idle : /Reset effect {{
+                    alarm_count = alarm_count - 1;
+                    audit = (audit * 7 + 1) % 251;
+                }}
+            }}''')
+    return '\n'.join(source + ['} }'])
+
+
+@pytest.mark.parametrize('compact', [False, True], ids=['ordinary', 'compact'])
+@pytest.mark.parametrize('count', [12, 35], ids=['one_word', 'several_words'])
+def test_private_alarms_and_a_shared_reset_preserve_row_priority(compact, count):
+    final = count - 1
+    with closing(build_c_runtime(_annunciator(count), compact=compact)) as runtime:
+        def tick(signal, *events):
+            runtime.cycle(['Panel.' + name for name in events], inputs={'signal': signal})
+            assert not runtime.last_cycle_was_delta
+
+        tick(12)
+        initial = runtime.configuration
+        tick(12, f'Alarm{final}', 'Alarm2', 'Alarm2', 'Alarm0')
+        assert runtime.vars == {'alarm_count': 3, 'audit': (2 * 3 + final) % 251}
+        saved = runtime.configuration
+        values = runtime.vars
+        assert saved.count('Latched') == 3
+        tick(12)
+        assert runtime.configuration == saved
+        # The global event must be tested on every live detector. A local
+        # acknowledgement wins on detector 2, even when listed second.
+        tick(12, 'Reset', 'Ack2')
+        audit = ((values['audit'] * 7 + 1) * 5 + 2) * 7 + 1
+        assert runtime.vars == {'alarm_count': 0, 'audit': audit % 251}
+        assert runtime.configuration == initial
+        runtime.hot_start(saved, values, {'limit': 20})
+        tick(17, 'Ack0', 'Alarm1')
+        # Detector 1 observes the earlier write by detector 0 and rejects.
+        assert runtime.vars == {'alarm_count': 2, 'audit': values['audit'] * 5 % 251}
+        assert runtime.configuration.count('Latched') == 2
+        tick(18, 'Alarm1')
+        assert runtime.vars['alarm_count'] == 3
+        tick(18, 'Reset')
+        assert runtime.configuration == initial
+
+
+@pytest.mark.parametrize('compact', [False, True], ids=['ordinary', 'compact'])
+def test_failed_guarded_region_entry_discards_sibling_writes(compact):
+    source = '''
+        input int ready;
+        def int trace = 0;
+        state Station {
+            [*] -> Idle;
+            state Idle { during { trace = trace + 1; } }
+            Idle -> Running effect { trace = trace + 10; }
+            state Running {
+                region Motor {
+                    [*] -> On effect { trace = trace + 100; }
+                    state On;
+                }
+                region Interlock {
+                    [*] -> Secured : if [ready == 1] effect { trace = trace + 1000; }
+                    [*] -> Manual : if [ready == 2] effect { trace = trace + 2000; }
+                    state Secured;
+                    state Manual;
+                }
+            }
+        }
+    '''
+    with closing(build_c_runtime(source, compact=compact)) as runtime:
+        for _ in range(3):
+            runtime.cycle(inputs={'ready': 0})
+            assert runtime.configuration == 'Station.Idle'
+        assert runtime.vars['trace'] == 3
+        runtime.cycle(inputs={'ready': 2})
+        assert 'Manual' in runtime.configuration
+        assert runtime.vars['trace'] == 2113
+
+
+TRANSFER = '''
+    input int request;
+    def int trace = 0;
+    state Transfer {
+        [*] -> Sending;
+        state Sending {
+            region Header {
+                [*] -> Busy;
+                state Busy;
+                Busy -> [*] effect { trace = trace + 1; }
+            }
+            region Payload {
+                [*] -> Busy;
+                state Busy { during { trace = trace + 10; } }
+                Busy -> [*] effect { trace = trace + 100; }
+            }
+        }
+        pseudo state Accepted;
+        state Done { enter { trace = trace + 1000; } }
+        state Retried;
+        Sending -> Accepted effect { trace = trace + 10000; }
+        Accepted -> Done : if [request == 1];
+        Sending -> Retried : if [request == 2];
+        Done -> Sending;
+        Retried -> Sending;
+    }
+'''
+
+
+@pytest.mark.parametrize('compact', [False, True], ids=['ordinary', 'compact'])
+def test_last_exit_requires_a_viable_continuation(compact):
+    both = 'Transfer.Sending{Header: Busy, Payload: Busy}'
+    last = 'Transfer.Sending{Header: [done], Payload: Busy}'
+    with closing(build_c_runtime(TRANSFER, compact=compact)) as runtime:
+        def tick(request, expected, trace, delta=False):
+            runtime.cycle(inputs={'request': request})
+            assert runtime.configuration == expected
+            assert runtime.vars == {'trace': trace}
+            assert runtime.last_cycle_was_delta == delta
+
+        tick(0, both, 10)
+        # The header may finish. Payload must stay active while neither
+        # continuation succeeds, without committing its attempted exit.
+        tick(0, last, 21)
+        tick(1, 'Transfer.Done', 11121)
+        tick(0, both, 11131)
+        # The first guard fails. Continue to the second owner transition.
+        tick(2, 'Transfer.Retried', 11232)
+        runtime.hot_start(last, {'trace': 21})
+        tick(2, 'Transfer.Retried', 121)
+        runtime.hot_start('Transfer.Accepted', {'trace': 7})
+        tick(0, 'Transfer.Accepted', 7, delta=True)
+        tick(1, 'Transfer.Done', 1007)

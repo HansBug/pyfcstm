@@ -30,7 +30,7 @@ class Selection:
         return self.implementation == "checked"
 
 
-def _regional_candidates(layout, compact):
+def _regional_candidates(layout, compact, events):
     from .conditional_errors import lower as checked_rows
     from .forest import lower_forest
     from .gated import lower as guarded_entry
@@ -47,7 +47,7 @@ def _regional_candidates(layout, compact):
     if layout.root.regions:
         yield "fixed owners", lower_forest
     else:
-        yield "branch rows", lambda model, poll: BranchRows(model, poll).compile()
+        yield "branch rows", lambda model, poll: BranchRows(model, poll).compile(events)
     yield "ordered group", lower_group
     if not layout.root.regions:
         yield "controller modes", lower_modes
@@ -56,7 +56,7 @@ def _regional_candidates(layout, compact):
         yield "fixed subtrees", lower_forest
     yield "fallible rows", checked_rows
     yield "local groups", local_groups
-    yield "branch graph", local_graph
+    yield "branch graph", lambda model, poll: local_graph(model, poll, events)
     yield "nested groups", nested_groups
     yield "regional dispatch", lambda model, poll: regional(model, poll, compact)
 
@@ -88,7 +88,6 @@ def choose(layout, poll, compact):
     loop and depth checks even if compact storage was requested.
     """
     from .checkpoint_search import plan_search
-    from .event_regions import accelerate
     from .indexed import lower
 
     rejected = []
@@ -104,7 +103,7 @@ def choose(layout, poll, compact):
     ranking = ranked_source(layout)
     event_code, events = tune_events(layout, poll, ranking)
     candidates = (
-        _regional_candidates(layout, compact)
+        _regional_candidates(layout, compact, events)
         if layout.plan.regions
         else _sequential_candidates(layout, poll, ranking)
     )
@@ -137,5 +136,4 @@ def choose(layout, poll, compact):
                 track_region_stack=bool(plan.advance_window),
             )
     facts.update(events=events, compact=False)
-    engine = accelerate(engine, layout, poll, facts)
     return Selection(name, tuple(rejected), event_code, engine, facts)

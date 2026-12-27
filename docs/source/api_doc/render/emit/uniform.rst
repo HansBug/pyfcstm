@@ -36,6 +36,20 @@ TEMP
 .. autodata:: TEMP
 
 
+ColumnLoop
+-----------------------------------------------------
+
+.. autoclass:: ColumnLoop
+    :members: render,count,declarations,body
+
+
+RegionRows
+-----------------------------------------------------
+
+.. autoclass:: RegionRows
+    :members: __init__,finish,assemble
+
+
 normal
 -----------------------------------------------------
 
@@ -46,6 +60,12 @@ portable
 -----------------------------------------------------
 
 .. autofunction:: portable
+
+
+column\_loop
+-----------------------------------------------------
+
+.. autofunction:: column_loop
 
 
 factor

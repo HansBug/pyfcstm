@@ -103,6 +103,61 @@
 
 每个内置模板都会生成 ``README.md`` 和 ``README_zh.md``。这些文件由模型生成，应视为该生成机器的具体集成契约。它们提供本通用参考无法完全预知的名称和编号：类名、C 前缀、钩子名、事件编号、状态编号、热启动例子和目标构建片段。
 
+.. _sec-reference-template-storage-zh:
+
+存储布局与规范化模型文本
+-------------------------
+
+随包模板在 ``config.yaml`` 的 ``globals`` 下提供所需的默认值。请使用 YAML 布尔值。带引号的 ``"false"`` 是字符串，渲染时会报错。下列设置与生成程序的编译选项各自独立。
+
+.. list-table:: 模板副本中的生成选项
+   :header-rows: 1
+   :widths: 29 18 53
+
+   * - 选项
+     - 默认值
+     - 效果
+   * - ``compact_storage``
+     - ``false``
+     - ``c``\ 、\ ``c_poll``\ 、\ ``cpp`` 和 ``cpp_poll`` 默认预留普通工作区。设为 ``true`` 请求紧凑布局（compact storage），固定容量并按需省去槽位或快照。无法证明搜索上界时保留普通布局。Python 模板没有这个选项。
+   * - ``embed_dsl_source``
+     - ``true``
+     - 五套模板都保留规范化模型全文和模型说明。设为 ``false`` 时，C 内核的 ``<Prefix>_dsl_source()`` 或 Python 类的 ``DSL_SOURCE`` 返回空字符串，省略模型说明块。名称和错误消息仍可能暴露模型信息。
+
+C 导出文本包含非 ASCII 字符时使用 UTF-8 编码。导出内容来自解析后的模型，书写格式和语法糖可能与输入文件不同。两套 C++ 模板随配套的 C 内核提供此导出接口。
+
+.. list-table:: 按需求选取配置
+   :header-rows: 1
+   :widths: 30 70
+
+   * - 需求
+     - 设置与效果
+   * - 观察转换或调整容量
+     - 保持两个默认值。普通头文件的容量允许覆盖，编译仿真使用同一份内置 C 生成物。
+   * - 在小设备上保留模型文本
+     - 只把 ``compact_storage`` 改成 ``true``\ 。头文件把 ``<PREFIX>_TRAIL_CAPACITY`` 固定为零表示实际采用紧凑布局。若两个容量都在 ``#ifndef`` 下提供默认值，表示已回退到普通布局。
+   * - 保留普通布局，省略全文
+     - 只把 ``embed_dsl_source`` 改成 ``false``\ 。Python 也能这样关闭导出。
+   * - 同时请求两项裁剪
+     - 两项均改为与默认值相反的值。即使回退到普通搜索工作区，导出仍为空。
+
+**构建兼容性。** 紧凑头文件禁止预定义容量宏或 ``PYFCSTM_OBSERVE_TRANSITION``\ 。会提前检查表达式的模型还禁止 ``PYFCSTM_EXPRESSION_ERROR``\ 。遇到以 ``Use the ordinary template`` 开头的诊断，请改用普通布局重新生成并全量编译，包括 C++ 封装、库和应用。始终使用配套的头文件、源码和编译选项。持久化时把配置、全部持久变量和参数一起保存，不要保存实例的私有字节。
+
+.. list-table:: 独立的原生编译宏，默认均未定义
+   :header-rows: 1
+   :widths: 43 57
+
+   * - 编译宏
+     - 效果和使用边界
+   * - ``PYFCSTM_GENERATED_NO_HEAP``
+     - 移除 C 的分配和释放接口。回调、标准库及最终链接镜像仍需单独检查。
+   * - ``PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT``
+     - 移除配置文本解析和格式化，缩减诊断文本。仍可按配置值查询和恢复。模型全文导出单独由 ``embed_dsl_source`` 控制。
+   * - ``PYFCSTM_GENERATED_STATIC_DIAGNOSTICS``
+     - 在定长缓冲区中格式化运行时诊断。当诊断需要 ``%.15g`` 且目标平台的 ``double`` 精度不足时，编译报 ``Requires IEEE-754 binary64``\ 。请核实目标的二进制接口和舍入模式。使用标准库格式化无法提高运算精度。
+
+请在目标平台检查 ``sizeof``\ ，核算静态内存和初始化、执行、恢复时的栈峰值，并为其他任务和中断嵌套留出余量。实例缩小后的代码体积和最慢周期延迟仍要实测。配置来源是 ``templates/*/config.yaml`` 和 ``pyfcstm/render/emit/``\ 。公开生成与下游验证见 ``test/template/test_template_options.py`` 和 ``test/template/test_generated_transactions.py``\ 。完整操作见 :ref:`sec-generation-compact-zh`\ ，配置错误见 :doc:`/reference/template_config/index_zh`\ 。
+
 .. _sec-reference-builtin-templates-regions-zh:
 
 含区域的模型
@@ -419,6 +474,8 @@ C 家族运行时
 
 * ``c``：``<Prefix>_cycle(machine, event_ids, count)`` 与 ``<Prefix>_cycle_with_inputs(machine, event_ids, count, &inputs)``；``cpp``：``cycle()``、``cycle(event_id)``、``cycle(ids, count)`` 与 ``cycle_with_inputs(inputs, ids, count)``；
 * ``c_poll``：``<Prefix>_set_event_checks(machine, &checks, user_data)`` 配一张 ``<Prefix>EventChecks`` 表（每个事件一个 ``check_<event>`` 函数，对本模型用 ``CONTROLLERMACHINE_EVENT_CHECKS_INIT`` 初始化，即大写的类型名，不带分隔符），再用 ``<Prefix>_cycle(machine)`` 与 ``<Prefix>_cycle_with_inputs(machine, &inputs)``；``cpp_poll``：``set_event_checks`` 与 ``cycle_with_inputs(inputs)``。检查函数拿到的 ``<Prefix>EventContext`` 有 ``event_id`` 和 ``vars``；不含区域的模型还有 ``current_state_id``，含区域的模型没有它。
+
+下表和覆盖容量的操作仅适用于普通布局。
 
 .. list-table:: C 家族生成运行时的容量宏
    :header-rows: 1

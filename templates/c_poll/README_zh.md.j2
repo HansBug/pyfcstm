@@ -11,7 +11,7 @@
 
 **生成文件：**通过 `machine.h` 公开函数接入应用。`machine.c` 是生成的实现文件。`README.md` 提供对应英文指南。状态机类型是不透明（opaque）的静态定长存储：只能通过下列函数读取它。{% if model.has_regions %}此模型声明了区域（region），因此没有唯一的当前状态，请用配置值读取它的位置。{% else %}此模型没有声明区域，因此它的位置始终是唯一的当前状态。{% endif %}依次阅读[快速开始](#quick-start)、[接入说明](#integration)、[恢复](#recovery)、[配置值](#configuration)和[编译](#build)。
 
-{% if compact_storage is sameas true %}**端侧构建**  已请求紧凑布局。请以配套的 `machine.h` 为准。若需逐转换观察、修改搜索容量或使用受限的错误回调，请在模板配置中把 `compact_storage` 改为 `false` 后重新生成并全量编译。下文容量覆盖说明只适用于普通布局。
+{% if compact_storage is sameas true %}**端侧构建**  已请求紧凑布局。生成时如果无法确定搜索上界，就会保留普通布局。请按[容量宏](#capacity)一节核对配套头文件。
 
 {% endif %}<a id="quick-start"></a>
 
@@ -290,11 +290,11 @@ printf("round trip equal = %d\n", memcmp(&parsed, &current, sizeof(parsed)) == 0
 
 初始化和周期入口成功返回 1，失败返回 0，失败后立即读取 `last_error()`。采样、验证或执行错误不会提交持久值和 `last_inputs`；修正原因后可重试，届时重新采样。外部读取、日志和动作副作用无法撤销。成功的 Delta 周期保持持久状态，同时发布本拍输入快照。
 
-决定整个周期的预先搜索忠实移植自仿真器，限制也相同：嵌套深度 64、组嵌套 64 和 1000 步。周期失败时，`last_error()` 会给出下列类别之一：
+候选的后续路径可能失败时，内核会先试探。嵌套深度和组嵌套上限均为 64，搜索步数上限为 1000。周期失败时请查看 `last_error()`。
 
 | 消息开头 | 原因 | 处理方式 |
 | --- | --- | --- |
-| `Speculative search exceeded the capacity safety limit` | 搜索所需空间超过 `{{ a }}_ARENA_CAPACITY`（配置数或工作项数）或 `{{ a }}_TRAIL_CAPACITY`（嵌套检查数）；消息会点名对应的宏 | 在所有编译单元把被点名的宏定义成更大的值，见[容量宏](#capacity) |
+| `Speculative search exceeded the capacity safety limit` | 搜索所需空间超过 `{{ a }}_ARENA_CAPACITY`（配置数或工作项数）或 `{{ a }}_TRAIL_CAPACITY`（嵌套检查数）；消息会点名对应的宏 | 按[容量宏](#capacity)核实布局，再在普通布局中调大相应的值 |
 | `Speculative DFS exceeded the structural stack-depth safety limit`、`Group initialization nested deeper than the structural safety limit` 或 `Speculative DFS exceeded the step safety limit` | 模型的嵌套，或伪状态与转换的链，超出了仿真器固定的限制 | 这些限制不可配置；请去掉模型中无界的链 |
 | `Cannot reach a stoppable state in the same cycle; suspected loop.` | 经过伪状态或重新进入的闭环永远到不了周期可以停下的状态；这是错误，不是 Delta 周期 | 增加通向可停叶状态的退出、能终止的守卫，或把驱动退出与重新进入的事件分开 |
 | `Invalid event id`、`Machine is not initialized` 或 `Invalid state id` | 调用本身有误 | 修正调用方 |
@@ -429,18 +429,29 @@ if (machine == NULL) {
 
 ### 容量宏
 
-状态机的私有存储是静态预留的，因此不需要堆。`machine.h` 中的两个公开宏决定它的大小，默认值适合此模型：
+{% if compact_storage is sameas true %}若 `machine.h` 中的 `{{ a }}_TRAIL_CAPACITY` 为固定的 `0`，本次生成采用紧凑布局。此时 `{{ a }}_ARENA_CAPACITY` 也是固定值。头文件会拒绝覆盖容量或启用 `PYFCSTM_OBSERVE_TRANSITION`，某些模型还会拒绝 `PYFCSTM_EXPRESSION_ERROR`。若要使用这些功能，请在模板的 `config.yaml` 中将 `compact_storage` 设为 `false`，重新生成并全量编译。若头文件用 `#ifndef` 为两个容量提供默认值，则本次保留了普通布局。
+{% else %}状态机的私有存储是静态预留的，因此不需要堆。`machine.h` 中的两个公开宏决定它的大小，默认值适合此模型：
 
 | 宏 | 限制对象 | 何时调大 |
 | --- | --- | --- |
 | `{{ a }}_ARENA_CAPACITY` | 一个周期的一次决策可以检查多少个配置（及待处理工作项） | 周期因 `Speculative search exceeded the capacity safety limit` 失败，且消息点名了此宏 |
 | `{{ a }}_TRAIL_CAPACITY` | 最多可嵌套多少层检查 | 同一失败消息点名了此宏 |
 
-`{{ a }}_STORAGE_BYTES` 由这两个宏推导。由于状态机的大小依赖它们，修改后的值必须对 `machine.c` 和所有包含 `machine.h` 的源文件保持一致，例如通过编译器选项；不一致会让两侧得到不同的状态机大小。能容纳在默认值内的模型无需修改，低于模型所需的值会让周期以上述消息失败，而不会产生错误行为。 一个状态机对象的大小就是 `{{ a }}_STORAGE_BYTES` 字节，并随模型的状态数与区域数增长（约 400 个状态的模型会达到数兆字节），所以大模型的状态机应放在静态存储或堆上而不是栈上，放置前先查看 `sizeof`。 一次进入多层嵌套的区域所有者时，每一层都要计算两遍，所以首次进入这样一条嵌套链的那个周期，耗时会随层数翻倍：10 层约 0.04 秒，12 层约 0.5 秒，之后的周期不受影响。
+`{{ a }}_STORAGE_BYTES` 取决于这两个容量。若需调整，请让内核、应用及所有包含生成头文件的编译单元使用相同的值。下面的数值仅用来演示传参方式。实际项目应根据错误消息和目标内存预算选值。
 
 ```bash
 cc -std=c99 -D{{ a }}_ARENA_CAPACITY=480 -D{{ a }}_TRAIL_CAPACITY=96 -Wall -Wextra -pedantic -O2 machine.c app.c -lm -o app
 ```
+{% endif %}
+每次重新生成后都要用配套的头文件和源码全量编译。用 `sizeof` 检查目标上的实例大小。保存位置、全部持久变量和参数，切勿把私有存储的原始字节当作存档。核算静态内存时还要留出初始化、周期执行、恢复和中断嵌套所需的栈。回调引起的外设操作无法随内部状态回滚。
+
+| 各编译单元统一定义的宏 | 作用及边界 |
+| --- | --- |
+| `PYFCSTM_GENERATED_NO_HEAP` | 移除 C 的分配和释放接口。应用、回调与标准库仍需单独检查。 |
+| `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` | 移除配置文本的解析和格式化，缩减错误文本。仍可读写完整配置值。 |
+| `PYFCSTM_GENERATED_STATIC_DIAGNOSTICS` | 用定长缓冲区格式化运行时诊断。需要 `%.15g` 时要求 `double` 支持 IEEE 754 双精度，否则编译失败。 |
+
+要单独移除规范化模型全文和相关说明，请在生成前将 `embed_dsl_source` 设为 `false`。这不会隐藏接口名和错误消息。
 
 ### 单命令 C 构建
 

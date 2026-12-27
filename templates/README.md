@@ -101,6 +101,14 @@ Target-language-specific helpers should be loaded by the owning template through
 
 When a new `config.yaml` key is added in code, update this handbook, the affected template-level README files, and the structure checks together.
 
+### Execution and storage planning
+
+All five templates import generation helpers from `pyfcstm.render.emit` through `globals` in `config.yaml`. One `StateMachineCodeRenderer.render()` call writes the complete output set. Scope planning to the current model and file. Keep it independent of cross-model caches, extra caller context and postprocessing.
+
+- `embed_dsl_source` defaults to `true`. Setting it to `false` drops the canonical export and related documentation. The accessor remains and yields an empty string. Identifiers and diagnostics remain visible.
+- `compact_storage` defaults to `false` in the four native targets. Setting it to `true` permits reducing the instance workspace when search bounds are known. Otherwise the ordinary layout remains. Use YAML booleans. Python does not read this setting.
+- Use ordinary storage for compiled simulation and transition observation. Regenerate matching headers and sources and rebuild all users after changing layouts. Refresh assets with `make tpl`, then run `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`. See the full semantic and toolchain commands below.
+
 ### Declaring model features
 
 A template is written for one execution model. `features: [region]` states that the template renders models that declare regions (ordered parallel regions inside a state). A template that does not declare it is refused for such a model before anything is written: `pyfcstm generate` fails with `generate with built-in template '<name>' does not support region models yet.` for a built-in template, or names the template directory for `-t`, with diagnostic code `E_UNSUPPORTED_FEATURE`. A model without regions is rendered whatever the declaration, so a template that does not declare `region` keeps its current behaviour and its generated output does not change.
@@ -232,13 +240,13 @@ The four C-family templates (`c`, `c_poll`, `cpp`, `cpp_poll`) declare `features
 | --- | --- | --- |
 | The machine type exposed frame, stack and scratch members | `<M>` is opaque: an alignment member plus `unsigned char _private[<MACRO>_STORAGE_BYTES]` | Read a machine only through the public functions; storage stays caller-owned and heap-free |
 | `<MACRO>_MAX_STACK_DEPTH` and `<MACRO>_MAX_DFS_STEPS` | Removed | The simulator limits (nesting depth 64, group nesting 64, 1000 steps) are fixed and not configurable |
-| No capacity macros | `<MACRO>_ARENA_CAPACITY`, `<MACRO>_TRAIL_CAPACITY` and the derived `<MACRO>_STORAGE_BYTES` | Defaults suit the model; override before including `machine.h` with the same value in every translation unit. A search that exceeds a capacity fails with a `capacity safety limit` message naming the macro |
+| No capacity macros | `<MACRO>_ARENA_CAPACITY`, `<MACRO>_TRAIL_CAPACITY` and the derived `<MACRO>_STORAGE_BYTES` | In ordinary storage, override before including `machine.h` with the same value in every translation unit. A search that exceeds a capacity fails with a `capacity safety limit` message naming the macro |
 | Position readable only as one current state | `<M>Configuration`, `<M>_get_configuration`, `<M>_hot_start_at`, `<M>_hot_start_at_with_parameters` and the `<M>_configuration_region_status` / `_is_active` / `_leaves` / `_validate` queries | `<M>_configuration_format` / `_parse` read and write the simulator's text form and can be removed with `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` |
 | `<M>_current_state_id`, `_current_state_path` and `_current_state_name` always generated | Generated only for models without regions | A model with regions (refused by these templates before) has no single current state: capture with `get_configuration`, restore with `hot_start_at`. The plain `hot_start` still accepts one state outside every region |
 | A closed loop through pseudo states ended in a Delta cycle | The cycle fails with a `suspected loop` error | Add an exit, a terminating guard or separate the events |
-| Internal layout of generated `machine.c` | Specialized per model by `pyfcstm/render/c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
+| Internal layout of generated `machine.c` | Specialized per model by `pyfcstm/render/emit/`, `c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
 
-The behavior of models without regions is unchanged apart from these rows.
+Mixed integer and floating-point comparisons preserve the integer operand beyond the exact-integer range of a binary64 value. Recheck guards near 2⁵³ when migrating older generated code.
 
 ## Source context contract
 

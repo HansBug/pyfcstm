@@ -116,6 +116,96 @@ contract for that generated machine. They provide names and ids that cannot be
 fully known in this generic reference: class names, C prefixes, hook names,
 event ids, state ids, hot-start examples, and target build snippets.
 
+.. _sec-reference-template-storage:
+
+Storage and canonical model text
+--------------------------------
+
+These settings are required by the shipped template files. Each copy supplies
+the defaults below in ``config.yaml`` under ``globals``. The values are YAML
+booleans. Quoted strings such as ``"false"`` fail during rendering. The
+settings are independent of the generated program's build flags.
+
+.. list-table:: Generation settings in a private template copy
+   :header-rows: 1
+   :widths: 29 18 53
+
+   * - Setting
+     - Default
+     - Effect
+   * - ``compact_storage``
+     - ``false``
+     - ``c``, ``c_poll``, ``cpp`` and ``cpp_poll`` reserve the ordinary
+       workspace. ``true`` requests fixed bounds and may omit unused slots or
+       a snapshot. A search without a proven bound keeps the ordinary layout.
+       The Python template has no such setting.
+   * - ``embed_dsl_source``
+     - ``true``
+     - All five keep the canonical export and model documentation. With
+       ``false``, the C core's ``<Prefix>_dsl_source()`` or the Python class's
+       ``DSL_SOURCE`` yields an empty string. Model documentation blocks are
+       omitted. Names and diagnostic text can still identify the model.
+
+The C export uses UTF-8 for non-ASCII text. The export describes the parsed
+model, so it need not reproduce the original formatting or syntactic sugar.
+The two C++ targets ship the C export with their matching C core.
+
+.. list-table:: Choosing a generation profile
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Requirement
+     - Settings and resulting contract
+   * - Observe transitions or change limits
+     - Keep both defaults. The ordinary header supplies overridable capacities.
+       Compiled simulation uses this same built-in C output.
+   * - Keep model text on a small device
+     - Set only ``compact_storage`` to ``true``. A fixed
+       ``<PREFIX>_TRAIL_CAPACITY`` of zero identifies a compact header.
+       ``#ifndef`` defaults for both capacities indicate ordinary fallback.
+   * - Keep the ordinary layout without the model export
+     - Set only ``embed_dsl_source`` to ``false``. This also works for Python.
+   * - Request both reductions
+     - Set both values to their non-default settings. A fallback preserves
+       ordinary search storage and the export stays empty.
+
+**Build compatibility.** A compact header rejects predefined capacity macros
+and ``PYFCSTM_OBSERVE_TRANSITION``. Where an expression check can run ahead of
+execution it also rejects ``PYFCSTM_EXPRESSION_ERROR``. The diagnostic starts
+with ``Use the ordinary template``. Regenerate with ordinary storage and rebuild
+all translation units, including the C++ wrapper, libraries and application.
+Always use matching headers, sources and flags. A machine's private bytes are
+unsuitable as a persistent checkpoint. Save its configuration, persistent
+variables and parameters together.
+
+.. list-table:: Independent native build definitions, off unless defined
+   :header-rows: 1
+   :widths: 43 57
+
+   * - Definition
+     - Effect and remaining obligations
+   * - ``PYFCSTM_GENERATED_NO_HEAP``
+     - Removes the C allocation and release helpers. Check callbacks, standard
+       libraries and the final linked image separately.
+   * - ``PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT``
+     - Removes configuration parsing and formatting and reduces diagnostic text.
+       Value-based queries and restoration remain available. Model export follows
+       ``embed_dsl_source`` independently.
+   * - ``PYFCSTM_GENERATED_STATIC_DIAGNOSTICS``
+     - Uses a fixed-buffer diagnostic writer. If a diagnostic needs ``%.15g``,
+       a target with insufficient ``double`` precision fails with ``Requires
+       IEEE-754 binary64``. Verify the ABI and rounding mode. Using library
+       formatting does not increase arithmetic precision.
+
+Inspect ``sizeof`` on the target and budget static memory plus peak stack during
+initialization, execution and restoration. Include application tasks and nested
+interrupts. A smaller instance alone says little about code size or worst-case
+latency. The options come from ``templates/*/config.yaml`` and
+``pyfcstm/render/emit/``. Public generation and consumer checks are in
+``test/template/test_template_options.py`` and
+``test/template/test_generated_transactions.py``. See :ref:`sec-generation-compact`
+for a complete example and :doc:`/reference/template_config/index` for errors.
+
 .. _sec-reference-builtin-templates-regions:
 
 Models with regions
@@ -481,6 +571,8 @@ Two rules differ between ``c`` / ``cpp`` and ``c_poll`` / ``cpp_poll``:
   The ``<Prefix>EventContext`` of a check has ``event_id`` and ``vars``; for a
   model without regions it also has ``current_state_id``, which does not exist
   for a model with regions.
+
+The following table and capacity overrides apply to ordinary storage only.
 
 .. list-table:: Capacity macros of the generated C-family runtime
    :header-rows: 1

@@ -103,6 +103,14 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 当代码新增 `config.yaml` key 时，必须同时更新本手册、受影响的单模板 README 和结构检查。
 
+### 执行与存储规划
+
+五套模板都通过 `config.yaml` 的 `globals` 导入 `pyfcstm.render.emit` 下的生成函数。一次 `StateMachineCodeRenderer.render()` 直接输出一整套可用文件。保持规划局限在当前模型和文件内，不要依赖跨模型缓存、额外的调用上下文或生成后的改写。
+
+- `embed_dsl_source` 默认为 `true`。设为 `false` 会省去规范化的模型全文和相关说明，保留返回空字符串的接口、标识符和运行时诊断。
+- 四套原生模板的 `compact_storage` 默认为 `false`。设为 `true` 时，能证明搜索上界的模型可裁剪实例工作区，其余保留普通布局。只接受 YAML 布尔值。Python 不读取这个选项。
+- 编译仿真和逐转换观察使用普通布局。更改布局后要重新生成配套头源并全量编译。用 `make tpl` 更新内置包，再运行 `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`。语义和工具链全套命令见下文。
+
 ### 严格 config keys 和声明式条目形式
 
 空的 `config.yaml` 会被视为一个空 mapping。未知 top-level key 会直接报错，而不是被静默忽略，这样配置拼写错误会在对应模板目录附近暴露。
@@ -224,13 +232,13 @@ C/C++ 生成指南必须在相关用法和构建说明中讲清集成边界。�
 | --- | --- | --- |
 | 状态机类型公开帧、栈和临时存储成员 | `<M>` 是不透明类型：一个对齐成员加上 `unsigned char _private[<MACRO>_STORAGE_BYTES]` | 只通过公开函数读取状态机；存储仍由调用方拥有，不使用堆 |
 | `<MACRO>_MAX_STACK_DEPTH` 与 `<MACRO>_MAX_DFS_STEPS` | 已删除 | 仿真器的限制（嵌套深度 64、组嵌套 64、1000 步）固定不变，不可配置 |
-| 没有容量宏 | `<MACRO>_ARENA_CAPACITY`、`<MACRO>_TRAIL_CAPACITY` 以及由它们推导的 `<MACRO>_STORAGE_BYTES` | 默认值适合模型；在包含 `machine.h` 之前覆盖，并在所有编译单元使用相同的值。搜索超出容量时以点名对应宏的 `capacity safety limit` 消息失败 |
+| 没有容量宏 | `<MACRO>_ARENA_CAPACITY`、`<MACRO>_TRAIL_CAPACITY` 以及由它们推导的 `<MACRO>_STORAGE_BYTES` | 普通布局允许在包含 `machine.h` 之前覆盖，并在所有编译单元使用相同的值。搜索超出容量时以点名对应宏的 `capacity safety limit` 消息失败 |
 | 位置只能读成唯一的当前状态 | `<M>Configuration`、`<M>_get_configuration`、`<M>_hot_start_at`、`<M>_hot_start_at_with_parameters`，以及 `<M>_configuration_region_status` / `_is_active` / `_leaves` / `_validate` 查询 | `<M>_configuration_format` / `_parse` 读写仿真器的文本形式，可用 `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` 去掉 |
 | `<M>_current_state_id`、`_current_state_path`、`_current_state_name` 总是生成 | 只为不含区域的模型生成 | 含区域的模型（这些模板此前会拒绝它）没有唯一的当前状态：用 `get_configuration` 获取，用 `hot_start_at` 恢复；普通的 `hot_start` 仍接受一个位于所有区域之外的状态 |
 | 经过伪状态的闭环以 Delta 周期结束 | 周期以 `suspected loop` 错误失败 | 增加退出、能终止的守卫，或把驱动事件分开 |
-| 生成的 `machine.c` 的内部布局 | 由 `pyfcstm/render/c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
+| 生成的 `machine.c` 的内部布局 | 由 `pyfcstm/render/emit/`、`c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
 
-除上表之外，不含区域的模型行为不变。
+混合整数和浮点数比较会保留超出双精度浮点连续精确整数范围的整数操作数。迁移旧代码时请复核 2⁵³ 附近的守卫。
 
 ## Source context contract
 

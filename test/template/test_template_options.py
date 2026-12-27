@@ -235,3 +235,16 @@ def test_disabling_export_omits_canonical_and_inline_documentation(tmp_path, tar
                     "README_zh.md",
                 ):
                     assert (marker in path.read_text(encoding="utf-8")) is embed, path
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", _NATIVE)
+@pytest.mark.parametrize("compact", [False, True])
+def test_generated_build_recipes_match_selected_storage(tmp_path, target, compact):
+    output, _ = render_machine(tmp_path, target, _COUNTER, compact_storage=compact)
+    for name in ("README.md", "README_zh.md"):
+        guide = (output / name).read_text(encoding="utf-8")
+        assert ("-DCOUNTER_MACHINE_ARENA_CAPACITY=" in guide) is not compact
+        assert "PYFCSTM_GENERATED_STATIC_DIAGNOSTICS" in guide
+        assert "PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT" in guide
+        assert "PYFCSTM_GENERATED_NO_HEAP" in guide

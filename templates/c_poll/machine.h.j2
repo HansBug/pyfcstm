@@ -81,13 +81,15 @@ typedef unsigned long long PYFCSTM_GENERATED_UINT64;
  * Bytes a machine reserves for its private state. The structure behind them
  * is not part of this header: read a machine only through the functions below.
  *
- * The size grows with two capacities: how many configurations one decision of
+{% if plan.compact %} * The model has fixed search bounds. To customize capacities or observe
+ * transitions, regenerate with compact_storage disabled and rebuild all users.
+{% else %} * The size grows with two capacities: how many configurations one decision of
  * a cycle may examine, and how many checks may be nested. The defaults suit the
  * model. A cycle that exceeds one of them fails with a message naming the macro;
  * to raise it, define the macro to the same value in every translation unit that
  * includes this header (for example with a compiler flag), because the size of a
  * machine depends on it.
- */
+{% endif %} */
 {% set MM = machine_macro_name(model) %}
 {% if plan.compact %}
 /* This specialized layout requires the matching generated header in every translation unit. */

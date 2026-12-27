@@ -696,6 +696,26 @@ The built-in templates exercise the same contract:
   files; their ``ignores`` list also names ``config.yaml`` redundantly, which is
   harmless because the renderer already skips the actual config file.
 
+Two settings in the built-in templates are literal YAML booleans under
+``globals``. Keep the other entries in the extracted file. This is a fragment
+of the four C-family configurations.
+
+.. code-block:: yaml
+
+   globals:
+     compact_storage: false
+     embed_dsl_source: true
+
+The Python template uses only ``embed_dsl_source``. The template loads its
+planner with ``type: import`` from ``pyfcstm.render.emit``. The renderer does
+not define either option for unrelated templates. At the top level these names
+are unknown keys. Under ``globals``, a quoted ``"false"`` or the number ``1``
+causes a ``TypeError`` during rendering with ``compact_storage must be a YAML
+boolean`` or ``embed_dsl_source must be a YAML boolean``. Use unquoted ``true``
+or ``false`` and regenerate in a clean directory. See
+:ref:`sec-reference-template-storage` for target behavior and
+:ref:`sec-generation-compact` for a working copy.
+
 Legal and illegal examples
 --------------------------
 

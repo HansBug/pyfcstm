@@ -7,7 +7,7 @@ This guide is for changing the `c_poll` template. Downstream integration belongs
 | Template source | Maintainer role | Generated output |
 | --- | --- | --- |
 | `machine.h.j2` | Public C integration surface template, including event-check types; opaque machine type, capacity macros, configuration and hot-start declarations | `machine.h` |
-| `machine.c.j2` | Variable-role and event-check glue; embeds the per-model kernel from `pyfcstm/render/c_kernel*.py` and `c_configuration.py` | `machine.c` |
+| `machine.c.j2` | Variable-role and event-check glue; embeds the per-model kernel from `pyfcstm/render/emit/` and the C kernel helpers | `machine.c` |
 | `README.md.j2` | English generated-output guide | `README.md` |
 | `README_zh.md.j2` | Chinese generated-output guide | `README_zh.md` |
 | `config.yaml` | Renderer configuration, C statement rendering, helper names, and ignore rules | Not copied |
@@ -22,7 +22,7 @@ Generation-time helpers run inside pyfcstm; generated programs must remain self-
 | Role API or lifecycle behavior | Runtime source, generated guide/API tables, role tests and semantic alignment |
 | Expression/getter emission | `../../pyfcstm/render/c_runtime.py`, explicit imports in `config.yaml`, C and poll runtimes, both wrappers |
 | Input/parameter identifiers | `readonly_value_identifier`; declarations, getters, providers, README examples and ABI tests |
-| Execution kernel, configuration type or capacity macros | `../../pyfcstm/render/c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py`, both C templates' `machine.h.j2` / `machine.c.j2`, both wrappers, the generated guides, `test/render/test_c_kernel.py`, `test/render/test_c_configuration.py` and the region/alignment tests |
+| Execution kernel, configuration type or capacity macros | `../../pyfcstm/render/emit/`, `c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py`, both C templates' `machine.h.j2` / `machine.c.j2`, both wrappers, the generated guides, `test/render/test_c_kernel.py`, `test/render/test_c_configuration.py` and the region/alignment tests |
 | Shared native behavior | Update `c` and `c_poll` consistently; changes also affect the `cpp` and `cpp_poll` wrappers |
 
 ## Runtime contracts
@@ -46,19 +46,20 @@ Event checks differ from numeric input readers: they are lazy, their first resul
 
 ## Specialized kernel
 
-The execution core in `machine.c` is not written in the template: it is emitted for each model by three generators under `../../pyfcstm/render/`, imported by name in `config.yaml`. `machine.c.j2` only keeps the variable-role glue (initialization options, input sampling, hot-start entry points) and calls `render_c_kernel_types`, `render_c_configuration_source` and `render_c_kernel_code`; `machine.h.j2` calls `render_c_storage_macros` and `render_c_configuration_header`.
+`config.yaml` registers `pyfcstm.render.emit.native.NativePlan` under `globals`. `machine.c.j2` and `machine.h.j2` independently derive matching layouts from the same model. Each emits its own declarations, interface or implementation directly. Keep `compact_storage: false` and `embed_dsl_source: true` as defaults.
 
-| Generator | Owns |
+| Generator | Responsibilities |
 | --- | --- |
-| `c_kernel.py` | The per-model plan: state, region, action and event tables, hook rows, capacity defaults and `..._STORAGE_BYTES`, the private machine type and the hook glue |
-| `c_kernel_engine.py` | The model-independent engine text with `@...@` placeholders: cycle execution and the speculative search on a fixed arena |
-| `c_configuration.py` | The `Configuration` type, region queries, validator and the text formatter and parser |
+| `emit/layout.py`, `emit/selection.py` | Order transitions and events and record rejection reasons. Retain checked search if bounds cannot be proved. |
+| `emit/bounded.py`, `emit/transaction.py` | Preserve trials and rollback for uncertain continuations. Keep the observed order of guards, action hooks and event callbacks. |
+| `emit/storage.py`, `emit/catalog.py` | Plan compact members, slots and size. Retain complete tables if a column cannot be mapped. |
+| `c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py` | Ordinary capacities, base types, checked search, position values, validation and text APIs. |
 
-Invariants to preserve:
+Preserve the following invariants.
 
-- **Simulator alignment.** The engine follows `SimulationRuntime` method by method, including its limits (nesting depth 64, group nesting 64, 1000 steps) and its refusal of a pseudo-state loop as an error rather than a Delta cycle. A change to simulator semantics changes the engine, the shared fixtures and the differential check together.
+- **Simulator alignment.** The generated code must match the behavior of `SimulationRuntime`, including its limits (nesting depth 64, group nesting 64, 1000 steps) and its refusal of a pseudo-state loop as an error rather than a Delta cycle. A change to simulator semantics changes the engine, the shared fixtures and the differential check together.
 - **Text form.** The configuration text is byte-identical to the simulator's own (`pyfcstm/model/configuration.py`); change both sides and their tests in one edit.
-- **Static memory.** All search state lives inside the machine; capacities are the public macros `..._ARENA_CAPACITY` and `..._TRAIL_CAPACITY`. The `extra_bytes` expression passed to `render_c_storage_macros` in `machine.h.j2` must cover the template's own private members passed to `render_c_kernel_types` in `machine.c.j2`; a compile-time `PrivFits` assertion fails the build otherwise. Adding a private member means updating both.
+- **Static storage.** Ordinary storage uses `render_c_storage_macros` and supports transition observation. Maintain the compact bounds together with the `PrivFits` compile-time assertion. Test both layouts, full fallback and both parameterized restart paths.
 - **Opaque machine.** The header exposes only an alignment member and `_private[...]`; never document or test against internal fields.
 - **Region models.** `current_state_id`, `current_state_path` and `current_state_name` are generated only when `not model.has_regions`; the generated guides, wrappers and tests must follow that condition.
 - **Guide tables.** The guides take events, abstract actions and action ids from `event_paths`, `hook_rows` and `action_rows`, which include region-declared items. Do not rebuild those lists by scanning `state.events` or state action lists: they miss events and actions declared on a region.

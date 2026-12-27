@@ -168,6 +168,57 @@ Where logic should live
 
    Core renderer components and extension points.
 
+How a template preserves a failed choice
+----------------------------------------
+
+``StateMachineCodeRenderer.render()`` walks the template directory once. Each
+built-in uses ordinary ``globals`` imports to plan the parts it emits. The C
+header and source compute the same bounds independently from the same model
+and settings. Both C++ wrappers reuse that C core. The Python template selects
+cycle methods and the variables a block may write. Planning is local to a
+rendered file, so the caller needs no cache or extra context.
+
+Consider the polling case in ``test/template/test_generated_transactions.py``.
+From ``Idle``, ``Attempt`` leads to a pseudo state ``Test`` and increments
+``n`` by one. Two event checks there can return to ``Idle``, adding 10 or 20.
+The fallback from ``Idle`` adds 100. The table shows why accepting the first
+edge immediately would give the wrong result.
+
+.. list-table:: Values visible to polling callbacks in successive cycles
+   :header-rows: 1
+   :widths: 22 42 36
+
+   * - Starting point
+     - Checks in observed order
+     - Outcome
+   * - ``Idle``, ``n = 0``
+     - ``Attempt(0)`` succeeds. ``Last(1)`` and ``First(1)`` both fail.
+     - Discard the trial and commit the fallback from zero. ``n = 100``.
+   * - ``Idle``, ``n = 100``
+     - ``Attempt(100)``, ``Last(101)`` and ``First(101)`` all succeed.
+     - The first declared continuation wins. ``n = 111``.
+
+Here the search pushes siblings in reverse order and visits the first declared
+one first. Each event answer is reused for the cycle. Reordering checks,
+publishing a partial write, or calling an action hook in a rejected trial
+would be observable. A guard error is a failure, so the fallback is never a
+way to hide division by zero. External I/O that a callback already performed
+cannot be rolled back.
+
+A direct step is possible when the target is known to be stable and the
+remaining actions preserve the same errors and observations. An uncertain
+continuation still needs a trial. A blocked hot start may need to retry across
+several Delta cycles. Both state and configuration restoration must carry the
+same parameters and retain that retry until progress is possible. A successful
+Delta publishes the new input snapshot while holding the committed variables.
+Python readers holding an earlier ``vars`` view keep their original values.
+
+Storage follows those decisions. A known bound lets a compact machine omit
+unused search slots. Cyclic or unbounded cases can keep the full workspace.
+Observation in compiled simulation needs the ordinary representation for
+recording transitions and rolling back a failed publication. See
+:ref:`sec-reference-template-storage` for the exact restrictions.
+
 Evidence boundary
 -----------------
 
@@ -464,10 +515,10 @@ that runs (including the expansion of forced declarations), the region and state
 tables, and the kernel that executes them. It needs no installed ``pyfcstm``
 package, and its size grows with the model.
 
-**C family.** ``c``, ``c_poll``, ``cpp`` and ``cpp_poll`` generate a kernel that
-reserves its memory statically. The memory is part of the machine structure
-(``_private[...STORAGE_BYTES]``), so nothing is allocated while a cycle runs.
-Two capacities size it, and they are derived from the model:
+**C family.** ``c``, ``c_poll``, ``cpp`` and ``cpp_poll`` reserve the search
+workspace in the machine structure (``_private[...STORAGE_BYTES]``). The
+following example uses ordinary storage. The header derives two capacities
+from the model.
 
 .. code-block:: console
 
@@ -519,21 +570,18 @@ across template versions.
    #define LINE_MACHINE_TRAIL_CAPACITY 44
    ...
 
-A cycle that needs more than the capacity fails with a message that names the
-macro. It does not misbehave silently. To raise a capacity, define the same value
-for ``machine.c`` and every file that includes ``machine.h``, because the size of
-a machine depends on it. Two consequences to plan around, both stated in the
-generated README: the size of one machine grows with the number of states and
-regions, so a machine of a large model belongs in static storage and not on the
-stack; and entering a chain of nested owners at once costs time that doubles with
-every nested level on the first cycle that enters the chain.
+When a cycle exceeds a capacity, the error names the macro to raise. Define
+it identically for ``machine.c`` and every file including ``machine.h`` to
+keep the machine size consistent. Check ``sizeof`` on the target before placing
+large instances. Nested owners may require repeated trials during entry, so
+measure cold entry and steady cycles separately.
 
-"No heap" needs one qualification. The kernel itself needs none. The convenience
-functions ``create`` and ``destroy`` use ``calloc`` and ``free`` unless
-``PYFCSTM_GENERATED_NO_HEAP`` is defined, which removes them; a program that owns
-its machine object, as the run below does, never needs them. The ``cpp`` and
-``cpp_poll`` templates wrap the C kernel, and this page ran only ``c`` for the
-evidence below.
+The kernel uses reserved workspace. The convenience functions ``create`` and
+``destroy`` use ``calloc`` and ``free``. Define ``PYFCSTM_GENERATED_NO_HEAP``
+to remove the heap helpers and provide your own instance. Check diagnostic
+formatting, callbacks and linked libraries separately. The ``cpp`` and
+``cpp_poll`` templates wrap the C kernel. The native example below runs only
+``c``.
 
 One position vocabulary across the simulator and the generated runtimes
 -----------------------------------------------------------------------

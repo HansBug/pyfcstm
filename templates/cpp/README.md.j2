@@ -11,7 +11,7 @@ This directory contains a self-contained C++98 wrapper with a C99 execution core
 
 **Generated files:** Use `machine.hpp` and `MachineWrapper` for integration. `machine.c` and `machine.cpp` are generated implementation files. This guide and `README_zh.md` describe the same API. The native machine type behind the wrapper is opaque statically sized storage: read it only through the wrapper. {% if model.has_regions %}This model declares regions, so it has no single current state; read its position as a configuration value.{% else %}This model declares no regions, so its position is always one current state.{% endif %} Follow [Quick Start](#quick-start), then [Integration](#integration), [Recovery](#recovery), [Configuration values](#configuration) and [Build](#build).
 
-{% if compact_storage is sameas true %}**Embedded builds**  Compact storage was requested. The matching generated header defines the limits. For transition observers, custom capacities or restricted expression callbacks, set `compact_storage` to `false` before generating and rebuilding all translation units. Capacity override instructions apply only to ordinary storage.
+{% if compact_storage is sameas true %}**Embedded builds**  You requested compact storage. If generation could not establish a search bound, the ordinary layout remains in use. Check the matching header as described under [Capacity macros](#capacity).
 
 {% endif %}<a id="quick-start"></a>
 
@@ -278,11 +278,11 @@ printf("round trip equal = %d\n", memcmp(&parsed, &current, sizeof(parsed)) == 0
 
 Initialization and cycle return 1 on success and 0 on failure; inspect `last_error()` immediately after failure. A C++ constructor reports failure through `last_error()` instead of throwing. Sampling/validation/execution errors do not commit persistent values or `last_inputs`. Fix the cause and retry a cycle; it acquires fresh input. External reads, logs and action side effects are not rolled back. A successful Delta cycle holds persistent state and publishes its input snapshot.
 
-The search that decides one whole cycle before it runs is a faithful port of the simulator's, with the same limits: nesting depth 64, group nesting 64 and 1000 steps. A failed cycle reports one of these categories in `last_error()`:
+The kernel checks uncertain continuations before committing. The limits are 64 levels of nesting, 64 nested groups and 1000 search steps. Inspect `last_error()` after a failed cycle.
 
 | Message starts with | Cause | What to do |
 | --- | --- | --- |
-| `Speculative search exceeded the capacity safety limit` | The search needed more room than `{{ a }}_ARENA_CAPACITY` (configurations or work items) or `{{ a }}_TRAIL_CAPACITY` (nested checks); the message names the macro | Define the named macro to a larger value everywhere; see [Capacity macros](#capacity) |
+| `Speculative search exceeded the capacity safety limit` | The search needed more room than `{{ a }}_ARENA_CAPACITY` (configurations or work items) or `{{ a }}_TRAIL_CAPACITY` (nested checks); the message names the macro | Check the layout under [Capacity macros](#capacity) and raise the named limit with ordinary storage |
 | `Speculative DFS exceeded the structural stack-depth safety limit`, `Group initialization nested deeper than the structural safety limit` or `Speculative DFS exceeded the step safety limit` | The model nests, or chains pseudo states and transitions, beyond the fixed simulator limits | These limits are not configurable; remove the unbounded chain from the model |
 | `Cannot reach a stoppable state in the same cycle; suspected loop.` | A closed loop through pseudo states or re-entry never reaches a state where the cycle can stop; this is an error, not a Delta cycle | Add an exit to a stoppable leaf, a terminating guard, or separate the events that drive exit and re-entry |
 | `Invalid event id`, `Machine is not initialized` or `Invalid state id` | The call itself is wrong | Fix the caller |
@@ -378,14 +378,15 @@ This template is marked experimental. Validate the generated wrapper with your t
 
 ### Capacity macros
 
-The machine reserves its private storage statically, so no heap is needed. Two public macros in `machine.h` (included by `machine.hpp`) size it, and their defaults suit this model:
+{% if compact_storage is sameas true %}A fixed `{{ a }}_TRAIL_CAPACITY` of `0` in `machine.h` identifies compact storage. `{{ a }}_ARENA_CAPACITY` is then fixed too. The header rejects capacity overrides and `PYFCSTM_OBSERVE_TRANSITION`. Some models also reject `PYFCSTM_EXPRESSION_ERROR`. For these features set `compact_storage` to `false` in the template's `config.yaml`, regenerate and rebuild all consumers. If the header gives both capacities defaults under `#ifndef`, the model kept ordinary storage.
+{% else %}The machine reserves its private storage statically, so no heap is needed. Two public macros in `machine.h` (included by `machine.hpp`) size it, and their defaults suit this model:
 
 | Macro | Bounds | Raise it when |
 | --- | --- | --- |
 | `{{ a }}_ARENA_CAPACITY` | How many configurations (and pending work items) one decision of a cycle may examine | A cycle fails with `Speculative search exceeded the capacity safety limit` and the message names this macro |
 | `{{ a }}_TRAIL_CAPACITY` | How many checks may be nested | The same failure names this macro |
 
-`{{ a }}_STORAGE_BYTES` is derived from both. Because the size of a machine depends on them, define a changed value identically for `machine.c`, `machine.cpp` and every source file that includes `machine.hpp`, for example with a compiler flag; a mismatch gives the two sides different machine sizes. A model that fits its defaults never needs this, and a value below what the model needs makes a cycle fail with the message above instead of misbehaving. The size of one machine is `{{ a }}_STORAGE_BYTES` bytes and grows with the number of states and regions of the model (a model with about 400 states reaches several megabytes), so keep a machine of a large model in static storage or on the heap instead of on the stack, and read `sizeof` before you place it. Entering several nested levels of region owners at once evaluates each level twice, so the first cycle that enters a chain of nested owners takes time that doubles with every level: about 0.04 s at 10 levels and 0.5 s at 12 levels, and later cycles are not affected.
+`{{ a }}_STORAGE_BYTES` depends on both limits. Use identical values in the core, application and every translation unit that includes a generated header. The numbers below illustrate the build flags. Choose values for your own failure message and target memory budget.
 
 ```bash
 gcc -std=c99 -D{{ a }}_ARENA_CAPACITY=480 -D{{ a }}_TRAIL_CAPACITY=96 -Wall -Wextra -pedantic -O2 -c machine.c -o machine.o
@@ -393,6 +394,16 @@ g++ -std=c++98 -D{{ a }}_ARENA_CAPACITY=480 -D{{ a }}_TRAIL_CAPACITY=96 -fno-exc
 g++ -std=c++98 -D{{ a }}_ARENA_CAPACITY=480 -D{{ a }}_TRAIL_CAPACITY=96 -fno-exceptions -fno-rtti -Wall -Wextra -pedantic -O2 -c app.cpp -o app.o
 g++ machine.o machine_cpp.o app.o -lm -o app
 ```
+{% endif %}
+After regenerating, rebuild all consumers with the matching headers and sources. Check `sizeof` on the target. Persist the position, all persistent variables and parameters. Never persist private storage bytes. Budget stack for initialization, cycles, recovery and nested interrupts in addition to static memory. Internal rollback cannot undo device I/O from a callback.
+
+| Macro to define consistently | Effect and limit |
+| --- | --- |
+| `PYFCSTM_GENERATED_NO_HEAP` | Removes C allocation and release helpers. Check the application, callbacks and linked libraries separately. |
+| `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` | Omits configuration parsing and formatting and reduces diagnostic text. Complete configuration values still work. |
+| `PYFCSTM_GENERATED_STATIC_DIAGNOSTICS` | Formats runtime diagnostics in fixed storage. When `%.15g` is needed, compilation requires IEEE 754 binary64 `double`. |
+
+To omit the canonical model export and related documentation independently, set `embed_dsl_source` to `false` before generating. Identifiers and diagnostics remain visible.
 
 ### Single-command C++ Wrapper Builds
 

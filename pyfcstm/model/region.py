@@ -1051,7 +1051,7 @@ class Region(AstExportable):
             }
         """
         from .model import State
-        from .imports import _mark_generated_combo_pseudo_node
+        from .imports import _mark_generated_combo_pseudo_nodes
 
         children = [state.to_ast_node() for state in self.substates.values()]
         node = dsl_nodes.RegionDefinition(
@@ -1062,7 +1062,12 @@ class Region(AstExportable):
             during_aspects=[action.to_ast_node() for action in self.on_during_aspects],
             doc=self.doc,
         )
-        for state, child in zip(self.substates.values(), children):
-            if state.is_pseudo and state.is_combo_relay:
-                _mark_generated_combo_pseudo_node(child, node)
+        _mark_generated_combo_pseudo_nodes(
+            node,
+            (
+                child
+                for state, child in zip(self.substates.values(), children)
+                if state.is_pseudo and state.is_combo_relay
+            ),
+        )
         return node

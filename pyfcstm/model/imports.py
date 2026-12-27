@@ -56,7 +56,7 @@ import os
 import re
 import weakref
 from dataclasses import asdict, dataclass, fields, is_dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 from antlr4 import InputStream
 
@@ -89,6 +89,7 @@ _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_IDS: Set[int] = set()
 _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_REFS: Dict[int, Any] = {}
 _TRUSTED_GENERATED_COMBO_OWNER_NODE_REFS: Dict[int, Any] = {}
 _TRUSTED_GENERATED_COMBO_TRANSITION_NODE_REFS: Dict[int, Any] = {}
+_ComboOwner = Union[dsl_nodes.StateDefinition, dsl_nodes.RegionDefinition]
 
 
 def _ast_node_fingerprint(value: Any) -> Tuple[Any, ...]:
@@ -135,7 +136,7 @@ def _forget_generated_combo_owner_node(node_id: int) -> None:
     _TRUSTED_GENERATED_COMBO_OWNER_NODE_REFS.pop(node_id, None)
 
 
-def _mark_generated_combo_owner_node(node: dsl_nodes.StateDefinition) -> None:
+def _mark_generated_combo_owner_node(node: _ComboOwner) -> None:
     """Mark an exported combo owner AST node as trusted in this process."""
     node_id = id(node)
     _TRUSTED_GENERATED_COMBO_OWNER_NODE_REFS[node_id] = (
@@ -147,9 +148,7 @@ def _mark_generated_combo_owner_node(node: dsl_nodes.StateDefinition) -> None:
     )
 
 
-def _is_trusted_generated_combo_owner_node(
-    node: dsl_nodes.StateDefinition,
-) -> bool:
+def _is_trusted_generated_combo_owner_node(node: _ComboOwner) -> bool:
     """Return whether ``node`` is an unchanged process-local combo owner."""
     node_id = id(node)
     item = _TRUSTED_GENERATED_COMBO_OWNER_NODE_REFS.get(node_id)
@@ -165,27 +164,34 @@ def _forget_generated_combo_pseudo_node(node_id: int) -> None:
     _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_REFS.pop(node_id, None)
 
 
-def _mark_generated_combo_pseudo_node(
-    node: dsl_nodes.StateDefinition,
-    owner_node: dsl_nodes.StateDefinition,
+def _mark_generated_combo_pseudo_nodes(
+    owner_node: _ComboOwner,
+    nodes: Iterable[dsl_nodes.StateDefinition],
 ) -> None:
-    """Mark an exported combo pseudo AST node as trusted in this process."""
-    node_id = id(node)
-    _mark_generated_combo_owner_node(owner_node)
-    _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_IDS.add(node_id)
-    _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_REFS[node_id] = (
-        weakref.ref(
-            node,
-            lambda _ref, node_id=node_id: _forget_generated_combo_pseudo_node(node_id),
-        ),
-        _ast_node_fingerprint(node),
-        id(owner_node),
-    )
+    """Register the generated relays of one fully constructed AST owner.
+
+    The owner fingerprint walks all siblings. Compute it once per export,
+    only if a relay exists. Each relay still has its own identity, lifetime
+    and fingerprint, and reads verify the owner's current contents afresh.
+    """
+    for index, node in enumerate(nodes):
+        if index == 0:
+            _mark_generated_combo_owner_node(owner_node)
+        node_id = id(node)
+        _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_IDS.add(node_id)
+        _TRUSTED_GENERATED_COMBO_PSEUDO_NODE_REFS[node_id] = (
+            weakref.ref(
+                node,
+                lambda _ref, node_id=node_id: _forget_generated_combo_pseudo_node(node_id),
+            ),
+            _ast_node_fingerprint(node),
+            id(owner_node),
+        )
 
 
 def _is_trusted_generated_combo_pseudo_node(
     node: dsl_nodes.StateDefinition,
-    owner_node: dsl_nodes.StateDefinition,
+    owner_node: _ComboOwner,
 ) -> bool:
     """Return whether ``node`` is a process-local trusted combo pseudo export."""
     node_id = id(node)
@@ -425,11 +431,14 @@ def _clone_ast_node(node):
             if metadata is not None:
                 _mark_generated_combo_transition_node(cloned, metadata)
         if isinstance(node, (dsl_nodes.StateDefinition, dsl_nodes.RegionDefinition)):
-            for original_substate, cloned_substate in zip(
-                node.substates, cloned.substates
-            ):
-                if _is_trusted_generated_combo_pseudo_node(original_substate, node):
-                    _mark_generated_combo_pseudo_node(cloned_substate, cloned)
+            _mark_generated_combo_pseudo_nodes(
+                cloned,
+                (
+                    child
+                    for original, child in zip(node.substates, cloned.substates)
+                    if _is_trusted_generated_combo_pseudo_node(original, node)
+                ),
+            )
         return cloned
     else:
         return node

@@ -107,7 +107,7 @@ All five templates import generation helpers from `pyfcstm.render.emit` through 
 
 - `embed_dsl_source` defaults to `true`. Setting it to `false` drops the canonical export and related documentation. The accessor remains and yields an empty string. Identifiers and diagnostics remain visible.
 - `compact_storage` defaults to `false` in the four native targets. Setting it to `true` permits reducing the instance workspace when search bounds are known. Otherwise the ordinary layout remains. Use YAML booleans. Python does not read this setting.
-- Use ordinary storage for compiled simulation and transition observation. Regenerate matching headers and sources and rebuild all users after changing layouts. Refresh assets with `make tpl`, then run `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`. See the full semantic and toolchain commands below.
+- Use ordinary storage for compiled simulation and transition observation. Regenerate matching headers and sources and rebuild all users after changing layouts. Refresh assets with `make tpl`, then run `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/test_numeric_operands.py test/template/python/test_transaction.py`. See the full semantic and toolchain commands below.
 
 ### Declaring model features
 

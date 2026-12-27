@@ -99,6 +99,25 @@ static PYFCSTM_GENERATED_UNUSED @T@Number @P@number_abs(@T@Number x)
 }
 """
 
+_SHIFT_LEFT = """
+static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 @P@number_shift_left(
+    PYFCSTM_GENERATED_INT64 value, PYFCSTM_GENERATED_INT64 count)
+{
+    if (count >= 64) return 0;
+    return (PYFCSTM_GENERATED_INT64)((PYFCSTM_GENERATED_UINT64)value << count);
+}
+"""
+
+_SHIFT_RIGHT = """
+static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 @P@number_shift_right(
+    PYFCSTM_GENERATED_INT64 value, PYFCSTM_GENERATED_INT64 count)
+{
+    if (count >= 64) return value < 0 ? -1 : 0;
+    if (value >= 0) return value >> count;
+    return -1 - ((-1 - value) >> count);
+}
+"""
+
 
 def numeric_helpers(layout, sections):
     """Emit only the local numeric operations referenced by the selected bodies."""
@@ -116,6 +135,10 @@ def numeric_helpers(layout, sections):
         parts.append(_ABSOLUTE)
     if called("number_power"):
         parts.append(_POWER)
+    if called("number_shift_left"):
+        parts.append(_SHIFT_LEFT)
+    if called("number_shift_right"):
+        parts.append(_SHIFT_RIGHT)
     for name in ("ceil", "floor", "round", "trunc"):
         if called("number_" + name):
             parts.append(

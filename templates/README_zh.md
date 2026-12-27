@@ -109,7 +109,7 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 - `embed_dsl_source` 默认为 `true`。设为 `false` 会省去规范化的模型全文和相关说明，保留返回空字符串的接口、标识符和运行时诊断。
 - 四套原生模板的 `compact_storage` 默认为 `false`。设为 `true` 时，能证明搜索上界的模型可裁剪实例工作区，其余保留普通布局。只接受 YAML 布尔值。Python 不读取这个选项。
-- 编译仿真和逐转换观察使用普通布局。更改布局后要重新生成配套头源并全量编译。用 `make tpl` 更新内置包，再运行 `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`。语义和工具链全套命令见下文。
+- 编译仿真和逐转换观察使用普通布局。更改布局后要重新生成配套头源并全量编译。用 `make tpl` 更新内置包，再运行 `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/test_numeric_operands.py test/template/python/test_transaction.py`。语义和工具链全套命令见下文。
 
 ### 严格 config keys 和声明式条目形式
 

@@ -3,6 +3,7 @@ input float threshold;
 output int forward = 0;
 output int reverse = 0;
 output int chosen = 0;
+output int retained = 0;
 state Readout {
     [*] -> Check;
     state Check {
@@ -16,6 +17,13 @@ state Readout {
             if [((sample != 0) ? ((sample > 0) ? sample : threshold) : 0) + 0 > threshold] {
                 chosen = chosen + 8;
             }
+            reading = (sample > 0) ? sample : threshold;
+            second = reading;
+            retained = 0;
+            if [second > threshold] { retained = retained + 1; }
+            reading = (sample < 0) ? sample : threshold;
+            if [threshold != reading] { retained = retained + 2; }
+            if [second > threshold] { retained = retained + 4; }
             forward = 0;
             reverse = 0;
             if [sample < threshold]  { forward = forward + 1; }

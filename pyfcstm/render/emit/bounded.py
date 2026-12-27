@@ -7,7 +7,7 @@ examined eagerly in reverse order, as in the reference depth-first search.
 
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import iter_action_items
-from pyfcstm.render.c_kernel_engine import ENGINE_CODE
+from pyfcstm.render.c_kernel_engine import _bounded_helpers, _scoped_actions
 
 from .classify import can_raise, region_owner
 from .layout import Unsupported
@@ -15,33 +15,13 @@ from .speculative import NO_ASPECTS
 from .transaction import region_function, stable_function
 
 
-def helpers(machine_layout, stages, candidates):
-    code = ENGINE_CODE[: ENGINE_CODE.index("/* _check_structural_limit:")]
+def helpers(machine_layout, stages, candidates, *, aspects=None):
+    """Select only the helper functions required by a bounded traversal."""
     if not stages:
-        return code
-    if machine_layout.aspects:
-        code += ENGINE_CODE[
-            ENGINE_CODE.index("/* ---- aspects") : ENGINE_CODE.index(
-                "/* ---- structural steps"
-            )
-        ]
-    else:
-        code += NO_ASPECTS + "\n\n"
-    code += ENGINE_CODE[
-        ENGINE_CODE.index("/* ---- structural steps") : ENGINE_CODE.index(
-            "static int @P@search("
-        )
-    ]
-    if candidates:
-        code = code.rstrip() + "\n"
-        code += ENGINE_CODE[
-            ENGINE_CODE.index("/* _check_candidate */") : ENGINE_CODE.index(
-                "    if (validator == @MM@_K_V_NONE)"
-            )
-        ]
-        code += "    (void)stack; (void)validator; return @MM@_K_B_TRUE;\n}\n"
-        code = code.replace("int ok = 1, r;", "int ok = 1;")
-    return code
+        return _bounded_helpers(None, False)
+    if aspects is None:
+        aspects = _scoped_actions() if machine_layout.aspects else NO_ASPECTS + "\n\n"
+    return _bounded_helpers(aspects, candidates)
 
 
 def peak_slots(machine_layout, eager):

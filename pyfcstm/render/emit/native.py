@@ -3,8 +3,8 @@
 import re
 
 from pyfcstm.render import c_kernel as kernel
-from pyfcstm.render.c_configuration import render_c_configuration_source
-from pyfcstm.render.c_kernel_engine import ENGINE_CODE, ENGINE_TYPES
+from pyfcstm.render.c_configuration import _configuration_source
+from pyfcstm.render.c_kernel_engine import ENGINE_CODE, _engine_types
 from pyfcstm.render.c_runtime import render_c_reset_vars_body
 from pyfcstm.utils import to_c_identifier
 
@@ -15,18 +15,21 @@ from .catalog import Catalog, UnmappedColumn, use_columns
 from .classify import enabled
 from .dense import NEVER, reset_table
 from .diagnostic_space import ErrorSpace
-from .hot_stack import constant_chain, reject_completed, single_position
 from .initial_floats import RESET, group_entries, reset
-from .layout import Layout, replace_one
-from .position_flat import flatten
-from .position_tables import narrow, optimize
-from .rom_tables import ATTR, hook_offsets
+from .layout import Layout
+from .position_tables import plan_bridge
+from .rom_tables import ATTR, hook_dispatch
 from .selection import choose
 from .storage import plan_storage
 
 
-def ascii_rows(source):
-    buf = source.encode("ascii") + b"\x00"
+def utf8_rows(source):
+    """Emit a NUL-terminated byte array for a canonical model export.
+
+    Numeric bytes preserve UTF-8 independently of the compiler execution
+    charset and avoid the C99 limit on a concatenated string literal.
+    """
+    buf = source.encode("utf-8") + b"\x00"
     return "\n".join(
         "    " + ",".join(map(str, buf[i : i + 36])) + ","
         for i in range(0, len(buf), 36)
@@ -44,28 +47,6 @@ def annotate(section, machine_layout):
         section,
         flags=re.M,
     )
-
-
-def glue(machine_layout, hot, compact):
-    cases = []
-    for row in kernel.hook_rows(machine_layout.model):
-        f = row["hook_field"]
-        cases.append(
-            "    case %d:\n        if (m->hooks->%s != NULL) {\n            m->hooks->%s(_%s_pub(m), &ctx, m->hook_user_data);\n        }\n        break;"
-            % (machine_layout.plan.hook_id(row["func_name"]), f, f, machine_layout.cls)
-        )
-    block = machine_layout.fill(
-        kernel._HOOK_AND_GLUE.replace("@HOOK_CASES@", "\n".join(cases))
-    )
-    block = constant_chain(block, machine_layout)
-    if hot:
-        block = single_position(reject_completed(block, machine_layout), machine_layout)
-        block = optimize(block, machine_layout)
-        if not machine_layout.plan.regions:
-            block = flatten(block, machine_layout)
-    if compact:
-        block = hook_offsets(block, machine_layout)
-    return block
 
 
 def finite_checks(machine_layout, variables, expr):
@@ -164,18 +145,7 @@ class NativePlan:
         self.once = meta.get("unique_polls", False)
         self.reset_poll = not (self.once and self.compact)
         self.poll_table = poll and 12 <= len(machine_layout.plan.events) <= 6000
-        self.probe = (
-            next(
-                (
-                    k
-                    for k in ("projected", "parent", "state")
-                    if machine_layout.fill("@P@probe_" + k + "(") in engine
-                ),
-                "",
-            )
-            if poll
-            else ""
-        )
+        self.probe = meta.get("poll_probe", "") if poll else ""
         self.guard = bool(meta.get("guard_restart"))
         self.hot = (
             max(machine_layout.plan.main_depth, machine_layout.plan.region_depth) <= 64
@@ -207,7 +177,10 @@ class NativePlan:
             small_hot_stack=self.hot,
             event_words_used=self.words,
         )
-        bridge = glue(machine_layout, self.hot, self.compact)
+        dispatch = hook_dispatch(machine_layout, self.compact)
+        bridge = machine_layout.fill(
+            plan_bridge(machine_layout, dispatch, self.hot).emit()
+        )
         required_members = engine + bridge
         self.diagnostics = ErrorSpace(machine_layout, poll) if self.compact else None
         if self.diagnostics:
@@ -270,22 +243,11 @@ class NativePlan:
         return simplify(code)
 
     def types(self):
-        plan = self.layout
-        fields = dict(plan.values)
-        body = ENGINE_TYPES
-        if self.storage.ledger is not None:
-            pending_slots = self.storage.ledger
-            for key in ["before_done", "after_pending"]:
-                body = body.replace(
-                    key + "[@NSR@]", key + "[" + str(pending_slots) + "]"
-                )
-        if self.meta.get("track_region_stack"):
-            body = replace_one(
-                body,
-                "    int steps;\n} @T@Run;",
-                "    int steps;\n    int recent, highest, begin;\n} @T@Run;",
+        return self.layout.fill(
+            _engine_types(
+                self.storage.ledger, self.meta.get("track_region_stack", False)
             )
-        return kernel._fill(body, fields)
+        )
 
     def variable_defaults(self):
         machine_layout = self.layout
@@ -307,9 +269,9 @@ class NativePlan:
 
     def configuration(self):
         machine_layout = self.layout
-        block = render_c_configuration_source(
-            machine_layout.model, machine_layout.cls, machine_layout.macro
+        return _configuration_source(
+            machine_layout.model,
+            machine_layout.cls,
+            machine_layout.macro,
+            narrow=self.hot,
         )
-        if self.hot:
-            block = narrow(block, machine_layout)
-        return block

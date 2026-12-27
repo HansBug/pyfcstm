@@ -4,40 +4,28 @@ No public type or DSL string changes. An unrecognized use of an original
 array aborts the reduction. The original ordering is checked explicitly.
 """
 
-import re
+from pyfcstm.render import c_kernel as kernel
 
 ATTR = "static PYFCSTM_GENERATED_UNUSED "
 SUBSCRIPT = r"((?:[^\[\]\n;]|\[[^\[\]\n;]*\])+)"
 
 
-def hook_offsets(text, layout):
-    cls = layout.cls
-    name = layout.values["P"]
-    if len(layout.plan.hooks) < 6 or len(layout.plan.hooks) >= 4096:
-        return text
-    left = "    switch (hook_id) {\n"
-    right = "    default:\n        break;\n    }\n    m->active_vars = saved;"
-    if text.count(left) != 1 or text.count(right) != 1:
-        return text
-    start, end = text.index(left), text.index(right)
-    block = text[start + len(left) : end]
-    pattern = (
-        r"    case (\d+):\n        if \(m->hooks->(\w+) != NULL\) \{\n"
-        r"            m->hooks->\2\("
-        + re.escape(name)
-        + r"pub\(m\), &ctx, m->hook_user_data\);\n        \}\n        break;\n"
-    )
-    matches = re.findall(pattern, block)
-    if re.sub(pattern, "", block) or [int(i) for i, _ in matches] != list(
-        range(len(layout.plan.hooks))
+def hook_dispatch(layout, compact):
+    """Plan either an ordinary switch or an offset for each public hook field."""
+    rows = list(kernel.hook_rows(layout.model))
+    ids = [layout.plan.hook_id(row["func_name"]) for row in rows]
+    if (
+        not compact
+        or not 6 <= len(rows) < 4096
+        or ids != list(range(len(layout.plan.hooks)))
     ):
-        return text
+        return kernel._hook_switch(layout.plan, rows)
     fields = ",\n".join(
-        f"            offsetof({cls}Hooks, {field})" for _, field in matches
+        "            offsetof(@M@Hooks, %s)" % row["hook_field"] for row in rows
     )
     # offsetof follows ABI padding. Access with the actual member type, never
     # cast a function pointer to an object pointer or assume a packed struct.
-    replacement = """    if ((unsigned)hook_id < %du) {
+    return """    if ((unsigned)hook_id < %du) {
         typedef char offsets_fit[(sizeof(@M@Hooks) < 65536u) ? 1 : -1];
         static const unsigned short offsets[] = {
 %s
@@ -47,8 +35,7 @@ def hook_offsets(text, layout):
         memcpy(&fn, (const unsigned char *)m->hooks + offsets[hook_id], sizeof(fn));
         if (fn != NULL) fn(@P@pub(m), &ctx, m->hook_user_data);
     }
-    m->active_vars = saved;""" % (len(matches), fields)
-    return text[:start] + layout.fill(replacement) + text[end + len(right) :]
+""" % (len(rows), fields)
 
 
 def unsigned(maximum):

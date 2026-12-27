@@ -6,19 +6,7 @@ pyfcstm.render.emit.position\_tables
 .. automodule:: pyfcstm.render.emit.position_tables
 
 
-narrow
+plan\_bridge
 -----------------------------------------------------
 
-.. autofunction:: narrow
-
-
-collect
------------------------------------------------------
-
-.. autofunction:: collect
-
-
-optimize
------------------------------------------------------
-
-.. autofunction:: optimize
+.. autofunction:: plan_bridge

@@ -5,10 +5,18 @@ from typing import Optional, Tuple
 
 from pyfcstm.render.c_kernel import _Field, _layout, _round_up
 
-
 _FLAGS = (
-    "has_last_inputs", "started", "initialized", "delta", "error_kind", "init_depth",
-    "speculation", "hooks_live", "arena_top", "work_size", "trail_size",
+    "has_last_inputs",
+    "started",
+    "initialized",
+    "delta",
+    "error_kind",
+    "init_depth",
+    "speculation",
+    "hooks_live",
+    "arena_top",
+    "work_size",
+    "trail_size",
 )
 _SEARCH_FLAGS = ("init_depth", "arena_top", "work_size", "trail_size")
 

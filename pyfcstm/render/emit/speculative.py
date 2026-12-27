@@ -1,15 +1,8 @@
-"""Experimental runtime specialization. Preserve the arena and whole-cycle rollback."""
+"""Plan the checked engine's optional shortcuts while retaining cycle rollback."""
 
-from pyfcstm.render.c_kernel_engine import ENGINE_CODE
+from dataclasses import replace
 
-from .layout import replace_one
-
-
-def between(code, start, stop, replacement):
-    i = code.index(start)
-    j = code.index(stop, i + len(start))
-    return code[:i] + replacement + "\n\n" + code[j:]
-
+from pyfcstm.render.c_kernel_engine import _EnginePlan
 
 NO_ASPECTS = r"""static int @P@run_leaf_during(@T@Priv *m, @T@Ctx *c, int state)
 {
@@ -127,36 +120,26 @@ LEAF = r"""
 """
 
 
+_UNMOUNTED = """#if !defined(PYFCSTM_OBSERVE_TRANSITION)
+    if (!m->hooks) { m->started = 1; return 1; }
+#endif
+"""
+
+
 def specialize(layout, *, stable_dispatch):
-    code = ENGINE_CODE
+    plan = _EnginePlan()
     note = []
     if not layout.aspects:
-        code = between(
-            code,
-            "static int @P@run_leaf_during(",
-            "/* ---- structural steps",
-            NO_ASPECTS,
-        )
-        code = code.replace(
-            "    memset(m->ctx.before_done, 0, sizeof(m->ctx.before_done));\n", ""
-        )
-        code = code.replace(
-            "    memset(m->ctx.after_pending, 0, sizeof(m->ctx.after_pending));\n", ""
-        )
+        plan = replace(plan, aspects=NO_ASPECTS + "\n\n", clear_ledger="")
         note.append("empty_aspects")
     if max(layout.plan.main_depth, layout.plan.region_depth + 1) <= 64:
-        marker = "    /* A check under way owns the point it started from;"
-        code = replace_one(code, marker, DIRECT + marker)
+        plan = replace(plan, direct=DIRECT)
         note.append("direct")
     if layout.plan.hooks:
-        code = replace_one(
-            code,
-            "#if @HAS_HOOKS@\n    m->ctx = m->snapshot;",
-            "#if @HAS_HOOKS@\n#if !defined(PYFCSTM_OBSERVE_TRANSITION)\n    if (!m->hooks) { m->started = 1; return 1; }\n#endif\n    m->ctx = m->snapshot;",
-        )
+        plan = replace(plan, unmounted=_UNMOUNTED)
         note.append("unmounted_hooks")
     if not stable_dispatch:
-        return layout.fill(code), note
+        return plan, note
     simple = all(s.is_stoppable or s is layout.root for s in layout.states)
     # With abstract handlers, no trial context can be committed silently if callbacks
     # might run during a continuation. Flat direct edges need no such commit.
@@ -167,17 +150,13 @@ def specialize(layout, *, stable_dispatch):
         ):
             call = "return @MM@_K_O_ERR; /* unreachable: no continuation target */"
         elif layout.plan.hooks:
-            return layout.fill(code), note
+            return plan, note
         else:
             call = """ok = @P@try_branch(m, tid);
                     if (ok == @MM@_K_B_ERR) return @MM@_K_O_ERR;
                     if (ok == @MM@_K_B_FALSE) continue;"""
-            marker = (
-                "/* _run_cycle_on_context, with _initialize_context on a cold start. */"
-            )
-            code = replace_one(code, marker, TRIAL + marker)
+            plan = replace(plan, helpers=TRIAL)
             note.append("trial_commit")
-        marker = "    if (!m->started) {"
-        code = replace_one(code, marker, LEAF.replace("@TRIAL_CALL@", call) + marker)
+        plan = replace(plan, before_initial=LEAF.replace("@TRIAL_CALL@", call))
         note.append("stable_dispatch")
-    return layout.fill(code), note
+    return plan, note

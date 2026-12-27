@@ -32,11 +32,12 @@ Example::
     True
 """
 
-#: C type declarations of the search engine, with ``@NAME@`` placeholders that
-#: :mod:`pyfcstm.render.c_kernel` fills per model.
-#:
-#: :meta hide-value:
-ENGINE_TYPES = r'''
+from dataclasses import dataclass
+from string import Template
+
+# The dollar slots below choose C fragments. Model identifiers use the existing
+# @NAME@ notation and are bound only after the selected fragments are joined.
+_TYPES = Template(r'''
 /* Frame modes. RM_NONE only marks a region branch that holds no frame at all. */
 enum {
     @MM@_K_ACTIVE = 0,
@@ -106,8 +107,8 @@ typedef struct @T@Ctx {
     @T@MainStack main;
     @T@RegionStack regions[@NRX@];
     unsigned char ended;
-    unsigned char before_done[@NSR@];
-    unsigned char after_pending[@NSR@];
+    unsigned char before_done[$ledger];
+    unsigned char after_pending[$ledger];
 } @T@Ctx;
 
 /* Link from a branch stack to the stack whose top frame owns it. stack -1 is the main stack. */
@@ -138,7 +139,7 @@ typedef struct @T@TrailEntry {
 
 typedef struct @T@Run {
     int base;
-    int steps;
+    int steps;${tracking}
 } @T@Run;
 
 typedef struct @T@Stack {
@@ -147,13 +148,24 @@ typedef struct @T@Stack {
     int capacity;
     int stack;
 } @T@Stack;
-'''
+''')
 
-#: C code of the search engine, with ``@NAME@`` placeholders that
+
+def _engine_types(ledger=None, track_region_stack=False):
+    """Keep the public capacity layout unless the planner supplies a smaller ledger."""
+    return _TYPES.substitute(
+        ledger="@NSR@" if ledger is None else ledger,
+        tracking="\n    int recent, highest, begin;" if track_region_stack else "",
+    )
+
+
+#: C type declarations of the search engine, with ``@NAME@`` placeholders that
 #: :mod:`pyfcstm.render.c_kernel` fills per model.
 #:
 #: :meta hide-value:
-ENGINE_CODE = r'''
+ENGINE_TYPES = _engine_types()
+
+_PRIMITIVES = r'''
 /* ---------------------------------------------------------------------------
  * Execution engine. Each function names the simulator method it follows.
  * ------------------------------------------------------------------------- */
@@ -208,7 +220,9 @@ static void @P@fail(@T@Priv *m, int kind, const char *text)
     @P@set_error(@P@pub(m), "%s", text);
 }
 
-/* _check_structural_limit: a stack that nests deeper than the safety limit is an unbounded chain. */
+'''
+
+_SEARCH_STORAGE = r'''/* _check_structural_limit: a stack that nests deeper than the safety limit is an unbounded chain. */
 static int @P@check_depth(@T@Priv *m, const @T@Ctx *c, int stack)
 {
     int depth = stack < 0 ? c->main.size : c->regions[stack].size + 1;
@@ -438,9 +452,13 @@ static int @P@trail_push(@T@Priv *m, int kind, const @T@Ctx *c, int stack, const
     return 0;
 }
 
-/* ---- aspects (_run_scoped_during, _flush_after_aspects) ---- */
+'''
 
-static int @P@run_leaf_during(@T@Priv *m, @T@Ctx *c, int state)
+_ASPECT_HEADER = r'''/* ---- aspects (_run_scoped_during, _flush_after_aspects) ---- */
+
+'''
+
+_SCOPED_ACTIONS = r'''static int @P@run_leaf_during(@T@Priv *m, @T@Ctx *c, int state)
 {
     int chain[@NSR@ + 1], n = 0, scope, i;
     for (scope = @P@scope_parent[state]; scope >= 0; scope = @P@scope_parent[scope]) {
@@ -468,7 +486,9 @@ static int @P@run_leaf_during(@T@Priv *m, @T@Ctx *c, int state)
     return 0;
 }
 
-static int @P@under_scope(int scope, int ancestor)
+'''
+
+_FLUSH_SCOPES = r'''static int @P@under_scope(int scope, int ancestor)
 {
     while (scope >= 0) {
         if (scope == ancestor) {
@@ -498,7 +518,9 @@ static int @P@flush_after(@T@Priv *m, @T@Ctx *c, int prefix_scope)
     return 0;
 }
 
-/* ---- structural steps (_enter_state, _execute_*_on_context) ---- */
+'''
+
+_STRUCTURAL_STEPS = r'''/* ---- structural steps (_enter_state, _execute_*_on_context) ---- */
 
 static int @P@enter_state(@T@Priv *m, @T@Ctx *c, int stack, int state)
 {
@@ -674,7 +696,9 @@ static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **i
     *count = @P@states[f[depth - 1].state].outgoing_count;
 }
 
-static int @P@search(@T@Priv *m, const @T@Ctx *start, int stack, const @T@Outer *outer, const @T@Ctx *trail0);
+'''
+
+_VALIDATORS = r'''static int @P@search(@T@Priv *m, const @T@Ctx *start, int stack, const @T@Outer *outer, const @T@Ctx *trail0);
 static int @P@init_group(@T@Priv *m, @T@Ctx *c, int stack, const @T@Outer *outer);
 static int @P@advance_stack(@T@Priv *m, @T@Ctx *c, int stack, @T@Run *run);
 
@@ -717,11 +741,13 @@ static int @P@validate_initial(@T@Priv *m, const @T@Ctx *c, int stack, int tid)
     return r;
 }
 
-/* _check_candidate */
+'''
+
+_PREDICATE = Template(r'''/* _check_candidate */
 static int @P@check_candidate(@T@Priv *m, const @T@Ctx *c, int stack, int tid, int validator)
 {
     const @T@Transition *t = &@P@transitions[tid];
-    int ok = 1, r;
+    int ok = 1$validator_local;
     if (t->event >= 0 && !@P@event_active(m, c, t->event)) {
         return @MM@_K_B_FALSE;
     }
@@ -731,10 +757,19 @@ static int @P@check_candidate(@T@Priv *m, const @T@Ctx *c, int stack, int tid, i
     if (!ok) {
         return @MM@_K_B_FALSE;
     }
-    if (validator == @MM@_K_V_NONE) {
+''')
+
+_LEDGER_RESET = r'''    memset(m->ctx.before_done, 0, sizeof(m->ctx.before_done));
+    memset(m->ctx.after_pending, 0, sizeof(m->ctx.after_pending));
+'''
+
+_SAVE_SIGNATURE = r'''    k = @P@arena_alloc(m, c, stack);
+'''
+
+_CHECKED_SEARCH = Template(r'''    if (validator == @MM@_K_V_NONE) {
         return @MM@_K_B_TRUE;
     }
-    /* A check under way owns the point it started from; coming back to it further in is a loop. */
+${direct}    /* A check under way owns the point it started from; coming back to it further in is a loop. */
     if (@P@on_trail(m, @MM@_K_ORIGIN, c, stack, m->outer)) {
         return @MM@_K_B_LOOP;
     }
@@ -1049,7 +1084,7 @@ static int @P@init_group(@T@Priv *m, @T@Ctx *c, int stack, const @T@Outer *outer
         c->regions[region].region_mode = @MM@_K_INIT_WAIT;
         c->regions[region].plain_before_pending = (unsigned char)pending;
         run.base = m->arena_top;
-        run.steps = 0;
+        run.steps = 0;$tracking
         here.stack = stack;
         here.index = i;
         here.parent = outer;
@@ -1136,17 +1171,16 @@ static int @P@advance_owner(@T@Priv *m, @T@Ctx *c, int stack, @T@Run *run)
 /* The seen set of a _Run: 1 when this stack and these values were met before in this run. */
 static int @P@run_seen(@T@Priv *m, @T@Run *run, const @T@Ctx *c, int stack)
 {
-    int hashed = m->arena_top - run->base > @MM@_K_SMALL_SET;
+${advance_window}    int hashed = m->arena_top - run->$window > @MM@_K_SMALL_SET;
     PYFCSTM_GENERATED_UINT64 h = hashed ? @P@signature_hash(c, stack) : 0;
     int j, k;
-    for (j = run->base; j < m->arena_top; ++j) {
+    for (j = run->$window; j < m->arena_top; ++j) {
         if (m->arena[j].stack == stack && (!hashed || @P@node_hash(m, j) == h)
             && @P@signature_equal(&m->arena[j].ctx, c, stack)) {
             return 1;
         }
     }
-    k = @P@arena_alloc(m, c, stack);
-    if (k < 0) {
+${save_signature}    if (k < 0) {
         return -1;
     }
     if (hashed) {
@@ -1294,7 +1328,7 @@ static int @P@advance_stack(@T@Priv *m, @T@Ctx *c, int stack, @T@Run *run)
     }
 }
 
-/* _run_cycle_on_context, with _initialize_context on a cold start. */
+${helpers}/* _run_cycle_on_context, with _initialize_context on a cold start. */
 static int @P@one_pass(@T@Priv *m, int hooks)
 {
     @T@Run run;
@@ -1306,16 +1340,14 @@ static int @P@one_pass(@T@Priv *m, int hooks)
     m->outer = NULL;
     m->speculation = 0;
     m->hooks_live = hooks;
-    memset(m->ctx.before_done, 0, sizeof(m->ctx.before_done));
-    memset(m->ctx.after_pending, 0, sizeof(m->ctx.after_pending));
-    if (!m->started) {
+${clear_ledger}${before_initial}    if (!m->started) {
         m->ctx.main.size = 0;
         if (@P@enter_state(m, &m->ctx, -1, @ROOT_ID@) != 0) {
             return @MM@_K_O_ERR;
         }
     }
     run.base = 0;
-    run.steps = 0;
+    run.steps = 0;$tracking
     r = @P@advance_stack(m, &m->ctx, -1, &run);
     m->arena_top = 0;
     if (r == @MM@_K_O_STABLE) {
@@ -1341,7 +1373,7 @@ static int @P@one_pass(@T@Priv *m, int hooks)
 static int @P@run_cycle(@T@Priv *m)
 {
     int r;
-    m->snapshot = m->ctx;
+${before_snapshot}    m->snapshot = m->ctx;
     m->delta = 0;
     r = @P@one_pass(m, 0);
     if (r == @MM@_K_O_ERR || r == @MM@_K_O_LOOP || r == @MM@_K_O_FAILED) {
@@ -1361,7 +1393,7 @@ static int @P@run_cycle(@T@Priv *m)
         return 1;
     }
 #if @HAS_HOOKS@
-    m->ctx = m->snapshot;
+${unmounted}    m->ctx = m->snapshot;
     r = @P@one_pass(m, 1);
     m->hooks_live = 0;
     if (r != @MM@_K_O_STABLE && r != @MM@_K_O_ENDED) {
@@ -1373,4 +1405,67 @@ static int @P@run_cycle(@T@Priv *m)
     m->started = 1;
     return 1;
 }
-'''
+''')
+
+
+def _scoped_actions(flush=_FLUSH_SCOPES):
+    return _ASPECT_HEADER + _SCOPED_ACTIONS + flush
+
+
+def _bounded_helpers(aspects, candidates):
+    """Share the stack primitives, steps and predicate with a bounded traversal."""
+    if aspects is None:
+        return _PRIMITIVES
+    code = _PRIMITIVES + aspects + _STRUCTURAL_STEPS
+    if not candidates:
+        return code
+    return (
+        code.rstrip() + "\n"
+        + _PREDICATE.substitute(validator_local="")
+        + "    (void)stack; (void)validator; return @MM@_K_B_TRUE;\n}\n"
+    )
+
+
+@dataclass(frozen=True)
+class _EnginePlan:
+    """Named insertion points in the checked search, independent of C spelling.
+
+    All substitutions are selected before emission. The default instance is
+    the complete reference engine, including trail accounting and replay.
+    """
+
+    aspects: str = _SCOPED_ACTIONS + _FLUSH_SCOPES
+    clear_ledger: str = _LEDGER_RESET
+    direct: str = ""
+    helpers: str = ""
+    before_initial: str = ""
+    before_snapshot: str = ""
+    unmounted: str = ""
+    advance_window: str = ""
+    save_signature: str = _SAVE_SIGNATURE
+
+    def emit(self):
+        tracking = " run.recent = run.highest = -2; run.begin = run.base;" if self.advance_window else ""
+        return "".join((
+            _PRIMITIVES, _SEARCH_STORAGE, _ASPECT_HEADER, self.aspects, _STRUCTURAL_STEPS,
+            _VALIDATORS, _PREDICATE.substitute(validator_local=", r"),
+            _CHECKED_SEARCH.substitute(
+                direct=self.direct,
+                tracking=tracking,
+                advance_window=self.advance_window,
+                window="begin" if self.advance_window else "base",
+                save_signature=self.save_signature,
+                helpers=self.helpers,
+                clear_ledger=self.clear_ledger,
+                before_initial=self.before_initial,
+                before_snapshot=self.before_snapshot,
+                unmounted=self.unmounted,
+            ),
+        ))
+
+
+#: C code of the search engine, with ``@NAME@`` placeholders that
+#: :mod:`pyfcstm.render.c_kernel` fills per model.
+#:
+#: :meta hide-value:
+ENGINE_CODE = _EnginePlan().emit()

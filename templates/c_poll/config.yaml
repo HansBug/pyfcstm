@@ -27,9 +27,9 @@ globals:
   static_diagnostics:
     type: import
     from: pyfcstm.render.emit.static_diagnostics.static_diagnostics
-  ascii_rows:
+  utf8_rows:
     type: import
-    from: pyfcstm.render.emit.native.ascii_rows
+    from: pyfcstm.render.emit.native.utf8_rows
   event_paths:
     type: import
     from: pyfcstm.render.c_kernel.event_paths

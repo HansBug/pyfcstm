@@ -124,19 +124,6 @@ class OrderedSubtrees(BranchGraph):
         self.emit(2, "return -1;")
         return 3
 
-    def shared_stages(self, base):
-        from .ordered import SHARED
-
-        a = base.index("/* ---- aspects")
-        b = base.index("/* ---- structural steps")
-        code = SHARED.replace("@OWNER@", str(self.l.ids[self.owner.path]))
-        code = code.replace(
-            "    if (!c->before_done[0]) {",
-            """    if (@P@scope_parent[state] == @ROOT_ID@) return @P@run_action(m,c,@P@states[state].during);
-    if (!c->before_done[0]) {""",
-        )
-        return base[:a] + code + "\n" + base[b:]
-
     def emit_regions(self):
         from .uniform import normal, portable
 

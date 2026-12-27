@@ -1,9 +1,11 @@
 """Reduce redundant comparison and scope scans in the existing checked interpreter."""
 
-from .layout import replace_one
+from dataclasses import replace
+
+from pyfcstm.render.c_kernel_engine import _SCOPED_ACTIONS, _scoped_actions
 
 
-def ledgers(text, machine_layout):
+def _ledger_flush(machine_layout):
     # Only enclosing scopes can ever have a pending flag. Keep the reference
     # order and include empty actions as they still participate in trail equality.
     paths = [s.path for s in machine_layout.states] + [
@@ -29,10 +31,8 @@ def ledgers(text, machine_layout):
         flat += section
     offsets.append(len(flat))
     if len(flat) > 32000 or len(paths) > 32760:
-        return text
-    begin = text.index(machine_layout.fill("static int @P@under_scope("))
-    end = text.index("/* ---- structural steps", begin)
-    code = """static int @P@flush_after(@T@Priv *m, @T@Ctx *c, int prefix_scope)
+        return None
+    return """static int @P@flush_after(@T@Priv *m, @T@Ctx *c, int prefix_scope)
 {
     static const unsigned short boundaries[] = {%s};
     static const unsigned short local[] = {%s};
@@ -57,56 +57,22 @@ def ledgers(text, machine_layout):
         ",".join(map(str, order)),
         len(order),
     )
-    return text[:begin] + machine_layout.fill(code) + text[end:]
 
 
-def adapt(code, machine_layout, note):
-    if not machine_layout.plan.regions:
-        return code
-    if machine_layout.aspects:
-        changed = ledgers(code, machine_layout)
-        if changed != code:
-            note["features"].append("indexed_pending_scopes")
-        code = changed
-    # A run starts with no stack seen. A stack greater than every previous
-    # stack cannot match old entries. Re-entry in any other order keeps a
-    # full search. Budget accounting and the nested run lifetimes are unchanged.
-    note["track_region_stack"] = True
-    assert code.count("run.steps = 0;") == 2
-    code = code.replace(
-        "run.steps = 0;",
-        "run.steps = 0; run.recent = run.highest = -2; run.begin = run.base;",
-    )
-    start = code.index(machine_layout.fill("static int @P@run_seen("))
-    end = code.index(machine_layout.fill("static int @P@attempt_init("), start)
-    part = (
-        code[start:end]
-        .replace(
-            "    int hashed = ",
-            """    if (stack != run->recent) {
+def ledgers(machine_layout):
+    """Use indexed scope order when the region boundaries fit in the table."""
+    flush = _ledger_flush(machine_layout)
+    return _scoped_actions(flush) if flush is not None else _scoped_actions()
+
+
+_ADVANCE_WINDOW = """    if (stack != run->recent) {
         run->begin = stack > run->highest ? m->arena_top : run->base;
         if (stack > run->highest) run->highest = stack;
         run->recent = stack;
     }
-    int hashed = """,
-        )
-        .replace("m->arena_top - run->base", "m->arena_top - run->begin")
-        .replace("j = run->base;", "j = run->begin;")
-    )
-    note["features"].append("monotonic_stack_filter")
-    if all(
-        not any(
-            s.regions and s.path[: len(r.path)] == r.path for s in machine_layout.states
-        )
-        for r in machine_layout.plan.regions
-    ):
-        # run_seen only compares the variables and the referenced stack. A
-        # regional frame here can never hold child regions. Main and DFS
-        # arena allocations still copy full state. Logical slot count is fixed.
-        part = replace_one(
-            part,
-            machine_layout.fill("    k = @P@arena_alloc(m, c, stack);"),
-            machine_layout.fill("""    if (stack >= 0 && m->arena_top < @MM@_ARENA_CAPACITY) {
+"""
+
+_SAVE_REGION = """    if (stack >= 0 && m->arena_top < @MM@_ARENA_CAPACITY) {
         @T@Node *seen;
         k = m->arena_top++;
         seen = &m->arena[k];
@@ -116,7 +82,32 @@ def adapt(code, machine_layout, note):
         seen->hashed = 0;
     } else {
         k = @P@arena_alloc(m, c, stack);
-    }"""),
+    }
+"""
+
+
+def plan_search(plan, machine_layout, features):
+    """Choose the search window and signature before assembling any C code."""
+    if not machine_layout.plan.regions:
+        return plan
+    if machine_layout.aspects:
+        flush = _ledger_flush(machine_layout)
+        if flush is not None:
+            features.append("indexed_pending_scopes")
+            plan = replace(plan, aspects=_SCOPED_ACTIONS + flush)
+    # A stack higher than all previous stacks cannot have a matching entry.
+    # A return to a lower stack still examines the entire run. The logical
+    # count of arena slots and the lifetime of a nested run are unchanged.
+    plan = replace(plan, advance_window=_ADVANCE_WINDOW)
+    features.append("monotonic_stack_filter")
+    if all(
+        not any(
+            s.regions and s.path[: len(r.path)] == r.path for s in machine_layout.states
         )
-        note["features"].append("regional_run_signature")
-    return code[:start] + part + code[end:]
+        for r in machine_layout.plan.regions
+    ):
+        # A branch without child regions compares only variables and its own
+        # stack. Main and DFS arena allocations still copy the full context.
+        plan = replace(plan, save_signature=_SAVE_REGION)
+        features.append("regional_run_signature")
+    return plan

@@ -13,22 +13,16 @@ NativePlan
     :members: __init__,lower,types,variable_defaults,configuration
 
 
-ascii\_rows
+utf8\_rows
 -----------------------------------------------------
 
-.. autofunction:: ascii_rows
+.. autofunction:: utf8_rows
 
 
 annotate
 -----------------------------------------------------
 
 .. autofunction:: annotate
-
-
-glue
------------------------------------------------------
-
-.. autofunction:: glue
 
 
 finite\_checks

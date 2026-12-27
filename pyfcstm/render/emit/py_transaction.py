@@ -172,7 +172,6 @@ class Rows:
     def compile(self):
         machine_layout = self.l
         from .py_index import ordered_prefilter
-
         from .py_local_paths import PROBE, RESOLVE
         from .py_probe_callbacks import CHOOSE, LOCAL_EXIT, SEARCH
         from .py_regions_live import entry_checks

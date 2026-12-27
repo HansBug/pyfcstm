@@ -131,10 +131,15 @@ static {{ M }} *_{{ M }}_pub(_{{ M }}Priv *p)
 {% endif -%}
 
 {% endmacro %}
-{% if dsl_source | length >= 4095 and dsl_source.isascii() %}
+{% if not dsl_source.isascii() %}
+/* UTF-8 bytes avoid surrogate escapes and compiler-dependent character sets. */
+static const unsigned char _{{ M }}_dsl_source[] = {
+{{ utf8_rows(dsl_source) }}
+};
+{% elif dsl_source | length >= 4095 %}
 #if ('A' == 65) && ('0' == 48) && ('\n' == 10) && (' ' == 32)
 static const char _{{ M }}_dsl_source[] = {
-{{ ascii_rows(dsl_source) }}
+{{ utf8_rows(dsl_source) }}
 };
 #else
 {{ canonical_text(dsl_source) }}
@@ -845,5 +850,5 @@ const char *{{ M }}_last_error(const {{ M }} *machine)
 
 const char *{{ M }}_dsl_source(void)
 {
-    return _{{ M }}_dsl_source;
+    return {% if not dsl_source.isascii() %}(const char *){% endif %}_{{ M }}_dsl_source;
 }{{ '\n' }}

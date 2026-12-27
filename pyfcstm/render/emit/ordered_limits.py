@@ -24,7 +24,7 @@ def symbol(machine_layout, x):
     return "@M@_get_param_" + readonly_value_identifier(x.name) + "(machine)"
 
 
-def test(machine_layout, g, primary):
+def _parse_limit(machine_layout, g, primary):
     require(
         isinstance(g, BinaryOp)
         and (g.op in ("<", "<=") if primary else g.op in (">", ">=")),
@@ -64,7 +64,9 @@ def limits(machine_layout, paths):
         guard_body(machine_layout, p.guard)
         terms = list(conjunction(p.guard))
         require(1 <= len(terms) <= 2, "guard arity")
-        parsed.append([test(machine_layout, g, i == 0) for i, g in enumerate(terms)])
+        parsed.append(
+            [_parse_limit(machine_layout, g, i == 0) for i, g in enumerate(terms)]
+        )
     pattern = {tuple(row[0] for row in seq) for seq in parsed}
     require(len(pattern) == 1, "different samples")
     kinds = pattern.pop()

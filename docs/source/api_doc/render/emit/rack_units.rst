@@ -10,7 +10,7 @@ OrderedSubtrees
 -----------------------------------------------------
 
 .. autoclass:: OrderedSubtrees
-    :members: __init__,walk,branch,shared_stages,emit_regions
+    :members: __init__,walk,branch,emit_regions
 
 
 lower

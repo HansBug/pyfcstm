@@ -25,6 +25,8 @@ class BranchRows:
         self.l = machine_layout
         self.poll = poll
         self.output = []
+        self.uses_epilogue = False
+        self.parent_probe = False
         self.guarded = False
         self.gates = {}
         self.modes = None
@@ -39,6 +41,7 @@ class BranchRows:
         try:
             self.owner, self.done = supported(machine_layout, poll)
         except Unsupported:
+            # supported() declines models with conditional or multiple owners.
             require(len(machine_layout.plan.regions) <= 256, "complex group work")
             # Entry guards require group rollback. A pure join may also use a single gate.
             from .gated import shape
@@ -71,6 +74,10 @@ class BranchRows:
             if action.operations:
                 self.groups[s.path, g].append(action.operations)
         self.shared = [machine_layout.root, self.owner]
+
+    def accept(self, depth):
+        self.uses_epilogue = True
+        self.put(depth, "goto accepted;")
 
     def put(self, d, line):
         self.output.append("    " * d + line)
@@ -137,7 +144,7 @@ class BranchRows:
             self.put(d, "entering=1; goto group;")
         else:
             self.during(d, target)
-            self.put(d, "goto accepted;")
+            self.accept(d)
 
     def trial(self, d, s, t, i):
         self.put(d, "if (remaining == 1) {")
@@ -239,7 +246,7 @@ class BranchRows:
                 self.put(2, "fcx->delta=1; return 1;")
             else:
                 self.during(2, s)
-                self.put(2, "goto accepted;")
+                self.accept(2)
         self.put(1, "default: return 0;")
         self.put(1, "}")
         self.put(0, "group:")
@@ -272,7 +279,7 @@ class BranchRows:
                 self.run(2, s, "aspect_after")
             self.put(1, "}")
         # A root whose only child is the group has no direct jump to the epilogue.
-        if any(line.strip() == "goto accepted;" for line in self.output):
+        if self.uses_epilogue:
             self.put(0, "accepted:")
         self.put(1, "fcx->started=1; return 1;")
         if self.guarded:
@@ -308,6 +315,7 @@ class BranchRows:
             features.append("entry_undo")
         return machine_layout.fill(helpers(machine_layout, False, False) + body), dict(
             features=features,
+            poll_probe="parent" if self.parent_probe else "",
             snapshot=self.guarded,
             slots=0,
             single_scope=True,

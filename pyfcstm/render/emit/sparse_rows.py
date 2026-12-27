@@ -88,6 +88,7 @@ static const unsigned short @P@range[][3] = {
         read = "k = m->events.ids[0];\n    if (k<0) return 1;"
     else:
         decl, trigger = data_column([p.trigger for p in paths], "triggers", "k")
+        # Each row has distinct events and a poll scans the selected row once.
         read = (
             """static const unsigned short ends[] = {"""
             + ", ".join(map(str, keys))
@@ -96,7 +97,7 @@ static const unsigned short @P@range[][3] = {
             + decl
             + """
     for (k=ends[top->state-1]; k<ends[top->state]; ++k) {
-        if (@P@event_active(m, &m->ctx, """
+        if (@P@poll_once(m, &m->ctx, """
             + trigger
             + """)) break;
     }
@@ -140,7 +141,8 @@ static int @P@run_cycle(@T@Priv *m)
         dict(
             slots=0,
             snapshot=False,
-            events="poll-ordered" if poll else "rank-ranges",
+            events="poll-once" if poll else "rank-ranges",
+            unique_polls=poll,
             features=["sparse_event_rows"],
             ranges=len(runs),
             paths=size + len(stable),

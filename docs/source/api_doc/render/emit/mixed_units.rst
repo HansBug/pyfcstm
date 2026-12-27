@@ -6,23 +6,17 @@ pyfcstm.render.emit.mixed\_units
 .. automodule:: pyfcstm.render.emit.mixed_units
 
 
-DIRECT
------------------------------------------------------
-
-.. autodata:: DIRECT
-
-
-WRAP
------------------------------------------------------
-
-.. autodata:: WRAP
-
-
 Groups
 -----------------------------------------------------
 
 .. autoclass:: Groups
     :members: __init__,operations,target,follow,emit,predicate,execute,choose,row,compile
+
+
+cycle\_wrapper
+-----------------------------------------------------
+
+.. autofunction:: cycle_wrapper
 
 
 lower

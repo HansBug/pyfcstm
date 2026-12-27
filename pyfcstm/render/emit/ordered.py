@@ -96,9 +96,9 @@ def supported(machine_layout, poll):
     return owner, done
 
 
-SHARED = """static int @P@run_leaf_during(@T@Priv *m, @T@Ctx *c, int state)
+_SHARED = """static int @P@run_leaf_during(@T@Priv *m, @T@Ctx *c, int state)
 {
-    if (!c->before_done[0]) {
+@SKIP@    if (!c->before_done[0]) {
         c->before_done[0] = 1;
         if (@P@run_action(m, c, @P@aspect_before[@OWNER@]) != 0) return -1;
     }
@@ -112,27 +112,25 @@ static int @P@flush_after(@T@Priv *m, @T@Ctx *c, int prefix_scope)
 }"""
 
 
+def shared_actions(owner, *, top_level=False, pseudo=False):
+    """Run a common owner's aspects once, excluding unrelated main leaves."""
+    skip = ""
+    if pseudo:
+        skip += "    if (@P@is_pseudo[state]) return 0;\n"
+    if top_level:
+        skip += "    if (@P@scope_parent[state] == @ROOT_ID@) return @P@run_action(m,c,@P@states[state].during);\n"
+    return _SHARED.replace("@OWNER@", str(owner)).replace("@SKIP@", skip) + "\n"
+
+
 def common(machine_layout, owner, dynamic):
-    needs = (
-        dynamic
-        or bool(machine_layout.plan.hooks)
-        or (extra_scopes(machine_layout, owner) and False)
-    )
-    code = helpers(machine_layout, needs, dynamic)
+    needs = dynamic or bool(machine_layout.plan.hooks)
+    aspects = None
     if machine_layout.aspects and needs:
-        start = code.index("/* ---- aspects")
-        end = code.index("/* ---- structural steps")
-        code = (
-            code[:start]
-            + (
-                leaf_actions(machine_layout, owner)
-                if extra_scopes(machine_layout, owner)
-                else SHARED.replace("@OWNER@", str(machine_layout.ids[owner.path]))
-            )
-            + "\n"
-            + code[end:]
-        )
-    return code
+        if extra_scopes(machine_layout, owner):
+            aspects = leaf_actions(machine_layout, owner) + "\n"
+        else:
+            aspects = shared_actions(machine_layout.ids[owner.path])
+    return helpers(machine_layout, needs, dynamic, aspects=aspects)
 
 
 CANDIDATES = """static int @P@choose_candidate(@T@Priv *m, @T@Ctx *c, int s)

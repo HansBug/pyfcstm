@@ -174,3 +174,64 @@ def test_source_export_rejects_quoted_boolean(tmp_path, target):
 def test_storage_rejects_quoted_boolean(tmp_path, target):
     with pytest.raises(TypeError, match="compact_storage"):
         render_machine(tmp_path, target, _COUNTER, compact_storage="false")
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize(
+    "content",
+    ["温度高于上限时报警。" * 160, "温度 🌡️ 触发报警 ??/"],
+    ids=["long_utf8", "astral"],
+)
+def test_canonical_source_round_trips_utf8_under_strict_c99(tmp_path, target, content):
+    source = "/* %s */\n" % content + _COUNTER
+    output, canonical = render_machine(tmp_path, target, source)
+    assert content in canonical
+    program = r"""
+#include "machine.h"
+#include <stdio.h>
+int main(void) {
+    return fputs(CounterMachine_dsl_source(), stdout) < 0;
+}
+"""
+    binary = build_consumer(output, program)
+    exported = subprocess.check_output([str(binary)]).replace(b"\r\n", b"\n")
+    assert exported == canonical.encode("utf-8")
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ("python",) + _NATIVE)
+def test_disabling_export_omits_canonical_and_inline_documentation(tmp_path, target):
+    source = """
+        /* model_notes */
+        state Pump {
+            /* event_notes */
+            event Demand;
+            [*] -> Idle;
+            state Idle {
+                /* action_notes */
+                enter abstract Log;
+            }
+            /* transition_notes */
+            Idle -> Idle : /Demand;
+        }
+    """
+    for embed in (True, False):
+        output, canonical = render_machine(
+            tmp_path / str(embed), target, source, embed_dsl_source=embed
+        )
+        for marker in (
+            "model_notes",
+            "action_notes",
+            "transition_notes",
+            "event_notes",
+        ):
+            assert marker in canonical
+            for path in output.iterdir():
+                if not embed or path.name in (
+                    "machine.py",
+                    "machine.c",
+                    "README.md",
+                    "README_zh.md",
+                ):
+                    assert (marker in path.read_text(encoding="utf-8")) is embed, path

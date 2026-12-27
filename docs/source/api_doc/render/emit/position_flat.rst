@@ -6,7 +6,7 @@ pyfcstm.render.emit.position\_flat
 .. automodule:: pyfcstm.render.emit.position_flat
 
 
-flatten
+position\_info
 -----------------------------------------------------
 
-.. autofunction:: flatten
+.. autofunction:: position_info

@@ -22,6 +22,7 @@ from .bounded import helpers
 from .dense import data_column, table_integer
 from .event_plan import NORMALIZE
 from .layout import Unsupported
+from .poll import unique
 
 
 @dataclass
@@ -404,11 +405,12 @@ def activate(machine_layout, stable, plans, small):
     )
 
 
-def event_case(machine_layout, paths, poll, pure):
+def event_case(machine_layout, paths, poll, pure, poll_once):
     n = len(paths)
     table, choice = group_access(machine_layout, paths, [p.guard for p in paths])
     lines = ["int k;", table]
     if poll:
+        query = "poll_once" if poll_once else "event_active"
         ids = [p.trigger for p in paths]
         if len(ids) > 1:
             decl, eid = data_column(ids, "event_order", "k")
@@ -424,7 +426,7 @@ def event_case(machine_layout, paths, poll, pure):
         lines += [
             decl,
             f"for (k = 0; k < {n}; ++k) {{",
-            f"    if (!@P@event_active(m, &m->ctx, {eid})) continue;",
+            f"    if (!@P@{query}(m, &m->ctx, {eid})) continue;",
             choice,
             "}",
         ]
@@ -524,6 +526,9 @@ def lower(machine_layout, poll, small):
             events_block, events, pure = activate(machine_layout, stable, plans, small)
     else:
         plans = {grid: ()}
+    # Grids and range searches query a cached event several times. Only the
+    # simple ordered lists can discard the cache after the uniqueness proof.
+    poll_once = bool(poll and grid is None and plans and unique(machine_layout))
     code = (
         helpers(machine_layout, False, False)
         + """
@@ -551,7 +556,7 @@ static int @P@run_cycle(@T@Priv *m)
         elif sid == grid:
             lines = grid_lines
         elif sid in plans:
-            lines = event_case(machine_layout, paths, poll, pure)
+            lines = event_case(machine_layout, paths, poll, pure, poll_once)
         else:
             try:
                 lines = integer_case(machine_layout, paths)
@@ -619,7 +624,8 @@ static int @P@run_cycle(@T@Priv *m)
         dict(
             slots=0,
             snapshot=False,
-            events=events,
+            events="poll-once" if poll_once else events,
+            unique_polls=poll_once,
             features=[
                 "integer_key" if not plans else "event_priority",
                 "table_candidates",

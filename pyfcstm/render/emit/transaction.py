@@ -1,9 +1,10 @@
 """Retain dynamic candidate search and rollback. Specialize the ordinary stable step."""
 
+from dataclasses import replace
+
 from pyfcstm.render.c_kernel import iter_action_items
 
 from .classify import can_raise, enabled, region_owner, rows
-from .layout import replace_one
 from .speculative import TRIAL, specialize
 
 REGIONS = r"""static int @P@flat_group(@T@Priv *m)
@@ -151,11 +152,11 @@ def stable_function(machine_layout, ranking, budget):
 
 
 def transaction(machine_layout, poll, ranking, budget=192):
-    code, note = specialize(machine_layout, stable_dispatch=False)
     owner = region_owner(machine_layout)
     if owner is not None:
         if can_raise(machine_layout) or (poll and machine_layout.plan.events):
             return specialize(machine_layout, stable_dispatch=True)
+        plan, note = specialize(machine_layout, stable_dispatch=False)
         function = region_function(machine_layout, owner)
         test = "1"
         call = "@P@flat_group(m)"
@@ -164,7 +165,7 @@ def transaction(machine_layout, poll, ranking, budget=192):
     elif machine_layout.within_limits:
         function, trial = stable_function(machine_layout, ranking, budget)
         if not function:
-            code, note = specialize(machine_layout, stable_dispatch=True)
+            plan, note = specialize(machine_layout, stable_dispatch=True)
             if (
                 not machine_layout.plan.hooks
                 and "stable_dispatch" in note
@@ -182,30 +183,23 @@ def transaction(machine_layout, poll, ranking, budget=192):
 #endif
 """
                 )
-                marker = machine_layout.fill("    m->snapshot = m->ctx;")
-                code = replace_one(code, marker, machine_layout.fill(fast) + marker)
+                plan = replace(plan, before_snapshot=fast)
                 note.append("lazy_checkpoint")
-            return code, note
+            return plan, note
+        plan, note = specialize(machine_layout, stable_dispatch=False)
         test = "m->started && m->ctx.main.size > 0 && @P@is_stoppable(m->ctx.main.frames[m->ctx.main.size - 1].state)"
         call = "@P@stable_step(m, m->ctx.main.frames[m->ctx.main.size - 1].state)"
         note.append("static_guard_references")
     else:
         return specialize(machine_layout, stable_dispatch=True)
-    start = "/* _run_cycle_on_context, with _initialize_context on a cold start. */"
     functions = (TRIAL if trial else "") + enabled() + "\n" + function + "\n#endif\n"
     if trial:
         note.append("trial_commit")
-    code = replace_one(code, start, machine_layout.fill(functions) + start)
-    can_fail = can_raise(machine_layout)
-    if can_fail:
-        marker = "    if (!m->started) {"
-        code = replace_one(
-            code,
-            marker,
-            machine_layout.fill(
-                enabled() + f"\n    if ({test}) return {call};\n#endif\n"
-            )
-            + marker,
+    plan = replace(plan, helpers=functions)
+    if can_raise(machine_layout):
+        plan = replace(
+            plan,
+            before_initial=enabled() + f"\n    if ({test}) return {call};\n#endif\n",
         )
         note.append("rollback_snapshot")
     else:
@@ -228,7 +222,6 @@ def transaction(machine_layout, poll, ranking, budget=192):
             "#endif",
             "",
         ]
-        marker = "    m->snapshot = m->ctx;"
-        code = replace_one(code, marker, machine_layout.fill("\n".join(lines)) + marker)
+        plan = replace(plan, before_snapshot="\n".join(lines))
         note.append("lazy_checkpoint")
-    return code, note
+    return plan, note

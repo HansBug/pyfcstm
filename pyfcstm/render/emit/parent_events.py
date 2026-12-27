@@ -20,7 +20,10 @@ def accept(machine_layout, poll, parent_probes):
         )
         if s.is_stoppable:
             continue
-        require(parent_probes and s.regions and s.parent is machine_layout.root, "nonlocal poll")
+        require(
+            parent_probes and s.regions and s.parent is machine_layout.root,
+            "nonlocal poll",
+        )
     owners = [
         s
         for s in machine_layout.states
@@ -61,6 +64,7 @@ def emit(comp, d):
     machine_layout = comp.l
     for t in reversed(comp.owner.transitions_from):
         if t.event is not None:
+            comp.parent_probe = True
             comp.emit(
                 d, "@P@probe_parent(fcx, %d);" % machine_layout.plan.event_id(t.event)
             )

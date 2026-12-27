@@ -18,10 +18,10 @@ SUBSCRIPT
 .. autodata:: SUBSCRIPT
 
 
-hook\_offsets
+hook\_dispatch
 -----------------------------------------------------
 
-.. autofunction:: hook_offsets
+.. autofunction:: hook_dispatch
 
 
 unsigned

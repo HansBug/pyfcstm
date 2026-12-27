@@ -187,12 +187,7 @@ class ProjectedRows(Rows):
         text, note = super().compile()
         require(not self.deferred, "additional observer staging")
         note["live_winner"] = self.replay
-        if self.probes or self.replay:
-            symbol = self.l.fill("    int source = fcx->started ?")
-            require(text.count(symbol) == 1, "missing snapshot anchor")
-            text = text.replace(
-                symbol, self.l.fill("    @M@Vars original = fcx->ctx.vars;\n") + symbol
-            )
+        note["poll_probe"] = "state" if self.probes else ""
         note["projected_probes"] = self.probes
         note["features"].append("projected_parent_checks")
         return text, note

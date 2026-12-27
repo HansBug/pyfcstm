@@ -17,7 +17,8 @@ from .bounded import helpers
 from .checkpoint_search import ledgers
 from .classify import can_raise
 from .indexed import guard_body, require
-from .mixed_units import DIRECT, WRAP, Groups
+from .mixed_units import Groups, cycle_wrapper
+from .ordered import shared_actions
 from .supervisor import Join
 from .uniform import VALID, factor
 
@@ -532,13 +533,14 @@ class BranchGraph(Groups):
             else factor("\n".join(self.out), machine_layout, "force")
         )
         require(len(body) <= 700000, "local output budget")
-        base = helpers(machine_layout, True, False)
+        aspects = None
         if machine_layout.aspects:
-            base = (
-                self.shared_stages(base)
+            aspects = (
+                shared_actions(machine_layout.ids[self.owner.path], top_level=True)
                 if self.flat_stages
-                else ledgers(machine_layout.fill(base), machine_layout)
+                else ledgers(machine_layout)
             )
+        base = helpers(machine_layout, True, False, aspects=aspects)
         plan = "fcx->hooks != NULL" if self.replay else "0"
         if self.metered_bank:
             # The maximum number of active branches is N. One private event
@@ -547,19 +549,8 @@ class BranchGraph(Groups):
             plan = "fcx->events.count > %du" % ((999 - len(self.units)) // 2)
             for event_id in self.broadcast_events:
                 plan += " || @P@event_active(fcx, &fcx->ctx, %d)" % event_id
-        checking = "    plan = plan || fcx->ctx.after_pending[0];" if self.wait else ""
         safe = bool(self.wait or self.replay)
-        wrapper = (
-            WRAP.replace("@PREP@", plan)
-            .replace("@CHECK@", checking)
-            .replace("@HOOKS@", str(int(bool(machine_layout.plan.hooks))))
-            if safe
-            else DIRECT
-        )
-        if self.wait:
-            wrapper = wrapper.replace(
-                "fcx->started = 1;", "fcx->ctx.after_pending[0] = 0; fcx->started = 1;"
-            )
+        wrapper = cycle_wrapper(machine_layout, plan, safe, self.wait)
         return machine_layout.fill(base + body + "\n" + wrapper), dict(
             slots=0,
             snapshot=safe,
@@ -569,6 +560,7 @@ class BranchGraph(Groups):
             projected=self.projection,
             factored=count,
             features=["bounded_branch_rows"],
+            poll_probe="projected" if self.join and self.join.calls else "",
             guard_entry=self.conditional,
             ordered_join=0 if not self.join else len(self.join.finish),
             direct_chars=len(body),

@@ -52,6 +52,7 @@ Example::
 """
 
 from dataclasses import dataclass
+from string import Template
 from typing import Dict, Iterator, List, Optional, Tuple
 
 from ..dsl import node as dsl_nodes
@@ -781,7 +782,9 @@ static PYFCSTM_GENERATED_UNUSED int @P@hook(
     int aspect_scope);
 '''
 
-_HOOK_AND_GLUE = r'''
+# Configuration and hook dispatch share the public layout but can use
+# different private tables. Bind each operation before filling model names.
+_HOOK = Template(r'''
 /* Deepest state common to everything an aspect of `scope` wraps (_wrapped_state_path). */
 static PYFCSTM_GENERATED_UNUSED int @P@wrapped_scope(@T@Priv *m, int scope)
 {
@@ -846,18 +849,22 @@ static PYFCSTM_GENERATED_UNUSED int @P@hook(
     ctx.abstract_target_id = (@M@ActionId)target_id;
     ctx.named_ref_id = (@M@ActionId)ref_id;
     (void)ctx;
-    switch (hook_id) {
+${dispatch}    m->active_vars = saved;
+    return @MM@_SUCCESS;
+}
+
+${owner_names}/* ---- the configuration value of a running machine ---- */
+
+''')
+
+_SWITCH = r'''    switch (hook_id) {
 @HOOK_CASES@
     default:
         break;
     }
-    m->active_vars = saved;
-    return @MM@_SUCCESS;
-}
+'''
 
-/* ---- the configuration value of a running machine ---- */
-
-static void @P@collect_branch(const @T@Ctx *c, int stack, @M@Configuration *out)
+_COLLECT_BRANCH = r'''static void @P@collect_branch(const @T@Ctx *c, int stack, @M@Configuration *out)
 {
     const @T@Frame *frames = stack < 0 ? c->main.frames : c->regions[stack].frames;
     int size = stack < 0 ? c->main.size : c->regions[stack].size;
@@ -884,17 +891,21 @@ static void @P@collect_branch(const @T@Ctx *c, int stack, @M@Configuration *out)
 }
 
 /* Fill `out` from a context; 0 when the machine has ended and has no position. */
-static int @P@ctx_to_configuration(const @T@Ctx *c, @M@Configuration *out)
+'''
+
+_COLLECTION = Template(r'''static int @P@ctx_to_configuration(const @T@Ctx *c, @M@Configuration *out)
 {
     memset(out, 0, sizeof(*out));
     if (c->main.size == 0) {
         return 0;
     }
-    @P@collect_branch(c, -1, out);
+${collect}
     return 1;
 }
 
-static void @P@place_chain(@T@Frame *frames, int *size, int state)
+''')
+
+_PLACE_CHAIN = r'''static void @P@place_chain(@T@Frame *frames, int *size, int state)
 {
     int chain[@NS@ + 1], n = 0, i;
     while (state >= 0 && state < @NS@) {
@@ -909,7 +920,9 @@ static void @P@place_chain(@T@Frame *frames, int *size, int state)
     }
 }
 
-/* The context of a machine that has not run: the root waits for its entry. */
+'''
+
+_RESET_CONTEXT = r'''/* The context of a machine that has not run: the root waits for its entry. */
 static void @P@reset_ctx(@T@Ctx *c)
 {
     int r;
@@ -927,7 +940,9 @@ static void @P@reset_ctx(@T@Ctx *c)
     memset(c->after_pending, 0, sizeof(c->after_pending));
 }
 
-static int @P@set_top_modes(@T@Priv *m, @T@Ctx *c, int stack)
+'''
+
+_TOP_MODES = Template(r'''static int @P@set_top_modes(@T@Priv *m, @T@Ctx *c, int stack)
 {
     @T@Stack st = @P@stack_of(c, stack);
     int state, k, done = 0, pending = 0;
@@ -935,31 +950,33 @@ static int @P@set_top_modes(@T@Priv *m, @T@Ctx *c, int stack)
         return 0;
     }
     state = st.frames[*st.size - 1].state;
-    if (@P@states[state].kind == 1) {
+    if ($composite) {
         st.frames[*st.size - 1].mode = @MM@_K_INIT_WAIT;
-    } else if (@P@states[state].kind == 2) {
-        for (k = 0; k < @P@states[state].region_count; ++k) {
-            int region = @P@states[state].regions[k];
+    } else if ($parallel) {
+        for (k = 0; k < $count; ++k) {
+            int region = $region;
             if (@P@region_done(c, region)) {
                 ++done;
             } else if (@P@region_pending(c, region)) {
                 ++pending;
             }
         }
-        if (done == @P@states[state].region_count) {
+        if (done == $count) {
             @P@set_error(
                 @P@pub(m),
                 "All regions are Done at '%s'; a finished owner cannot be hot-started.",
-                @P@state_paths[state]);
+                $path);
             return -1;
         }
         st.frames[*st.size - 1].mode =
-            pending == @P@states[state].region_count ? @MM@_K_INIT_WAIT : @MM@_K_ACTIVE;
+            pending == $count ? @MM@_K_INIT_WAIT : @MM@_K_ACTIVE;
     }
     return 0;
 }
 
-/*
+''')
+
+_LOAD_CONFIGURATION = Template(r'''/*
  * Put a configuration in place without running any action: the frames of every
  * written branch are active, a plain composite or an owner whose regions all
  * wait is waiting for its initial transition, and a done region stays done.
@@ -976,7 +993,7 @@ static int @P@configuration_to_ctx(@T@Priv *m, const @M@Configuration *configura
         }
         return -1;
     }
-    @P@reset_ctx(c);
+${validate_owners}    @P@reset_ctx(c);
     c->main.size = 0;
     @P@place_chain(c->main.frames, &c->main.size, configuration->at);
     if (c->main.size > @MM@_K_DEPTH_LIMIT) {
@@ -1007,7 +1024,9 @@ static int @P@configuration_to_ctx(@T@Priv *m, const @M@Configuration *configura
 }
 
 /* The configuration that holds one state and lets every other region wait. */
-static void @P@configuration_of_state(int state, @M@Configuration *out)
+''')
+
+_SINGLE_POSITION = r'''static void @P@configuration_of_state(int state, @M@Configuration *out)
 {
     memset(out, 0, sizeof(*out));
     for (;;) {
@@ -1021,6 +1040,51 @@ static void @P@configuration_of_state(int state, @M@Configuration *out)
     }
 }
 '''
+
+
+def _hook_switch(plan, rows):
+    """Generate one switch arm per hook id in the existing public order."""
+    cases = []
+    for row in rows:
+        field = row["hook_field"]
+        cases.append(
+            "    case %d:\n        if (m->hooks->%s != NULL) {\n"
+            "            m->hooks->%s(@P@pub(m), &ctx, m->hook_user_data);\n        }\n        break;"
+            % (plan.hook_id(row["func_name"]), field, field)
+        )
+    return _SWITCH.replace("@HOOK_CASES@", "\n".join(cases))
+
+
+@dataclass(frozen=True)
+class _ConfigurationBridge:
+    """Choose collectors and restoration routines without inspecting emitted C."""
+
+    dispatch: str
+    owner_names: str = ""
+    branch: str = _COLLECT_BRANCH
+    collect: str = "    @P@collect_branch(c, -1, out);"
+    place: str = _PLACE_CHAIN
+    top: str = _TOP_MODES.substitute(
+        composite="@P@states[state].kind == 1",
+        parallel="@P@states[state].kind == 2",
+        count="@P@states[state].region_count",
+        region="@P@states[state].regions[k]",
+        path="@P@state_paths[state]",
+    )
+    validate_owners: str = ""
+    single: str = _SINGLE_POSITION
+
+    def emit(self):
+        return "".join((
+            _HOOK.substitute(dispatch=self.dispatch, owner_names=self.owner_names),
+            self.branch,
+            _COLLECTION.substitute(collect=self.collect),
+            self.place,
+            _RESET_CONTEXT,
+            self.top,
+            _LOAD_CONFIGURATION.substitute(validate_owners=self.validate_owners),
+            self.single,
+        ))
 
 
 class _Emitter:
@@ -1392,13 +1456,5 @@ def render_c_kernel_code(model, machine_class_name: str, machine_macro_name: str
     values = _fill_values(plan, machine_class_name, machine_macro_name)
     emitter = _Emitter(plan, machine_class_name, machine_macro_name)
     tables = emitter.render()
-    hook_cases = []
-    for row in hook_rows(model):
-        field = row["hook_field"]
-        hook_cases.append(
-            "    case %d:\n        if (m->hooks->%s != NULL) {\n"
-            "            m->hooks->%s(_%s_pub(m), &ctx, m->hook_user_data);\n        }\n        break;"
-            % (plan.hook_id(row["func_name"]), field, field, machine_class_name)
-        )
-    glue = _HOOK_AND_GLUE.replace("@HOOK_CASES@", "\n".join(hook_cases))
+    glue = _ConfigurationBridge(_hook_switch(plan, hook_rows(model))).emit()
     return _fill(_TABLE_TYPES, values) + _fill(tables, values) + _fill(ENGINE_CODE, values) + _fill(glue, values)

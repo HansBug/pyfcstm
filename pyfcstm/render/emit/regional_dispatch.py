@@ -17,8 +17,8 @@ from .action_fields import FIELD, may_fail
 from .bounded import helpers
 from .indexed import LITERAL, guard_body, require
 from .local_graph import BranchGraph
-from .mixed_units import DIRECT, WRAP
-from .ordered import SHARED
+from .mixed_units import cycle_wrapper
+from .ordered import shared_actions
 from .projected_exit import emit_last, incident_conditions, pure_start, scalar_fields
 from .transient_gate import gates
 from .uniform import MEMBER, REAL, interleave, normal, portable
@@ -31,6 +31,7 @@ class ModeGraph(BranchGraph):
         self.compact = compact
         self.l, self.poll = machine_layout, poll
         self.out = []
+        self.projected_probe = False
         self.count = self.projection = self.packed = 0
         self.wait = self.fallible = self.needs_view = False
         # Multiple owners use static bounds and never the single-bank step counter.
@@ -215,6 +216,7 @@ class ModeGraph(BranchGraph):
         if self.poll:
             for t in reversed(owner.transitions_from):
                 if t.event is not None:
+                    self.projected_probe = True
                     self.emit(
                         1,
                         "@P@probe_projected(fcx,values,%d);"
@@ -423,52 +425,29 @@ class ModeGraph(BranchGraph):
         self.emit(0, "}")
         body = "\n".join(self.out)
         require(len(body) < 750000, "packed text")
-        base = helpers(machine_layout, True, False)
+        aspects = None
         if machine_layout.aspects:
-            begin = base.index("/* ---- aspects")
-            end = base.index("/* ---- structural steps")
-            stage = SHARED.replace("@OWNER@", "c->main.frames[1].state")
-            stage = stage.replace(
-                "    if (!c->before_done[0]) {",
-                """    if (@P@is_pseudo[state]) return 0;
-    if (@P@scope_parent[state] == @ROOT_ID@) return @P@run_action(m,c,@P@states[state].during);
-    if (!c->before_done[0]) {""",
+            aspects = shared_actions(
+                "c->main.frames[1].state", top_level=True, pseudo=True
             )
-            base = base[:begin] + stage + "\n" + base[end:]
+        base = helpers(machine_layout, True, False, aspects=aspects)
         safe = self.wait or self.replay or self.fallible
         plan = incident_conditions(self)
         if self.replay:
             plan = "fcx->hooks != NULL || (" + plan + ")"
-        check = "    plan = plan || fcx->ctx.after_pending[0];" if self.wait else ""
-        wrapper = (
-            WRAP.replace("@PREP@", plan)
-            .replace("@CHECK@", check)
-            .replace("@HOOKS@", str(int(bool(machine_layout.plan.hooks))))
-            if safe
-            else DIRECT
-        )
-        if self.wait:
-            wrapper = wrapper.replace(
-                "fcx->started = 1;", "fcx->ctx.after_pending[0] = 0; fcx->started = 1;"
-            )
         start_test = pure_start(self)
         if start_test:
             safe = False
             body += "\n" + start_test
-            wrapper = DIRECT.replace(
-                "    fcx->hooks_live = 1;",
-                """    if (fcx->ctx.after_pending[0] && !@P@resume_allowed(fcx)) { fcx->delta = 1; return 1; }
-    fcx->hooks_live = 1;""",
-            ).replace(
-                "    if (result == 1) fcx->started = 1;",
-                """    if (result == 1) { fcx->ctx.after_pending[0] = 0; fcx->started = 1; }
-    if (result < 0) { fcx->delta = 1; return 1; }""",
-            )
+        wrapper = cycle_wrapper(
+            machine_layout, plan, safe, self.wait, checked_resume=bool(start_test)
+        )
         note = dict(
             single_scope=True,
             slots=int(self.needs_view),
             snapshot=safe,
             features=["regional_row_dispatch"],
+            poll_probe="projected" if self.projected_probe else "",
             owner_count=len(self.owners),
             nested_count=len(self.links),
             direct_chars=len(body),

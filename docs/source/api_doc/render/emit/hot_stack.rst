@@ -6,6 +6,12 @@ pyfcstm.render.emit.hot\_stack
 .. automodule:: pyfcstm.render.emit.hot_stack
 
 
+SINGLE\_POSITION
+-----------------------------------------------------
+
+.. autodata:: SINGLE_POSITION
+
+
 constant\_chain
 -----------------------------------------------------
 
@@ -16,9 +22,3 @@ reject\_completed
 -----------------------------------------------------
 
 .. autofunction:: reject_completed
-
-
-single\_position
------------------------------------------------------
-
-.. autofunction:: single_position

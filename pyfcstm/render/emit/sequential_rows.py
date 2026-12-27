@@ -87,6 +87,8 @@ class Rows:
         self.ops = defaultdict(list)
         self.cache = {}
         self.out = []
+        self.probes = 0
+        self.replay = False
         self.width = 0
         self.live = 0
         self.arms = 0
@@ -332,7 +334,7 @@ class Rows:
             self.current = s
             self.out = []
             self.group(2, s, not s.is_leaf_state, True)
-            if s.is_stoppable and getattr(self, "replay", False):
+            if s.is_stoppable and self.replay:
                 self.stable(2, s)
             elif s.is_stoppable:
                 self.run(2, self.ops[s.path, "during"])
@@ -365,13 +367,18 @@ class Rows:
             ),
             "ineffective compact rows",
         )
+        original = (
+            "    @M@Vars original = fcx->ctx.vars;\n"
+            if self.probes or self.replay
+            else ""
+        )
         header = """static int @P@run_cycle(@T@Priv *fcx)
 {
     @M@ *machine = @P@pub(fcx);
-    int source = fcx->started ? fcx->ctx.main.frames[fcx->ctx.main.size-1].state : @ROOT_ID@;
+%s    int source = fcx->started ? fcx->ctx.main.frames[fcx->ctx.main.size-1].state : @ROOT_ID@;
     if ((unsigned)source >= %du) return 0;
     (void)machine;
-""" % len(machine_layout.states)
+""" % (original, len(machine_layout.states))
         code = header + body + "\n}\n"
         features = ["ordered_transition_rows"]
         if self.undo_count:
@@ -386,7 +393,7 @@ class Rows:
         if self.deferred:
             features.append("deferred_undo")
         return machine_layout.fill(
-            helpers(machine_layout, getattr(self, "replay", False), False) + code
+            helpers(machine_layout, self.replay, False) + code
         ), dict(
             deferred=self.deferred,
             features=features,

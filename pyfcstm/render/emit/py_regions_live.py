@@ -93,13 +93,16 @@ def entry_checks(layout):
     from .python_modes import ACTIVE_MODE
 
     checks = list(layout.mod_guard) + [
-        "self._DFS_STRUCTURAL_DEPTH_LIMIT != 64", "self._DFS_STEP_LIMIT != 1000"
+        "self._DFS_STRUCTURAL_DEPTH_LIMIT != 64",
+        "self._DFS_STEP_LIMIT != 1000",
     ]
     if layout.mod_guard:
         condition = "(\n            " + "\n            or ".join(checks) + "\n        )"
     else:
         condition = " or ".join(checks)
-    parts = [f"        if {condition}:\n            return self._checked_cycle(events)\n"]
+    parts = [
+        f"        if {condition}:\n            return self._checked_cycle(events)\n"
+    ]
     if layout.row_observers:
         parts.append("""        if not self._entered_root or not _IS_STOPPABLE[self._stack[-1].state]:
             return self._checked_cycle(events)

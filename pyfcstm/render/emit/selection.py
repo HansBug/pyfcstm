@@ -87,10 +87,9 @@ def choose(layout, poll, compact):
     A model whose search cannot be bounded retains the standard capacity,
     loop and depth checks even if compact storage was requested.
     """
-    from .checkpoint_search import adapt
+    from .checkpoint_search import plan_search
     from .event_regions import accelerate
     from .indexed import lower
-    from .poll import unique
 
     rejected = []
     try:
@@ -99,11 +98,6 @@ def choose(layout, poll, compact):
         # The indexed emitter needs one bounded input or event domain.
         rejected.append(("indexed rows", str(error)))
     else:
-        if poll and unique(layout):
-            call = layout.fill("@P@event_active(m, &m->ctx, ")
-            if call in engine:
-                engine = engine.replace(call, layout.fill("@P@poll_once(m, &m->ctx, "))
-                facts.update(events="poll-once", unique_polls=True)
         facts["indexed"] = True
         return Selection("indexed rows", (), event_code, engine, facts)
 
@@ -134,10 +128,14 @@ def choose(layout, poll, compact):
             # Cyclic, deep or observably fallible continuations require checks.
             rejected.append((name, str(error)))
             name = "checked"
-            engine, features = transaction(layout, poll, priority)
-            facts = dict(features=features, checked_reason=str(error))
+            plan, features = transaction(layout, poll, priority)
+            plan = plan_search(plan, layout, features)
+            engine = layout.fill(plan.emit())
+            facts = dict(
+                features=features,
+                checked_reason=str(error),
+                track_region_stack=bool(plan.advance_window),
+            )
     facts.update(events=events, compact=False)
     engine = accelerate(engine, layout, poll, facts)
-    if name == "checked":
-        engine = adapt(engine, layout, facts)
     return Selection(name, tuple(rejected), event_code, engine, facts)

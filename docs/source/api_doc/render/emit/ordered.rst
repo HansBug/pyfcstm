@@ -6,12 +6,6 @@ pyfcstm.render.emit.ordered
 .. automodule:: pyfcstm.render.emit.ordered
 
 
-SHARED
------------------------------------------------------
-
-.. autodata:: SHARED
-
-
 CANDIDATES
 -----------------------------------------------------
 
@@ -40,6 +34,12 @@ supported
 -----------------------------------------------------
 
 .. autofunction:: supported
+
+
+shared\_actions
+-----------------------------------------------------
+
+.. autofunction:: shared_actions
 
 
 common

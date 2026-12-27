@@ -14,7 +14,7 @@ from pyfcstm.render.c_runtime import render_c_action_body
 from .action_fields import FIELD, may_fail
 from .bounded import helpers
 from .indexed import guard_body, require
-from .ordered import SHARED
+from .ordered import shared_actions
 from .uniform import factor
 
 
@@ -393,18 +393,12 @@ class Groups:
         self.emit(0, "}")
         body, count = factor("\n".join(self.out), machine_layout, "force")
         require(len(body) < 500000, "mixed unit source budget")
-        base = helpers(machine_layout, True, False)
+        aspects = None
         if machine_layout.aspects:
-            start = base.index("/* ---- aspects")
-            stop = base.index("/* ---- structural steps")
-            stage = SHARED.replace("@OWNER@", str(machine_layout.ids[self.owner.path]))
-            if len(machine_layout.root.substates) > 1:
-                stage = stage.replace(
-                    "    if (!c->before_done[0]) {",
-                    """    if (@P@scope_parent[state] == @ROOT_ID@) return @P@run_action(m,c,@P@states[state].during);
-    if (!c->before_done[0]) {""",
-                )
-            base = base[:start] + stage + "\n" + base[stop:]
+            aspects = shared_actions(
+                machine_layout.ids[self.owner.path],
+                top_level=len(machine_layout.root.substates) > 1,
+            )
             require(
                 self.join
                 or len(machine_layout.root.substates) == 1
@@ -416,34 +410,18 @@ class Groups:
                 ),
                 "main during with shared aspect",
             )
+        base = helpers(machine_layout, True, False, aspects=aspects)
         prep = " || ".join(sorted(self.keys)) or "0"
-        check = ""
-        if self.wait:
-            check = """    if (!plan && fcx->ctx.main.frames[fcx->ctx.main.size-1].state == @OWNER@) {
-        int i;
-        for (i=0;i<@NR@;++i) {
-            @T@RegionStack *slot = &fcx->ctx.regions[i];
-            if (slot->size && !@P@is_stoppable(slot->frames[slot->size-1].state)) { plan=1; break; }
-        }
-    }"""
-        if self.wait:
-            check = "    plan = plan || fcx->ctx.after_pending[0];"
         if self.replay:
             prep = "fcx->hooks != NULL || (" + prep + ")"
-        if self.safety:
-            wrapper = (
-                WRAP.replace("@CHECK@", check)
-                .replace("@PREP@", prep)
-                .replace("@HOOKS@", str(int(bool(machine_layout.plan.hooks))))
-            )
-        else:
-            wrapper = DIRECT
+        wrapper = cycle_wrapper(machine_layout, prep, self.safety, self.wait)
         detail = dict(
             paths=self.count,
             slots=0,
             snapshot=self.safety,
             single_scope=True,
             features=["ordered_local_rows"],
+            poll_probe="projected" if self.join and self.join.calls else "",
             factored=count,
             poll_barrier=self.replay,
             restored_wait=self.wait,
@@ -452,33 +430,25 @@ class Groups:
         )
         if self.wait:
             detail["guard_restart"] = True
-            wrapper = wrapper.replace(
-                "fcx->started = 1;", "fcx->ctx.after_pending[0] = 0; fcx->started = 1;"
-            )
         if self.join:
             detail["ordered_join"] = len(self.join.finish)
         if self.mutable:
             detail["projected_guards"] = self.mutable
         if self.fallible:
             detail["preflight"] = sorted(self.keys)
-        return machine_layout.fill(
-            base
-            + body
-            + "\n"
-            + wrapper.replace("@OWNER@", str(machine_layout.ids[self.owner.path]))
-        ), detail
+        return machine_layout.fill(base + body + "\n" + wrapper), detail
 
 
-DIRECT = """static int @P@run_cycle(@T@Priv *fcx)
+_DIRECT = """static int @P@run_cycle(@T@Priv *fcx)
 {
     int result;
-    fcx->hooks_live = 1;
+@RESUME@    fcx->hooks_live = 1;
     result = @P@advance_local(fcx);
     fcx->hooks_live = 0;
-    if (result == 1) fcx->started = 1;
+@COMMIT@
     return result == 1;
 }"""
-WRAP = """static int @P@run_cycle(@T@Priv *fcx)
+_WRAP = """static int @P@run_cycle(@T@Priv *fcx)
 {
     @M@ *machine = @P@pub(fcx);
     int plan = @PREP@;
@@ -494,16 +464,41 @@ WRAP = """static int @P@run_cycle(@T@Priv *fcx)
             if (result < 0) { fcx->delta = 1; return 1; }
             return 0;
         }
-        if (!@HOOKS@ || !fcx->hooks) { fcx->started = 1; return 1; }
+        if (!@HOOKS@ || !fcx->hooks) { @RESET@fcx->started = 1; return 1; }
         fcx->ctx = fcx->snapshot;
     }
     fcx->hooks_live = 1;
     result = @P@advance_local(fcx);
     fcx->hooks_live = 0;
     if (result != 1) return 0;
-    fcx->started = 1;
+    @RESET@fcx->started = 1;
     return 1;
 }"""
+
+
+def cycle_wrapper(layout, condition, snapshot, waiting, *, checked_resume=False):
+    """Emit one commit path for both forms of parameterized hot start.
+
+    The recovery flag stays set on Delta or failure. Clear it only when a
+    restored branch can commit, including a successful pass without hooks.
+    """
+    if not snapshot:
+        resume = ""
+        commit = "    if (result == 1) fcx->started = 1;"
+        if checked_resume:
+            resume = "    if (fcx->ctx.after_pending[0] && !@P@resume_allowed(fcx)) { fcx->delta = 1; return 1; }\n"
+            commit = """    if (result == 1) { fcx->ctx.after_pending[0] = 0; fcx->started = 1; }
+    if (result < 0) { fcx->delta = 1; return 1; }"""
+        return _DIRECT.replace("@RESUME@", resume).replace("@COMMIT@", commit)
+    return (
+        _WRAP.replace("@PREP@", condition)
+        .replace(
+            "@CHECK@",
+            "    plan = plan || fcx->ctx.after_pending[0];" if waiting else "",
+        )
+        .replace("@RESET@", "fcx->ctx.after_pending[0] = 0; " if waiting else "")
+        .replace("@HOOKS@", str(int(bool(layout.plan.hooks))))
+    )
 
 
 def lower(machine_layout, poll):

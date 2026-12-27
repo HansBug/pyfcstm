@@ -1,5 +1,6 @@
 """Break a single Python condition at its top-level short-circuit operators."""
 
+
 def _split(expression):
     """Keep all brackets, operands and evaluation order intact.
 
@@ -33,8 +34,12 @@ def _lines(expression, indent, outer_indent):
     for term in _split(expression):
         if len(term) + indent + outer_indent > 88:
             prefix, bracket, group = term.partition("(")
-            if (bracket and prefix in ("", "not ", "or ", "and ", "and not ", "or not ")
-                    and term.endswith(")") and len(_split(group[:-1])) > 1):
+            if (
+                bracket
+                and prefix in ("", "not ", "or ", "and ", "and not ", "or not ")
+                and term.endswith(")")
+                and len(_split(group[:-1])) > 1
+            ):
                 yield pad + prefix + "("
                 yield from _lines(group[:-1], indent + 4, outer_indent)
                 yield pad + ")"
@@ -59,16 +64,25 @@ def if_statement(expression, indent, outer_indent=0):
     if len(expression) + indent + outer_indent + 4 <= 88:
         return pad + "if " + expression + ":"
     parts = _split(expression)
-    if (len(parts) == 2 and parts[1].startswith(("and (", "or ("))
-            and parts[1].endswith(")")):
+    if (
+        len(parts) == 2
+        and parts[1].startswith(("and (", "or ("))
+        and parts[1].endswith(")")
+    ):
         prefix, _, group = parts[1].partition("(")
         opening = pad + "if " + parts[0] + " " + prefix + "("
         if len(opening) + outer_indent <= 88:
-            return "\n".join([opening, *_lines(group[:-1], indent + 4, outer_indent), pad + "):"])
-    return "\n".join([pad + "if (", *_lines(expression, indent + 4, outer_indent), pad + "):"])
+            return "\n".join(
+                [opening, *_lines(group[:-1], indent + 4, outer_indent), pad + "):"]
+            )
+    return "\n".join(
+        [pad + "if (", *_lines(expression, indent + 4, outer_indent), pad + "):"]
+    )
 
 
 def emit_guard(factors):
     """Test the event first and short-circuit conjunctions in declaration order."""
     condition = " and ".join(factors)
-    return if_statement(condition, 8) + "\n            return True\n        return False"
+    return (
+        if_statement(condition, 8) + "\n            return True\n        return False"
+    )

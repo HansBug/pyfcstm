@@ -12,7 +12,7 @@ ledgers
 .. autofunction:: ledgers
 
 
-adapt
+plan\_search
 -----------------------------------------------------
 
-.. autofunction:: adapt
+.. autofunction:: plan_search

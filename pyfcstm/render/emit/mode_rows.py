@@ -41,7 +41,7 @@ def compile_modes(rows):
             put(2, "fcx->delta=1; return 1;")
         else:
             rows.during(2, state)
-            put(2, "goto accepted;")
+            rows.accept(2)
     put(1, "default: return 0;")
     put(1, "}")
     for owner in modes.owners:
@@ -87,7 +87,7 @@ def compile_modes(rows):
             shape = LITERAL.sub("@NUM@", MEMBER.sub("@FIELD@", text)) if text else None
             rows.chunks.append((i, raw, text, shape))
         RegionTraversal.flush(rows)
-        put(1, "goto accepted;")
+        rows.accept(1)
     put(0, "accepted:")
     put(1, "fcx->started=1; return 1;")
     put(0, "}")
@@ -98,6 +98,7 @@ def compile_modes(rows):
         features.append("last_exit_undo")
     return machine_layout.fill(helpers(machine_layout, False, False) + body), dict(
         features=features,
+        poll_probe="parent" if rows.parent_probe else "",
         slots=0,
         snapshot=False,
         factored=rows.folded,

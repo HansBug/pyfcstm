@@ -9,12 +9,6 @@ class Unsupported(ValueError):
     """An optimization precondition could not be established."""
 
 
-def replace_one(s, old, new):
-    if s.count(old) != 1:
-        raise AssertionError(("unexpected code shape", old[:120], s.count(old)))
-    return s.replace(old, new, 1)
-
-
 class Layout:
     def __init__(self, model):
         # A data table can trade flash for a faster lookup. The Python

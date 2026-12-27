@@ -3,22 +3,6 @@
 from pyfcstm.dsl import EXIT_STATE
 
 
-def initializing_store(text, name, assign, field):
-    """A straight-line store overwrites a scalar before any possible source read."""
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line:
-            continue
-        target = assign.match(line)
-        if not target or not line.endswith(";") or line.count(";") != 1:
-            return False
-        if name in field.findall(line[target.end() :]):
-            return False
-        if target[1] == name:
-            return True
-    return False
-
-
 def commits(state, initial, remaining=14):
     """Some unconditional child always reaches a committed leaf or termination.
 

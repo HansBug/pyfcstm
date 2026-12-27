@@ -17,9 +17,3 @@ Layout
 
 .. autoclass:: Layout
     :members: __init__,fill,bound_transient_search
-
-
-replace\_one
------------------------------------------------------
-
-.. autofunction:: replace_one

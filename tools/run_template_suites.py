@@ -46,6 +46,7 @@ _TEMPLATE_CORE_TARGETS = (
     "test/template/test_template.py",
     "test/template/test_template_structure.py",
     "test/template/test_template_options.py",
+    "test/template/test_generated_transactions.py",
     "test/template/test_c_family_helper_scope.py",
     "test/template/test_cpp_wrapper_harness_guard.py",
     "test/template/test_native_semantic_alignment_framework.py",

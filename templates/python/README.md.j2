@@ -319,7 +319,7 @@ These are the supported interfaces of the generated machine. `Device` in Quick S
 | `is_ended`, `last_cycle_was_delta`, `cycle_count` | Termination, Delta status and completed cycle count |
 | `read_<input>()`, `get_input_<input>()`, `get_param_<param>()` | Implement input readers; use generated read-only getters |
 | `get_abstract_hook_map()`, `ABSTRACT_HOOKS` | Mapping of DSL abstract actions to override names |
-| `STATE_PATHS`, `EVENT_PATHS`, `VARIABLE_NAMES`, `DSL_SOURCE` | Generated model inventories and canonical export |
+| `STATE_PATHS`, `EVENT_PATHS`, `VARIABLE_NAMES`, `DSL_SOURCE` | {% if embed_dsl_source is sameas true %}Generated model inventories and canonical export{% else %}Model text is empty{% endif %} |
 | `info()` | Diagnostic summary dictionary |
 
 ### `ReadOnlyExecutionContext`
@@ -374,7 +374,7 @@ This model has no variable declarations.
 {% for path in doc_event_paths.items | unique %}- `{{ path }}`
 {% else %}No declared events.
 {% endfor %}
-### Canonical model text
+{% if embed_dsl_source is sameas true %}### Canonical model text
 
 `{{ machine_class_name(model) }}.DSL_SOURCE` embeds a canonical model export. The text is generated from the parsed model as a canonical / normalized model export, so it may differ from the user's file formatting, comments, or blank lines. Use it for diagnostics and traceability of the generated runtime's model semantics.
 
@@ -384,4 +384,6 @@ The canonical export includes model documentation blocks. Do not place passwords
 {% set canonical_fence = canonical_model | markdown_fence -%}
 {{ canonical_fence }}fcstm
 {{ canonical_model }}
-{{ canonical_fence }}
+{{ canonical_fence }}{% else %}### Canonical model text
+
+Canonical model export is disabled. The model text API returns an empty string. Names, expressions and initial values remain visible. Keep secrets out of the model.{% endif %}

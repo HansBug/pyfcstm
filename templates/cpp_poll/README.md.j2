@@ -11,7 +11,9 @@ This directory contains a self-contained C++98 wrapper with a C99 execution core
 
 **Generated files:** Use `machine.hpp` and `MachineWrapper` for integration. `machine.c` and `machine.cpp` are generated implementation files. This guide and `README_zh.md` describe the same API. The native machine type behind the wrapper is opaque statically sized storage: read it only through the wrapper. {% if model.has_regions %}This model declares regions, so it has no single current state; read its position as a configuration value.{% else %}This model declares no regions, so its position is always one current state.{% endif %} Follow [Quick Start](#quick-start), then [Integration](#integration), [Recovery](#recovery), [Configuration values](#configuration) and [Build](#build).
 
-<a id="quick-start"></a>
+{% if compact_storage is sameas true %}**Embedded builds**  Compact storage was requested. The matching generated header defines the limits. For transition observers, custom capacities or restricted expression callbacks, set `compact_storage` to `false` before generating and rebuilding all translation units. Capacity override instructions apply only to ordinary storage.
+
+{% endif %}<a id="quick-start"></a>
 
 ## Quick Start
 
@@ -577,7 +579,7 @@ This state machine does not define lifecycle actions.
 
 Only the canonical macros listed in these tables are guaranteed. If the header also emits shorter compatibility aliases for simple, non-conflicting paths, treat them as optional convenience names: they are intentionally omitted whenever they would collide with reserved public macros such as `..._STATE_COUNT`, `..._EVENT_COUNT`, `..._ACTION_COUNT`, invalid-id sentinels, stage macros, or canonical path-boundary-safe ids.
 
-### Canonical model text
+{% if embed_dsl_source is sameas true %}### Canonical model text
 
 `{{ machine_class_name(model) }}_dsl_source()` returns a canonical model export. The text is regenerated from the parsed model as a canonical / normalized model export, so it may differ from the user's file formatting, comments, or blank lines. Use it for diagnostics, traceability, or exposing the generated runtime's model semantics to tooling.
 
@@ -587,4 +589,6 @@ The canonical export includes model documentation blocks. Do not place passwords
 {% set canonical_fence = canonical_model | markdown_fence -%}
 {{ canonical_fence }}fcstm
 {{ canonical_model }}
-{{ canonical_fence }}
+{{ canonical_fence }}{% else %}### Canonical model text
+
+Canonical model export is disabled. The model text API returns an empty string. Names, expressions and initial values remain visible. Keep secrets out of the model.{% endif %}

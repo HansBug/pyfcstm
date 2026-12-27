@@ -1,3 +1,4 @@
+{%- set plan = plan_python(model, embed_dsl_source) -%}
 {%- set state_items = model.walk_states() | list -%}
 {%- set define_items = model.persistent_variables.values() | list -%}
 {%- set input_items = model.inputs.values() | list -%}
@@ -219,7 +220,9 @@ def _pick_{{ kind }}_{{ sid }}(self, stack, vars_, d_events, validator):
 if validator is None:
     return {{ item.tid }}
 try:
-    if self._judge(stack, vars_, d_events, {{ item.tid }}, validator):
+{% if item.tid in plan.terminals %}    if self._normal_limits():
+        return {{ item.tid }}
+{% endif %}    if self._judge(stack, vars_, d_events, {{ item.tid }}, validator):
         return {{ item.tid }}
 except _SimulationRuntimeLivelockError as error:
     # _SimulationRuntimeLivelockError: the check proved a loop with no stable
@@ -229,7 +232,7 @@ except _SimulationRuntimeLivelockError as error:
 {%- if cond == 'True' %}
 {{ body | indent(4, true) }}
 {%- else %}
-    if {{ cond }}:
+{{ plan.test_condition(cond) }}
 {{ body | indent(8, true) }}
 {%- endif %}
 {%- endfor %}
@@ -250,7 +253,7 @@ def _enabled_{{ kind }}_{{ sid }}(self, vars_, d_events):
 {%- if cond == 'True' %}
     yield {{ item.tid }}
 {%- else %}
-    if {{ cond }}:
+{{ plan.test_condition(cond) }}
         yield {{ item.tid }}
 {%- endif %}
 {%- endfor %}
@@ -415,9 +418,9 @@ Abstract Hook Map:
 * No abstract actions are defined in the DSL.
 {% endif %}
 
-Canonical Model Export::
+{% if plan.embed_source %}Canonical Model Export::
 
-{{ ((model.to_ast_node() | string) | escape_python_docstring) | indent(4, true) }}
+{{ ((model.to_ast_node() | string) | escape_python_docstring) | indent(4, true) }}{% else %}Model text is omitted by the template configuration.{% endif %}
 """
 
 import math  # noqa: F401 - rendered DSL math expressions may use this module.
@@ -429,7 +432,7 @@ from typing import Mapping, Optional, Tuple, Union
 
 
 Number = Union[int, float]
-_DSL_SOURCE = {{ (model.to_ast_node() | string) | tojson }}
+_DSL_SOURCE = {{ ((model.to_ast_node() | string) if plan.embed_source else "") | tojson }}
 _STATE_PATHS = (
 {% for state in state_items %}    {{ state | state_path | tojson }},
 {% endfor -%}
@@ -883,7 +886,60 @@ _CHILD = tuple({} for _ in _PATH)
 for _scope, _parent in enumerate(_PARENT):
     if _parent >= 0:
         _CHILD[_parent][_PATH[_scope][-1]] = _scope
-_FLUSH_RANK = [0] * len(_PATH)
+{% endraw %}{% if plan.use_events %}_FULL_EVENTS = {value: value for by_name in _EVENTS for value in by_name.values()}
+{% endif %}{% if plan.use_labels %}
+
+def _hook_labels():
+    labels = []
+    for state, path in enumerate(_PATH):
+        parent = _PARENT[state]
+        while parent >= 0 and not _IS_REGION[parent]:
+            parent = _PARENT[parent]
+        if parent < 0:
+            labels.append(".".join(path))
+        else:
+            labels.append(
+                _PATH[parent][-1] + ": " + ".".join(path[len(_PATH[parent]) :])
+            )
+    return tuple(labels)
+
+
+_HOOK_LABELS = _hook_labels()
+_PENDING_LABELS = tuple(path[-1] + ": [init]" for path in _PATH)
+_DONE_LABELS = tuple(path[-1] + ": [done]" for path in _PATH)
+
+
+def _hook_position(stack):
+    """Produce the complete string now. Never keep a live frame in a callback."""
+    top = stack[-1]
+    if _IS_REGION[top.state]:
+        top = [frame for frame in stack if not _IS_REGION[frame.state]][-1]
+    label = _HOOK_LABELS[top.state]
+    if top.branches is None:
+        owners = _REGIONS[top.state]
+        if not owners:
+            return label
+        parts = [_PENDING_LABELS[region] for region in owners]
+    else:
+        parts = []
+        for branch in top.branches:
+            nested = branch.stack
+            if len(nested) <= 1:
+                complete = nested and nested[0].mode == _POST_CHILD_EXIT
+                part = (_DONE_LABELS if complete else _PENDING_LABELS)[branch.region]
+            elif (
+                nested[-1].branches is None
+                and not _IS_REGION[nested[-1].state]
+                and not _REGIONS[nested[-1].state]
+            ):
+                part = _HOOK_LABELS[nested[-1].state]
+            else:
+                part = _hook_position(nested)
+            parts.append(part)
+    return label + "{" + ", ".join(parts) + "}" if parts else label
+
+
+{% endif %}{% raw %}_FLUSH_RANK = [0] * len(_PATH)
 for _rank, _scope in enumerate(
     sorted(range(len(_PATH)), key=lambda scope: (-len(_PATH[scope]), _PATH[scope]))
 ):
@@ -1159,8 +1215,10 @@ class {{ machine_class_name(model) }}:
             return nearest
         return root
 
-    def _execute_operation_block(self, operations, vars_, source):
-        local_scope = dict(vars_)
+    def _execute_operation_block(self, operations, vars_, source, written=None):
+        if vars_ is self._vars or self._active_inputs is None:
+            written = None
+        local_scope = dict(vars_) if written is None else vars_
         operations(local_scope)
         try:
             normalized_updates = {
@@ -1169,7 +1227,7 @@ class {{ machine_class_name(model) }}:
                     local_scope[name],
                     source,
                 )
-                for name in self.VARIABLE_NAMES
+                for name in (self.VARIABLE_NAMES if written is None else written)
             }
         except ValueError as err:
             # ValueError: the block left a value its variable's declared type
@@ -1777,7 +1835,11 @@ class {{ machine_class_name(model) }}:
         return next(iter(found))
 
     def _resolve_event_path(self, event):
-        if event.startswith("/") or event.startswith("."):
+{% endraw %}{% if plan.use_events %}        if type(event) is str:
+            canonical = _FULL_EVENTS.get(event)
+            if canonical is not None:
+                return canonical
+{% endif %}{% raw %}        if event.startswith("/") or event.startswith("."):
             try:
                 return self._position_resolve_event(event)
             except (ModelValueError, ModelLookupError) as err:
@@ -1868,7 +1930,7 @@ class {{ machine_class_name(model) }}:
             named_ref=info[4],
             parameters=self.parameters,
             inputs=self._context_inputs(),
-            configuration=_position_text(_position_of_stack(self._root_stack)),
+            configuration={% endraw %}{% if plan.use_labels %}_hook_position(self._root_stack){% else %}_position_text(_position_of_stack(self._root_stack)){% endif %}{% raw %},
         )
         old_vars = self._vars
         self._vars = vars_
@@ -2062,6 +2124,9 @@ class {{ machine_class_name(model) }}:
             shapes.append(_stack_shape(outer.stack, outer.index))
             outer = outer.parent
         return tuple(shapes)
+
+    def _normal_limits(self):
+        return self._DFS_STRUCTURAL_DEPTH_LIMIT >= 64 and self._DFS_STEP_LIMIT >= 1000
 
     def _judge(self, stack, vars_, d_events, transition, validator):
         """Ask whether taking an enabled candidate can end in a stable position."""
@@ -2516,13 +2581,63 @@ class {{ machine_class_name(model) }}:
         previous_inputs = self._active_inputs
         try:
             self._active_inputs = tuple(values)
-            self._cycle(event_names)
-        finally:
+{% if plan.flat_owner is not none %}            if not self._advance_leaves(event_names):
+                self._cycle(event_names)
+{% else %}            self._cycle(event_names)
+{% endif %}        finally:
             self._active_inputs = previous_inputs
         self._last_inputs = committed_inputs
         return None
 
-{% raw %}    def _cycle(self, events=None):
+{% if plan.flat_owner is not none %}    def _advance_leaves(self, events):
+        """Share unchanged branches, publish replacements after all actions succeed."""
+        if (
+            not self._entered_root
+            or not self._stack
+            or self._DFS_STRUCTURAL_DEPTH_LIMIT != 64
+            or self._DFS_STEP_LIMIT != 1000
+        ):
+            return False
+        owner = self._stack[-1]
+        if (
+            owner.state != {{ plan.flat_owner }}
+            or owner.mode != _ACTIVE
+            or not owner.branches
+            or any(
+                len(b.stack) != 2 or b.stack[1].mode != _ACTIVE for b in owner.branches
+            )
+        ):
+            return False
+        self._last_cycle_was_delta = False
+        active = set(events) if events else ()
+        values = self._vars.copy()
+        branches = list(owner.branches)
+        during = self._DURING
+        take = self._TAKE
+        options = self._ORDINARY
+        for index, branch in enumerate(branches):
+            frames = branch.stack
+            source = frames[1].state
+            for guard, tid, _ in options[source]:
+                if guard is None or guard(self, values, active):
+                    break
+            else:
+                during[source](self, values, False)
+                continue
+            local = list(frames)
+            take[tid](self, local, values, False)
+            local[1].mode = _ACTIVE
+            branches[index] = _Branch(branch.region, local)
+        stack = list(self._stack)
+        stack[-1] = _Frame(owner.state, _ACTIVE, False, branches)
+        self._stack = self._root_stack = stack
+        self._vars = values
+        self.cycle_count += 1
+        return True
+
+{% endif %}{% if plan.program %}{{ plan.program.rstrip() }}
+
+{% endif %}    def {{ '_checked_cycle' if plan.program else '_cycle' }}(self, events=None):{% raw %}
         """
         Advance the state machine by one cycle.
 
@@ -2540,8 +2655,8 @@ class {{ machine_class_name(model) }}:
         self._memo_deps = []
         self._overflow_depth = None
 
-        snapshot_stack = _clone_stack(self._stack)
-        snapshot_vars = dict(self._vars)
+        snapshot_stack = self._stack
+        snapshot_vars = self._vars
         snapshot_entered_root = self._entered_root
         snapshot_ended = self._ended
 
@@ -2578,7 +2693,7 @@ class {{ machine_class_name(model) }}:
 
         delta = not success
         if success:
-            sim_stack = _clone_stack(snapshot_stack)
+{% endraw %}{% if plan.hooks %}            sim_stack = _clone_stack(snapshot_stack)
             sim_vars = dict(snapshot_vars)
             sim_entered_root = snapshot_entered_root
             sim_ended = snapshot_ended
@@ -2592,7 +2707,12 @@ class {{ machine_class_name(model) }}:
             if not success:
                 delta = True
 
-        if delta:
+{% else %}            sim_stack = validation_stack
+            sim_vars = validation_vars
+            sim_entered_root = validation_entered_root
+            sim_ended = validation_ended
+
+{% endif %}{% raw %}        if delta:
             self._stack = snapshot_stack
             self._vars = snapshot_vars
             self._entered_root = snapshot_entered_root
@@ -2624,14 +2744,14 @@ def {{ abstract_hook_method_name(item) }}(self, ctx):
     Override this method in a subclass when you want generated code
     extension by inheritance. ``ctx`` contains a read-only snapshot of
     variables at the time the abstract action is executed.
-{% if item.doc is not none %}
+{% if plan.embed_source and item.doc is not none %}
     DSL documentation::
 
 {{ (item.doc | escape_python_docstring) | indent(8, true) }}
 {% endif %}
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     return None
 {%- endmacro %}
@@ -2643,77 +2763,40 @@ def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
     Lifecycle stage: ``{{ item.stage }}``
 {% if item.aspect %}    Aspect: ``{{ item.aspect }}``
 {% endif %}
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
 {% if item.operations %}    scope = vars_ if vars_ is not None else self._vars
 
-    def operations(local_scope):
+{% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
+        _v = scope
+{{ item.operations | stmts_render(style='python_integer', indent='    ', level=2) }}
+        return
+
+{% endif %}    def operations(local_scope):
         _v = local_scope
         _s = self._sign
         _p = self._power
         _c = self._cbrt
 {{ item.operations | stmts_render(style='python_runtime', indent='    ', level=2) }}
 
-    self._execute_operation_block(operations, scope, "operation block writeback")
+{{ plan.writeback(item.operations) }}
 {% else %}    pass
 {% endif -%}
 {%- endmacro %}
 {%- macro render_guard_lambda(guard) -%}
-{#- The lambda argument of a guard method, laid out the way ``ruff format`` leaves it: the
-    line starts at column 16 of the generated file, a guard that fits stays on
-    one line, one that fits inside parentheses is wrapped once, and a longer one
-    is split in front of every ``and`` / ``or`` that is not inside brackets. -#}
 {%- set expr = guard.to_ast_node() | expr_render(style='python_scope_expr') -%}
-{%- if (expr | length) <= 51 -%}
-{{ '            ' }}lambda scope=scope: {{ expr }},
-{%- elif (expr | length) <= 68 -%}
-{{ '            ' }}lambda scope=scope: (
-{{ '                ' }}{{ expr }}
-{{ '            ' }}),
-{%- else -%}
-{%- set ns = namespace(depth=0, skip=0, text='', conditional=false) -%}
-{%- for ch in expr -%}
-{%- if ns.skip > 0 -%}
-{%- set ns.skip = ns.skip - 1 -%}
-{%- elif ch == ' ' and ns.depth == 0 and expr[loop.index0:loop.index0 + 4] == ' if ' -%}
-{#- A conditional expression binds looser than ``and`` / ``or``; splitting in
-    front of those would misread it, so it stays on the lambda line. -#}
-{%- set ns.conditional = true -%}
-{%- set ns.text = ns.text ~ ch -%}
-{%- elif ch == ' ' and ns.depth == 0 and expr[loop.index0:loop.index0 + 5] == ' and ' -%}
-{%- set ns.text = ns.text ~ '\n                and ' -%}
-{%- set ns.skip = 4 -%}
-{%- elif ch == ' ' and ns.depth == 0 and expr[loop.index0:loop.index0 + 4] == ' or ' -%}
-{%- set ns.text = ns.text ~ '\n                or ' -%}
-{%- set ns.skip = 3 -%}
-{%- else -%}
-{%- if ch in '([{' -%}
-{%- set ns.depth = ns.depth + 1 -%}
-{%- elif ch in ')]}' -%}
-{%- set ns.depth = ns.depth - 1 -%}
-{%- endif -%}
-{%- set ns.text = ns.text ~ ch -%}
-{%- endif -%}
-{%- endfor -%}
-{%- if ns.conditional -%}
-{{ '            ' }}lambda scope=scope: {{ expr }},
-{%- else -%}
-{{ '            ' }}lambda scope=scope: (
-{{ '                ' }}{{ ns.text }}
-{{ '            ' }}),
-{%- endif -%}
-{%- endif -%}
+{{ plan.guard_lambda(expr) }}
 {%- endmacro %}
 {%- macro render_init_guard_method(state, idx, transition) -%}
 def {{ init_guard_method_name(state, idx) }}(self, vars_=None):
     """
     Evaluate the initial-transition guard for state ``{{ state | state_path }}``.
 
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     scope = vars_ if vars_ is not None else self._vars
     return bool(
@@ -2728,29 +2811,34 @@ def {{ init_effect_method_name(state, idx) }}(self, vars_=None):
     """
     Execute the initial-transition effect for state ``{{ state | state_path }}``.
 
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     scope = vars_ if vars_ is not None else self._vars
 
-    def operations(local_scope):
+{% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
+        _v = scope
+{{ transition.effects | stmts_render(style='python_integer', indent='    ', level=2) }}
+        return
+
+{% endif %}    def operations(local_scope):
         _v = local_scope
         _s = self._sign
         _p = self._power
         _c = self._cbrt
 {{ transition.effects | stmts_render(style='python_runtime', indent='    ', level=2) }}
 
-    self._execute_operation_block(operations, scope, "operation block writeback")
+{{ plan.writeback(transition.effects) }}
 {%- endmacro %}
 {%- macro render_transition_guard_method(state, idx, transition) -%}
 def {{ transition_guard_method_name(state, idx) }}(self, vars_=None):
     """
     Evaluate the transition guard from state ``{{ state | state_path }}``.
 
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     scope = vars_ if vars_ is not None else self._vars
     return bool(
@@ -2765,20 +2853,25 @@ def {{ transition_effect_method_name(state, idx) }}(self, vars_=None):
     """
     Execute the transition effect from state ``{{ state | state_path }}``.
 
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     scope = vars_ if vars_ is not None else self._vars
 
-    def operations(local_scope):
+{% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
+        _v = scope
+{{ transition.effects | stmts_render(style='python_integer', indent='    ', level=2) }}
+        return
+
+{% endif %}    def operations(local_scope):
         _v = local_scope
         _s = self._sign
         _p = self._power
         _c = self._cbrt
 {{ transition.effects | stmts_render(style='python_runtime', indent='    ', level=2) }}
 
-    self._execute_operation_block(operations, scope, "operation block writeback")
+{{ plan.writeback(transition.effects) }}
 {%- endmacro %}
 {%- macro render_region_action_method(region, method_kind, idx, item) -%}
 def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
@@ -2788,20 +2881,25 @@ def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
     Lifecycle stage: ``{{ item.stage }}``
 {% if item.aspect %}    Aspect: ``{{ item.aspect }}``
 {% endif %}
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
 {% if item.operations %}    scope = vars_ if vars_ is not None else self._vars
 
-    def operations(local_scope):
+{% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
+        _v = scope
+{{ item.operations | stmts_render(style='python_integer', indent='    ', level=2) }}
+        return
+
+{% endif %}    def operations(local_scope):
         _v = local_scope
         _s = self._sign
         _p = self._power
         _c = self._cbrt
 {{ item.operations | stmts_render(style='python_runtime', indent='    ', level=2) }}
 
-    self._execute_operation_block(operations, scope, "operation block writeback")
+{{ plan.writeback(item.operations) }}
 {% else %}    pass
 {% endif -%}
 {%- endmacro %}
@@ -2810,9 +2908,9 @@ def {{ region_init_guard_method_name(region, idx) }}(self, vars_=None):
     """
     Evaluate the initial-transition guard for region ``{{ region | state_path }}``.
 
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     scope = vars_ if vars_ is not None else self._vars
     return bool(
@@ -2827,20 +2925,25 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
     """
     Execute the initial-transition effect for region ``{{ region | state_path }}``.
 
-    DSL fragment::
+{% if plan.embed_source %}    DSL fragment::
 
-{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}
+{{ ((transition.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
     """
     scope = vars_ if vars_ is not None else self._vars
 
-    def operations(local_scope):
+{% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
+        _v = scope
+{{ transition.effects | stmts_render(style='python_integer', indent='    ', level=2) }}
+        return
+
+{% endif %}    def operations(local_scope):
         _v = local_scope
         _s = self._sign
         _p = self._power
         _c = self._cbrt
 {{ transition.effects | stmts_render(style='python_runtime', indent='    ', level=2) }}
 
-    self._execute_operation_block(operations, scope, "operation block writeback")
+{{ plan.writeback(transition.effects) }}
 {%- endmacro %}
 {%- set hook_ns = namespace(seen=[]) -%}
 {%- set methods = namespace(items=[]) -%}

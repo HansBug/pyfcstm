@@ -13,6 +13,7 @@ pyfcstm.render
     c_kernel
     c_kernel_engine
     c_runtime
+    emit/index
     env
     expr
     func

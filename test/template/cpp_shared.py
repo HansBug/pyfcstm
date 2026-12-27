@@ -36,7 +36,7 @@ import pytest
 from jinja2 import Environment, StrictUndefined
 
 from pyfcstm.render import StateMachineCodeRenderer
-from pyfcstm.template import extract_template
+from test.testings.template_options import configured_template
 from test.testings import simulate_semantics
 from test.testings.native_toolchain_alignment.harness import (
     INVALID_START_ERROR_PREFIX,
@@ -988,7 +988,7 @@ def _environment() -> Environment:
 
 
 def _render_generated_template(
-    template_name: str, case: SemanticCase, generated_dir: str
+    template_name: str, case: SemanticCase, generated_dir: str, compact: bool = False
 ) -> None:
     """
     Render a built-in C++ wrapper template for one semantic fixture case.
@@ -1000,6 +1000,7 @@ def _render_generated_template(
     :type case: test.testings.simulate_semantics.SemanticCase
     :param generated_dir: Directory where generated template files are written.
     :type generated_dir: str
+    :param compact: Request compact storage in the extracted template.
     :return: ``None``.
     :rtype: None
 
@@ -1012,7 +1013,9 @@ def _render_generated_template(
     """
     model = simulate_semantics.build_state_machine_from_case(case)
     template_root = os.path.join(os.path.dirname(generated_dir), "template-src")
-    template_dir = extract_template(template_name, template_root)
+    template_dir = configured_template(
+        template_name, template_root, **({"compact_storage": True} if compact else {})
+    )
     StateMachineCodeRenderer(template_dir).render(model=model, output_dir=generated_dir)
 
 
@@ -1321,7 +1324,7 @@ def _render_cmake(artifacts: CppAlignmentArtifacts, harness_path: str) -> None:
 
 
 def _prepare_artifacts(
-    template_name: str, case: SemanticCase, artifact_root: str
+    template_name: str, case: SemanticCase, artifact_root: str, compact: bool = False
 ) -> CppAlignmentArtifacts:
     """
     Create generated sources, harness files, and build directories for a case.
@@ -1333,6 +1336,7 @@ def _prepare_artifacts(
     :type case: test.testings.simulate_semantics.SemanticCase
     :param artifact_root: Root directory for all run artifacts.
     :type artifact_root: str
+    :param compact: Request compact storage in the extracted template.
     :return: Paths for generated sources, harness files, build output, and
         observations.
     :rtype: CppAlignmentArtifacts
@@ -1353,7 +1357,7 @@ def _prepare_artifacts(
     os.makedirs(generated_dir, exist_ok=True)
     os.makedirs(harness_dir, exist_ok=True)
     os.makedirs(build_dir, exist_ok=True)
-    _render_generated_template(template_name, case, generated_dir)
+    _render_generated_template(template_name, case, generated_dir, compact)
     artifacts = CppAlignmentArtifacts(
         template_name,
         case.id,
@@ -1586,7 +1590,7 @@ def _build_and_run(artifacts: CppAlignmentArtifacts) -> None:
 
 
 def run_cpp_alignment_case(
-    template_name: str, case: SemanticCase, artifact_root: str
+    template_name: str, case: SemanticCase, artifact_root: str, compact: bool = False
 ) -> CppAlignmentArtifacts:
     """
     Execute one semantic fixture against a generated C++ wrapper template.
@@ -1605,6 +1609,7 @@ def run_cpp_alignment_case(
     :param artifact_root: Directory where generated sources, harness files,
         build logs, and observations are written.
     :type artifact_root: str
+    :param compact: Request compact storage in the extracted template.
     :return: Artifact paths for the completed run.
     :rtype: CppAlignmentArtifacts
     :raises AssertionError: If configure, build, run, or observation alignment
@@ -1619,7 +1624,7 @@ def run_cpp_alignment_case(
         'design_basic_simple_transition'
     """
     _validate_template_name(template_name)
-    artifacts = _prepare_artifacts(template_name, case, artifact_root)
+    artifacts = _prepare_artifacts(template_name, case, artifact_root, compact)
     _build_and_run(artifacts)
     observations = read_observations_jsonl(artifacts.observations_path)
     assert_observations_match_case(template_name, case, observations)

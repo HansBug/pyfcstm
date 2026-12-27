@@ -319,7 +319,7 @@ machine = Device(
 | `is_ended`, `last_cycle_was_delta`, `cycle_count` | 结束标记、Delta 标记和已完成周期数 |
 | `read_<input>()`, `get_input_<input>()`, `get_param_<param>()` | 实现输入读取方法，使用生成的只读 getter |
 | `get_abstract_hook_map()`, `ABSTRACT_HOOKS` | DSL 抽象动作到覆写方法名的映射 |
-| `STATE_PATHS`, `EVENT_PATHS`, `VARIABLE_NAMES`, `DSL_SOURCE` | 生成模型清单和规范化导出 |
+| `STATE_PATHS`, `EVENT_PATHS`, `VARIABLE_NAMES`, `DSL_SOURCE` | {% if embed_dsl_source is sameas true %}生成模型清单和规范化导出{% else %}模型文本为空{% endif %} |
 | `info()` | 诊断摘要字典 |
 
 ### `ReadOnlyExecutionContext`
@@ -374,7 +374,7 @@ machine = Device(
 {% for path in doc_event_paths.items | unique %}- `{{ path }}`
 {% else %}没有声明事件。
 {% endfor %}
-### 规范化模型文本
+{% if embed_dsl_source is sameas true %}### 规范化模型文本
 
 `{{ machine_class_name(model) }}.DSL_SOURCE` 内嵌规范化模型导出，由已解析模型生成 DSL；格式、注释和空行可能与原始文件不同，用于诊断和追溯生成运行时对应的模型语义。
 
@@ -384,4 +384,6 @@ machine = Device(
 {% set canonical_fence = canonical_model | markdown_fence -%}
 {{ canonical_fence }}fcstm
 {{ canonical_model }}
-{{ canonical_fence }}
+{{ canonical_fence }}{% else %}### 规范化模型文本
+
+模板关闭了规范化模型导出。类属性 `DSL_SOURCE` 提供空字符串。变量、状态名、表达式及默认值仍可见，请勿将秘密写入模型。{% endif %}

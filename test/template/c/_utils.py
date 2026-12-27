@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
+from test.testings.template_options import configured_template
 from test.template.native_role_utils import NativeRoleSupport
 from test.template.native_role_utils import event_paths_in_id_order
 from test.template.native_role_utils import namespace_action_groups
@@ -770,7 +771,7 @@ def render_c_runtime(dsl_code):
             runtime.close()
 
 
-def build_c_runtime(dsl_code, initial_state=None, initial_vars=None, parameters=None, path=None):
+def build_c_runtime(dsl_code, initial_state=None, initial_vars=None, parameters=None, path=None, compact=False):
     ast_node = parse_with_grammar_entry(
         textwrap.dedent(dsl_code).strip(),
         entry_name='state_machine_dsl',
@@ -778,7 +779,9 @@ def build_c_runtime(dsl_code, initial_state=None, initial_vars=None, parameters=
     model = parse_dsl_node_to_state_machine(ast_node, path=path)
 
     tempdir = TemporaryDirectory()
-    template_dir = extract_template('c', tempdir.name)
+    template_dir = configured_template(
+        'c', tempdir.name, **({'compact_storage': True} if compact else {})
+    )
     output_dir = os.path.join(tempdir.name, 'out')
     StateMachineCodeRenderer(template_dir).render(model=model, output_dir=output_dir)
     build_info = build_shared_library(output_dir, model)

@@ -1,0 +1,102 @@
+pyfcstm.render.emit
+========================================================
+
+.. currentmodule:: pyfcstm.render.emit
+
+.. automodule:: pyfcstm.render.emit
+
+
+.. toctree::
+    :maxdepth: 3
+
+    action_columns
+    action_fields
+    arith
+    arrays
+    bank_steps
+    bounded
+    breakpoints
+    bus_callbacks
+    c_predicates
+    catalog
+    checkpoint_search
+    classify
+    columns
+    conditional_errors
+    deferred_rows
+    definite_assignment
+    dense
+    diagnostic_space
+    dispatch_keys
+    encoded_edges
+    entry_intervals
+    entry_key
+    event_entry
+    event_plan
+    event_regions
+    expansion_bounds
+    forest
+    forest_rows
+    gated
+    grid
+    hot_stack
+    indexed
+    initial_floats
+    inline_local
+    layout
+    live_stages
+    local_decision
+    local_graph
+    local_rows
+    mixed_units
+    mode_rows
+    motif
+    native
+    ordered
+    ordered_limits
+    ordered_poll
+    owner_modes
+    parent_events
+    poll
+    position_flat
+    position_tables
+    priority
+    projected_exit
+    py_active_leaves
+    py_closed_groups
+    py_divisor
+    py_event_grid
+    py_groups
+    py_index
+    py_limits
+    py_local_paths
+    py_probe_callbacks
+    py_regions_live
+    py_transaction
+    python_modes
+    python_plan
+    python_predicates
+    rack_units
+    range_events
+    ranges
+    reason_text
+    region_pull
+    regional_dispatch
+    rollback_fields
+    rom_tables
+    row_pack
+    scoped_rows
+    selection
+    selective
+    sequential_rows
+    shared_actions
+    shared_entry
+    sparse_rows
+    speculative
+    static_diagnostics
+    storage
+    supervisor
+    transaction
+    transient_gate
+    typed_operations
+    uniform

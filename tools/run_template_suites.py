@@ -45,6 +45,7 @@ from tools.template_suites import (  # noqa: E402
 _TEMPLATE_CORE_TARGETS = (
     "test/template/test_template.py",
     "test/template/test_template_structure.py",
+    "test/template/test_template_options.py",
     "test/template/test_c_family_helper_scope.py",
     "test/template/test_cpp_wrapper_harness_guard.py",
     "test/template/test_native_semantic_alignment_framework.py",
@@ -76,9 +77,10 @@ _REPRESENTATIVE_ALIGNMENT_FUNCTIONS = (
     "test_generated_cpp_poll_alignment_semantic_fixture",
 )
 _REPRESENTATIVE_ALIGNMENT_TARGETS = tuple(
-    "{function}[{case_id}]".format(function=function, case_id=case_id)
+    "{function}[{case_id}-{layout}]".format(function=function, case_id=case_id, layout=layout)
     for function in _REPRESENTATIVE_ALIGNMENT_FUNCTIONS
     for case_id in _REPRESENTATIVE_CASE_IDS
+    for layout in ("ordinary", "compact")
 )
 _NATIVE_TOOLCHAIN_TARGETS_BY_SUITE = {
     "c": ("test/template/c/test_native_toolchain_alignment.py",),

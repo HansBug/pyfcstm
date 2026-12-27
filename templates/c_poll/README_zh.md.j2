@@ -11,7 +11,9 @@
 
 **生成文件：**通过 `machine.h` 公开函数接入应用。`machine.c` 是生成的实现文件。`README.md` 提供对应英文指南。状态机类型是不透明（opaque）的静态定长存储：只能通过下列函数读取它。{% if model.has_regions %}此模型声明了区域（region），因此没有唯一的当前状态，请用配置值读取它的位置。{% else %}此模型没有声明区域，因此它的位置始终是唯一的当前状态。{% endif %}依次阅读[快速开始](#quick-start)、[接入说明](#integration)、[恢复](#recovery)、[配置值](#configuration)和[编译](#build)。
 
-<a id="quick-start"></a>
+{% if compact_storage is sameas true %}**端侧构建**  已请求紧凑布局。请以配套的 `machine.h` 为准。若需逐转换观察、修改搜索容量或使用受限的错误回调，请在模板配置中把 `compact_storage` 改为 `false` 后重新生成并全量编译。下文容量覆盖说明只适用于普通布局。
+
+{% endif %}<a id="quick-start"></a>
 
 ## 快速开始
 
@@ -350,7 +352,7 @@ printf("round trip equal = %d\n", memcmp(&parsed, &current, sizeof(parsed)) == 0
 {% endif %}| `last_error(machine)` | 错误文本或空字符串 |
 | `create() / create_uninitialized() / destroy(machine)` | 堆分配和生命周期；启用 PYFCSTM_GENERATED_NO_HEAP 时省略 |
 {% if not model.has_regions %}| `current_state_name(machine)` | 诊断用状态短名 |
-{% endif %}| `dsl_source()` | 内嵌规范化模型文本 |
+{% endif %}| `dsl_source()` | {% if embed_dsl_source is sameas true %}内嵌规范化模型文本{% else %}模型文本为空{% endif %} |
 | `set_event_checks(machine, checks, user_data)` | 安装完整事件表，检查 last_error |
 | `configuration_region_status(configuration, region)` | 某个区域的 `INACTIVE`、`PENDING`、`LIVE` 或 `DONE` |
 | `configuration_is_active(configuration, state)` | 状态或其后代活动时非零 |
@@ -586,7 +588,7 @@ C/C++ 部署前运行 `pyfcstm inspect`，检查默认 C/C++ deployment-profile 
 
 只有这些表里列出的规范宏（canonical macro）是稳定保证的公开契约。如果头文件同时为简单且不冲突的路径生成较短的兼容别名，应把它们视为可选便利名：一旦别名会与 `..._STATE_COUNT`、`..._EVENT_COUNT`、`..._ACTION_COUNT`、无效 id 哨兵、阶段宏或按路径边界安全的规范标识等保留的公开宏冲突，模板会故意省略它。
 
-### 规范化模型文本
+{% if embed_dsl_source is sameas true %}### 规范化模型文本
 
 `{{ machine_class_name(model) }}_dsl_source()` 返回规范化模型导出，由已解析模型生成 DSL；格式、注释和空行可能与原始文件不同，用于诊断和追溯生成运行时对应的模型语义。
 
@@ -596,4 +598,6 @@ C/C++ 部署前运行 `pyfcstm inspect`，检查默认 C/C++ deployment-profile 
 {% set canonical_fence = canonical_model | markdown_fence -%}
 {{ canonical_fence }}fcstm
 {{ canonical_model }}
-{{ canonical_fence }}
+{{ canonical_fence }}{% else %}### 规范化模型文本
+
+模板关闭了规范化模型导出。`dsl_source()` 提供空字符串。变量、状态名、表达式及默认值仍可见，请勿将秘密写入模型。{% endif %}

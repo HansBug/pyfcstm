@@ -99,7 +99,7 @@ _PATH_RULES = (  # type: Tuple[PathRule, ...]
         "path:{path}",
     ),
     (
-        ("test/testings/native_semantic_alignment.py",),
+        ("test/testings/native_semantic_alignment.py", "test/testings/native_toolchain_alignment/**"),
         ("c", "c_poll", "cpp", "cpp_poll"),
         "path:{path}",
     ),
@@ -107,6 +107,7 @@ _PATH_RULES = (  # type: Tuple[PathRule, ...]
         (
             "test/template/test_template.py",
             "test/template/test_template_structure.py",
+            "test/template/test_template_options.py",
             "test/template/test_c_family_helper_scope.py",
             "test/template/test_cpp_wrapper_harness_guard.py",
             "test/template/test_native_semantic_alignment_framework.py",
@@ -139,6 +140,7 @@ _PATH_RULES = (  # type: Tuple[PathRule, ...]
     (
         (
             "test/conftest.py",
+            "test/testings/template_options.py",
             "pytest.ini",
             "Makefile",
             "requirements*.txt",
@@ -884,6 +886,9 @@ def _run_self_check_cases() -> None:
         ("test/testings/native_semantic_alignment.py", c_family),
         ("test/template/test_template.py", ["template_core"]),
         ("test/template/test_template_structure.py", ["template_core"]),
+        ("test/template/test_template_options.py", ["template_core"]),
+        ("test/testings/template_options.py", dynamic),
+        ("test/testings/native_toolchain_alignment/harness_templates/configuration.j2", c_family),
         ("test/template/test_c_family_helper_scope.py", ["template_core"]),
         ("test/template/test_cpp_wrapper_harness_guard.py", ["template_core"]),
         (

@@ -17,6 +17,19 @@ stmt_styles:
     temp_type_fallback: double
 
 globals:
+  # Keep the built-in canonical model export in the runtime and documentation.
+  embed_dsl_source: true
+  # Request a bounded layout when supported. Use false for observer or capacity overrides.
+  compact_storage: false
+  plan_native:
+    type: import
+    from: pyfcstm.render.emit.native.NativePlan
+  static_diagnostics:
+    type: import
+    from: pyfcstm.render.emit.static_diagnostics.static_diagnostics
+  ascii_rows:
+    type: import
+    from: pyfcstm.render.emit.native.ascii_rows
   event_paths:
     type: import
     from: pyfcstm.render.c_kernel.event_paths
@@ -29,18 +42,9 @@ globals:
   render_c_storage_macros:
     type: import
     from: pyfcstm.render.c_kernel.render_c_storage_macros
-  render_c_kernel_types:
-    type: import
-    from: pyfcstm.render.c_kernel.render_c_kernel_types
-  render_c_kernel_code:
-    type: import
-    from: pyfcstm.render.c_kernel.render_c_kernel_code
   render_c_configuration_header:
     type: import
     from: pyfcstm.render.c_configuration.render_c_configuration_header
-  render_c_configuration_source:
-    type: import
-    from: pyfcstm.render.c_configuration.render_c_configuration_source
   readonly_value_identifier:
     type: import
     from: pyfcstm.render.c_runtime.readonly_value_identifier

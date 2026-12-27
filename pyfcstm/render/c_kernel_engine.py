@@ -573,7 +573,7 @@ static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
                 }
                 st.frames[index].plain_before_pending = 0;
             }
-        } else if (c->regions[stack].plain_before_pending) {
+        } else if (stack >= 0 && c->regions[stack].plain_before_pending) {
             if (@P@run_action(m, c, @P@plain_before[@P@regions_info[stack].owner]) != 0) {
                 return -1;
             }
@@ -585,7 +585,7 @@ static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
     }
     if (index >= 0) {
         st.frames[index].mode = @MM@_K_ACTIVE;
-    } else {
+    } else if (stack >= 0) {
         c->regions[stack].region_mode = @MM@_K_ACTIVE;
     }
     return 0;
@@ -645,7 +645,7 @@ static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
                 }
                 p->plain_before_pending = 0;
             }
-        } else if (c->regions[stack].plain_before_pending) {
+        } else if (stack >= 0 && c->regions[stack].plain_before_pending) {
             if (@P@run_action(m, c, @P@plain_before[@P@regions_info[stack].owner]) != 0) {
                 return -1;
             }

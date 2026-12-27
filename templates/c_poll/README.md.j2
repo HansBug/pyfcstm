@@ -11,7 +11,9 @@ This directory contains a self-contained C99 state-machine runtime. Put your app
 
 **Generated files:** Use `machine.h` and its public functions for integration. `machine.c` are generated implementation files. This guide and `README_zh.md` describe the same API. The machine type is opaque statically sized storage: read it only through the functions below. {% if model.has_regions %}This model declares regions, so it has no single current state; read its position as a configuration value.{% else %}This model declares no regions, so its position is always one current state.{% endif %} Follow [Quick Start](#quick-start), then [Integration](#integration), [Recovery](#recovery), [Configuration values](#configuration) and [Build](#build).
 
-<a id="quick-start"></a>
+{% if compact_storage is sameas true %}**Embedded builds**  Compact storage was requested. The matching generated header defines the limits. For transition observers, custom capacities or restricted expression callbacks, set `compact_storage` to `false` before generating and rebuilding all translation units. Capacity override instructions apply only to ordinary storage.
+
+{% endif %}<a id="quick-start"></a>
 
 ## Quick Start
 
@@ -350,7 +352,7 @@ Names below are shown without the `{{ m }}_` prefix. Every instance function tak
 {% endif %}| `last_error(machine)` | Error text or empty string |
 | `create() / create_uninitialized() / destroy(machine)` | Heap allocation/lifetime; omitted with PYFCSTM_GENERATED_NO_HEAP |
 {% if not model.has_regions %}| `current_state_name(machine)` | Diagnostic short state name |
-{% endif %}| `dsl_source()` | Embedded canonical model text |
+{% endif %}| `dsl_source()` | {% if embed_dsl_source is sameas true %}Embedded canonical model text{% else %}Model text is empty{% endif %} |
 | `set_event_checks(machine, checks, user_data)` | Install a complete event table; check last_error |
 | `configuration_region_status(configuration, region)` | `INACTIVE`, `PENDING`, `LIVE` or `DONE` for one region |
 | `configuration_is_active(configuration, state)` | Non-zero when the state or a descendant is active |
@@ -586,7 +588,7 @@ This state machine does not define lifecycle actions.
 
 Only the canonical macros listed in these tables are guaranteed. If the header also emits shorter compatibility aliases for simple, non-conflicting paths, treat them as optional convenience names: they are intentionally omitted whenever they would collide with reserved public macros such as `..._STATE_COUNT`, `..._EVENT_COUNT`, `..._ACTION_COUNT`, invalid-id sentinels, stage macros, or canonical path-boundary-safe ids.
 
-### Canonical model text
+{% if embed_dsl_source is sameas true %}### Canonical model text
 
 `{{ machine_class_name(model) }}_dsl_source()` returns a canonical model export. The text is regenerated from the parsed model as a canonical / normalized model export, so it may differ from the user's file formatting, comments, or blank lines. Use it for diagnostics, traceability, or exposing the generated runtime's model semantics to tooling.
 
@@ -596,4 +598,6 @@ The canonical export includes model documentation blocks. Do not place passwords
 {% set canonical_fence = canonical_model | markdown_fence -%}
 {{ canonical_fence }}fcstm
 {{ canonical_model }}
-{{ canonical_fence }}
+{{ canonical_fence }}{% else %}### Canonical model text
+
+Canonical model export is disabled. The model text API returns an empty string. Names, expressions and initial values remain visible. Keep secrets out of the model.{% endif %}

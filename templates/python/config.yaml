@@ -58,7 +58,24 @@ stmt_styles:
           "if-block condition",
       ):
 
+  python_integer:
+    base_lang: python
+    expr_lang: python
+    state_var_target: "{% if _stmt_default_var_roles[name] == 'input' %}self.get_input_{{ name }}(){% elif _stmt_default_var_roles[name] == 'param' %}self.get_param_{{ name }}(){% else %}_v[{{ name | tojson }}]{% endif %}"
+    temp_var_target: "{{ name }}"
+    assign: |-
+      {% if (target | length) + (expr | length) <= 73 %}{{ target }} = {{ expr }}{% else %}{{ target }} = (
+          {{ expr }}
+      ){% endif %}
+    if: "if {{ condition }}:"
+    elif: "elif {{ condition }}:"
+
 globals:
+  # Keep the built-in canonical model export in the runtime and documentation.
+  embed_dsl_source: true
+  plan_python:
+    type: import
+    from: pyfcstm.render.emit.python_plan.ModulePlan
   machine_class_name:
     type: template
     params:

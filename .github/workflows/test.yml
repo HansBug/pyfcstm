@@ -558,7 +558,8 @@ jobs:
           python -m pytest -q -n 3 --disable-warnings --run-native-toolchain \
             --junitxml=compiled-tests.xml --cov=pyfcstm --cov-branch --cov-report=json:compiled-coverage.json \
             test/simulate/compiled test/simulate/test_event_inputs.py test/simulate/test_region_event_names.py \
-            test/template/c/test_transition_observation.py test/render/test_c_runtime.py "${options[@]}"
+            test/template/c/test_transition_observation.py test/template/test_numeric_operands.py \
+            test/render/test_c_kernel.py test/render/test_c_runtime.py "${options[@]}"
           python tools/check_compiled_install.py --tests compiled-tests.xml
       - name: Collect driver and generated adapter coverage
         if: runner.os != 'macOS'

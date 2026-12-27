@@ -207,7 +207,9 @@ class TestCRuntimeRendering:
         # protected by the guard rather than replaced by the placeholder.
         assert "if ((scope->offset) < 0)" in body
         assert "negative shift count" in body
-        assert "((1) << (scope->offset))" in body
+        shift = "_RootMachine_shift_left(1, scope->offset)"
+        assert body.index("negative shift count") < body.index(shift)
+        assert "((1) << (scope->offset))" not in body
 
     def test_round_is_emitted_as_nearbyint_for_ties_to_even_and_positive_zero(self):
         statements = parse_with_grammar_entry(

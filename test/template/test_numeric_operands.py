@@ -375,3 +375,54 @@ int main(void) {
 """
     binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
     subprocess.run([str(binary)], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_integer_shift_keeps_full_width_and_sign(tmp_path, target, compact):
+    source = """
+        input int sample;
+        input int width;
+        output int high = 0;
+        output int scaled = 0;
+        output int down = 0;
+        state Scale {
+            [*] -> Run;
+            state Run { during {
+                high = (width < 63) ? (1 << width) : 0;
+                scaled = (sample < 0) ? (sample << 1) : (0 << width);
+                down = sample >> width;
+            } }
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+#include <string.h>
+static ScaleMachine m;
+static int step(ScaleMachineInt sample, int width) {
+    ScaleMachineInputs in;
+    in.sample = sample;
+    in.width = width;
+#ifdef POLLING
+    return ScaleMachine_cycle_with_inputs(&m, &in);
+#else
+    return ScaleMachine_cycle_with_inputs(&m, NULL, 0, &in);
+#endif
+}
+int main(void) {
+    ScaleMachineInt edge = (ScaleMachineInt)1 << 40;
+    if (!ScaleMachine_init(&m)) return 1;
+    if (!step(-7, 40) || ScaleMachine_vars(&m)->high != edge) return 2;
+    if (ScaleMachine_vars(&m)->scaled != -14 || ScaleMachine_vars(&m)->down != -1) return 3;
+    if (!step(edge, 80) || ScaleMachine_vars(&m)->down != 0) return 4;
+    if (ScaleMachine_vars(&m)->scaled != 0 || ScaleMachine_vars(&m)->high != 0) return 5;
+    if (!step(-edge, 80) || ScaleMachine_vars(&m)->down != -1) return 6;
+    if (step(1, -1) || !strstr(ScaleMachine_last_error(&m), "negative shift count")) return 7;
+    if (ScaleMachine_vars(&m)->scaled != -2 * edge || ScaleMachine_last_inputs(&m)->width != 80) return 8;
+    return 0;
+}
+"""
+    binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
+    subprocess.run([str(binary)], check=True)

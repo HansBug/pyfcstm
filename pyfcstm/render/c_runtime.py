@@ -860,9 +860,11 @@ def _render_expr(
                 # still type-checks both arms. Keep references to any local
                 # operands so strict builds do not flag them as write-only.
                 text = "((void)(%s), (void)(%s), 0)" % (left.text, right.text)
-            elif expr.op in {"<<", ">>"} and (left.selected or right.selected):
+            elif expr.op in {"<<", ">>"}:
+                # C promotes the left operand independently of the destination.
+                # Even `1 << width` must use the machine's full integer width.
                 direction = "left" if expr.op == "<<" else "right"
-                text = "_%s_number_shift_%s(%s, %s)" % (
+                text = "_%s_shift_%s(%s, %s)" % (
                     names.machine_class_name,
                     direction,
                     left.integer_value(),

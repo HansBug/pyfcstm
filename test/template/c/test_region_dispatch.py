@@ -164,3 +164,59 @@ def test_last_exit_requires_a_viable_continuation(compact):
         runtime.hot_start('Transfer.Accepted', {'trace': 7})
         tick(0, 'Transfer.Accepted', 7, delta=True)
         tick(1, 'Transfer.Done', 1007)
+
+
+def _guarded_channels(count, on_entry):
+    events = ' '.join(f'event Fault{i}; event Ack{i};' for i in range(count))
+    active = 'state Active { enter { entries = entries + 1; } }' if on_entry else 'state Active;'
+    channels = '\n'.join(f'''
+        region Zone{i} {{
+            [*] -> Idle;
+            state Idle;
+            {active}
+            Idle -> Active : /Fault{i} + [signal >= 0] effect {{
+                latched = latched + 1;
+                total = total * 3 + {i + 1};
+            }}
+            Active -> Idle : /Ack{i} effect {{ latched = latched - 1; }}
+            Active -> Idle : /Reset effect {{ latched = latched - 1; }}
+        }}
+    ''' for i in range(count))
+    return f'''
+        input int signal;
+        output int latched = 0;
+        output int total = 0;
+        output int entries = 0;
+        state Panel {{ [*] -> On; event Reset; {events} state On {{ {channels} }} }}
+    '''
+
+
+@pytest.mark.parametrize('on_entry', [False, True], ids=['effects', 'with_entries'])
+def test_wide_guarded_channels_keep_transition_targets_and_effect_rows(on_entry):
+    # The first and last zones use distinct effect constants. A real enter
+    # action also requires the complete lifecycle before the next zone runs.
+    with closing(build_c_runtime(_guarded_channels(160, on_entry), compact=True)) as runtime:
+        def tick(signal, *names):
+            runtime.cycle(['Panel.' + name for name in names], inputs={'signal': signal})
+            assert not runtime.last_cycle_was_delta
+
+        tick(0)
+        initial = runtime.configuration
+        tick(-1, 'Fault159')
+        assert runtime.configuration == initial
+        assert runtime.vars == {'latched': 0, 'total': 0, 'entries': 0}
+        tick(1, 'Fault159', 'Fault63', 'Fault0', 'Fault63')
+        saved, values = runtime.configuration, runtime.vars
+        total = (1 * 3 + 64) * 3 + 160
+        assert saved.count('Active') == 3
+        assert values == {'latched': 3, 'total': total, 'entries': 3 if on_entry else 0}
+        tick(1, 'Ack63')
+        assert runtime.vars['latched'] == 2
+        tick(1, 'Reset')
+        assert runtime.configuration == initial
+        runtime.hot_start(saved, values)
+        tick(1, 'Ack159', 'Fault80', 'Reset')
+        assert runtime.configuration.count('Active') == 1
+        assert runtime.vars == {'latched': 1, 'total': total * 3 + 81, 'entries': 4 if on_entry else 0}
+        tick(1, 'Ack80')
+        assert runtime.configuration == initial

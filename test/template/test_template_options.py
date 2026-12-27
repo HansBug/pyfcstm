@@ -10,7 +10,7 @@ import yaml
 from pyfcstm.template import extract_template
 from test.testings.template_options import (
     build_consumer,
-    cmake_executable,
+    check_header,
     render_machine,
 )
 
@@ -99,28 +99,6 @@ int main(void) {
     return int(size), source
 
 
-def _check_header(directory, macro, allowed):
-    result = subprocess.run(
-        [
-            cmake_executable(),
-            "--build",
-            ".",
-            "--config",
-            "Release",
-            "--target",
-            "header%d" % _HEADER_PROBES.index(macro),
-        ],
-        cwd=str(directory / "build"),
-        capture_output=True,
-        text=True,
-    )
-    if allowed:
-        assert result.returncode == 0, result.stderr
-    else:
-        assert result.returncode != 0
-        assert "ordinary" in result.stderr + result.stdout
-
-
 @pytest.mark.unittest
 @pytest.mark.parametrize("target", _NATIVE)
 def test_storage_and_text_are_independent(tmp_path, target):
@@ -142,8 +120,8 @@ def test_storage_and_text_are_independent(tmp_path, target):
                     assert "compact_storage" in (output / name).read_text(
                         encoding="utf-8"
                     )
-            for macro in _HEADER_PROBES:
-                _check_header(output, macro, allowed=not compact)
+            for index, _ in enumerate(_HEADER_PROBES):
+                check_header(output, index, allowed=not compact)
     assert sizes[True] < sizes[False]
 
 
@@ -157,7 +135,7 @@ def test_cyclic_search_keeps_observable_storage(tmp_path, target):
         )
         size, exported = _probe(output, target.endswith("poll"), cycle=False)
         assert exported == source
-        _check_header(output, "PYFCSTM_OBSERVE_TRANSITION", allowed=True)
+        check_header(output, 0, allowed=True)
         sizes.append(size)
     assert sizes[0] == sizes[1]
 

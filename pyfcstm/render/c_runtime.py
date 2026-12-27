@@ -822,7 +822,7 @@ def _render_expr(
             helper = names.floormod_f64 if value_type == "float" else names.floormod_i64
             text = "%s(%s, %s)" % (helper, left.text, right.text)
         elif expr.op == "/":
-            text = "(((double)(%s)) / (%s))" % (left.text, right.text)
+            text = "((double)(((double)(%s)) / (%s)))" % (left.text, right.text)
         elif expr.op == "=>":
             text = "((!(%s)) || (%s))" % (left.text, right.text)
         elif expr.op == "xor":
@@ -840,6 +840,12 @@ def _render_expr(
             text = "(%s %s %s)" % (lhs, expr.op, rhs)
         else:
             text = "((%s) %s (%s))" % (left.text, expr.op, right.text)
+            if value_type == "float" and expr.op in {"+", "-", "*"}:
+                # As for division above, round each operation to double before
+                # its parent consumes it. C99 allows extra precision (e.g. x87)
+                # until an explicit cast. An overflowing product subtracted
+                # from itself must give NaN, even if it fits an x87 register.
+                text = "((double)%s)" % text
         return _ExprRenderResult(text, value_type)
     if isinstance(expr, dsl_nodes.ConditionalOp):
         cond = _render_expr(expr.cond, known_types, names, state_name_set)

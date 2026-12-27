@@ -4,7 +4,11 @@ import subprocess
 
 import pytest
 
-from test.testings.template_options import build_consumer, render_machine
+from test.testings.template_options import (
+    build_consumer,
+    check_header,
+    render_machine,
+)
 
 _RESTART = """
     input int reading;
@@ -195,11 +199,16 @@ int main(void) {
 
 @pytest.mark.unittest
 @pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
-def test_ordered_thresholds_keep_wide_bounds_and_padded_rows(tmp_path, compact):
+@pytest.mark.parametrize("subtract", [False, True], ids=["offset", "difference"])
+def test_ordered_thresholds_keep_wide_bounds_and_padded_rows(
+    tmp_path, compact, subtract
+):
+    upper = "signal - shift <= %d" if subtract else "signal <= %d + shift"
+    lower = "quality - minimum >= %d" if subtract else "quality >= minimum + %d"
     rows = "\n".join(
-        "Apply -> Apply : if [signal <= %d + shift && quality >= minimum + %d] "
+        "Apply -> Apply : if [%s && %s] "
         "effect { speed = %d; accepted = accepted + 1; }"
-        % (70003 + 4 * k, 90016 - k, 40000 + 3 * k)
+        % (upper % (70003 + 4 * k), lower % (90016 - k), 40000 + 3 * k)
         for k in range(17)
     )
     source = (
@@ -294,3 +303,116 @@ int main(void) {
     errors = subprocess.check_output([str(binary)], text=True).splitlines()
     assert len(errors) == 2 and errors[0] == errors[1]
     assert "GATE_MACHINE_ARENA_CAPACITY" in errors[0]
+
+
+_BATCH = """
+    input int permit;
+    output int count = 0;
+    state Batch {
+        [*] -> Run;
+        state Run {
+            region A { [*] -> Work; state Work; Work -> [*] effect { count = count + 1; } }
+            region B { [*] -> Work; state Work; Work -> [*] effect { count = count + 1; } }
+            region C { [*] -> Work; state Work; Work -> [*] effect { count = count + 1; } }
+            region D {
+                [*] -> Work;
+                state Work { exit { staged = count + 10; count = staged; } }
+                state Retry;
+                Work -> [*] effect { doubled = count * 2; count = doubled; }
+                Work -> Retry : if [count == 3] effect { count = count + 100; }
+                Retry -> [*];
+            }
+        }
+        state Done { enter { count = count + 1; } }
+        Run -> Done : if [permit > 0];
+    }
+"""
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_rejected_last_exit_rolls_back_only_persistent_fields(
+    tmp_path, target, compact
+):
+    output, _ = render_machine(tmp_path, target, _BATCH, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+static BatchMachine m;
+static int step(int permit, int count) {
+    BatchMachineInputs input;
+    input.permit = permit;
+#ifdef POLLING
+    if (!BatchMachine_cycle_with_inputs(&m, &input)) return 0;
+#else
+    if (!BatchMachine_cycle_with_inputs(&m, NULL, 0, &input)) return 0;
+#endif
+    return BatchMachine_vars(&m)->count == count && !BatchMachine_last_cycle_was_delta(&m);
+}
+int main(void) {
+    if (!BatchMachine_init(&m) || !step(0, 0)) return 1;
+    /* A, B and C commit. D's provisional exit cannot complete its owner. */
+    if (!step(0, 113)) return 2;
+    if (!step(1, 114)) return 3;
+    return 0;
+}
+"""
+    binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
+    subprocess.run([str(binary)], check=True)
+
+
+_DIVISOR = """
+    input int divider;
+    def int value = 0;
+    state Meter {
+        [*] -> Run;
+        state Run {
+            region Writer {
+                [*] -> Active;
+                state Active { during { value = value + 1; } }
+            }
+            region Reader {
+                [*] -> Active;
+                state Active { during { value = value % divider; } }
+            }
+        }
+    }
+"""
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_late_modulo_failure_restores_value_and_guards_error_observer(
+    tmp_path, target, compact
+):
+    output, _ = render_machine(tmp_path, target, _DIVISOR, compact_storage=compact)
+    cycle = (
+        "MeterMachine_cycle_with_inputs(&m, &input)"
+        if target == "c_poll"
+        else "MeterMachine_cycle_with_inputs(&m, NULL, 0, &input)"
+    )
+    program = (
+        r"""
+#include "machine.h"
+#include <string.h>
+static MeterMachine m;
+static int step(int divider) {
+    MeterMachineInputs input;
+    input.divider = divider;
+    return %s;
+}
+int main(void) {
+    if (!MeterMachine_init(&m) || !step(1)) return 1;
+    if (step(0) || !strstr(MeterMachine_last_error(&m), "by zero")) return 2;
+    if (MeterMachine_vars(&m)->value != 0 || MeterMachine_last_inputs(&m)->divider != 1) return 3;
+    return step(2) && MeterMachine_vars(&m)->value == 1 ? 0 : 4;
+}
+"""
+        % cycle
+    )
+    binary = build_consumer(
+        output, program, header_probes=("PYFCSTM_EXPRESSION_ERROR",)
+    )
+    subprocess.run([str(binary)], check=True)
+    check_header(output, 0, allowed=not compact)

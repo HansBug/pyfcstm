@@ -35,13 +35,11 @@ def _parse_limit(machine_layout, g, primary):
     value = g.y
     if isinstance(x, BinaryOp):
         require(x.op == "-" and isinstance(value, Integer), "nonlinear threshold")
-        measured = (
-            "("
-            + symbol(machine_layout, x.x)
-            + " - "
-            + symbol(machine_layout, x.y)
-            + ")"
-        )
+        # Treat x - base < limit as x < base + limit. The selection code
+        # tests the sign first and subtracts in the unsigned domain, so it
+        # never has to evaluate either potentially overflowing signed form.
+        measured = symbol(machine_layout, x.x)
+        offset = symbol(machine_layout, x.y)
     else:
         measured = symbol(machine_layout, x)
     if isinstance(value, BinaryOp):
@@ -119,7 +117,6 @@ def decide(machine_layout, paths):
     lines += [f"if (k >= {n}) return 1;"]
     if secondary is not None:
         measured, origin, comparison = kinds[1]
-        require(not measured.startswith("("), "dependent secondary value")
         real = [v + int(comparison == ">") for v in secondary]
         links, depth = jumps(real)
         lines += [
@@ -178,6 +175,3 @@ def boundaries(machine_layout, paths):
         from .breakpoints import decision
 
         return decision(machine_layout, paths)
-    from .breakpoints import decision
-
-    return decision(machine_layout, paths)

@@ -67,7 +67,7 @@ endif()
 add_executable(consumer consumer.c machine.c)
 set_target_properties(consumer PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
                                         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
-if(NOT MSVC)
+if(NOT WIN32)
     target_link_libraries(consumer PRIVATE m)
 endif()
 """
@@ -89,3 +89,26 @@ endif()
         check=True,
     )
     return build / ("consumer.exe" if os.name == "nt" else "consumer")
+
+
+def check_header(directory, index, allowed):
+    """Build an isolated consumer with one of the requested macro definitions."""
+    result = subprocess.run(
+        [
+            cmake_executable(),
+            "--build",
+            ".",
+            "--config",
+            "Release",
+            "--target",
+            "header%d" % index,
+        ],
+        cwd=str(directory / "build"),
+        capture_output=True,
+        text=True,
+    )
+    if allowed:
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert "ordinary" in result.stderr + result.stdout

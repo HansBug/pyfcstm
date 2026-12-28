@@ -37,9 +37,12 @@ STATE_CANDIDATES = r"""static void @P@state_candidates(int state, int initial, c
 
 # A search bounded by the model's acyclic graph still performs trial actions in arena
 # copies, including all sibling probes in reverse order. It owns exactly one worklist.
-TRIAL = r"""
+TRIAL = (
+    r"""
 #if !defined(PYFCSTM_OBSERVE_TRANSITION) && @MM@_ARENA_CAPACITY >= @ARENA_CAP@ && @MM@_TRAIL_CAPACITY >= @TRAIL_CAP@
-""" + STATE_CANDIDATES + r"""static int @P@try_branch(@T@Priv *m, int tid)
+"""
+    + STATE_CANDIDATES
+    + r"""static int @P@try_branch(@T@Priv *m, int tid)
 {
     int root, answer = @MM@_K_B_FALSE;
     ++m->speculation;
@@ -101,6 +104,7 @@ done:
 }
 #endif
 """
+)
 
 LEAF = r"""
 #if !defined(PYFCSTM_OBSERVE_TRANSITION) && @MM@_ARENA_CAPACITY >= @ARENA_CAP@ && @MM@_TRAIL_CAPACITY >= @TRAIL_CAP@

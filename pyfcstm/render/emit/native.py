@@ -217,11 +217,22 @@ class NativePlan:
         self.default_engine = annotate(self.default_engine, machine_layout)
         self.modulo = modulo_functions(machine_layout, self.divisors)
         self.reset = self.variable_defaults()
+        # Parameter expressions run before persistent defaults and can be
+        # the only site requiring a numeric helper or a floating diagnostic.
+        self.reset_parameters = render_c_reset_vars_body(
+            model.defines,
+            machine_layout.cls,
+            machine_layout.macro,
+            parameters=True,
+            initial_options=True,
+        )
         self.numeric_helpers = numeric_helpers(
-            machine_layout, (self.tables, self.engine, self.reset, self.bridge)
+            machine_layout,
+            (self.tables, self.engine, self.reset, self.reset_parameters, self.bridge),
         )
         if self.compact:
             self.diagnostics.include(self.reset)
+            self.diagnostics.include(self.reset_parameters)
         self.storage = plan_storage(
             machine_layout,
             meta,

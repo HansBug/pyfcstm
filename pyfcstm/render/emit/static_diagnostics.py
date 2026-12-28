@@ -146,6 +146,7 @@ def static_diagnostics(plan):
         for section in (
             plan.tables,
             plan.reset,
+            plan.reset_parameters,
             plan.engine,
             plan.default_engine,
             plan.bridge,

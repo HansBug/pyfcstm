@@ -597,3 +597,60 @@ int main(void) {
 """
     binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
     subprocess.run([str(binary)], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_numeric_helpers_needed_only_by_parameter_defaults(tmp_path, target, compact):
+    source = """
+        param int gain = abs(-7);
+        param int mask = 3 << 5;
+        param int channel = 29 >> 2;
+        state Controller;
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+static ControllerMachine m;
+int main(void) {
+    if (!ControllerMachine_init(&m)) return 1;
+    if (ControllerMachine_get_param_gain(&m) != 7) return 2;
+    if (ControllerMachine_get_param_mask(&m) != 96) return 3;
+    if (ControllerMachine_get_param_channel(&m) != 7) return 4;
+    return 0;
+}
+"""
+    binary = build_consumer(output, program)
+    subprocess.run([str(binary)], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+@pytest.mark.parametrize("static", [False, True], ids=["stdio", "static"])
+def test_parameter_default_error_keeps_its_value_and_full_context(
+    tmp_path, target, compact, static
+):
+    # The name occurs twice in the message. Account for both copies when
+    # sizing the compact buffer, even if no state action can report a float.
+    name = "secondary_zone_discharge_temperature_alarm_reset_threshold"
+    source = f"param int {name} = 1.5; state Controller;"
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+#include <stdio.h>
+static ControllerMachine m;
+int main(void) {
+    if (ControllerMachine_init(&m)) return 1;
+    puts(ControllerMachine_last_error(&m));
+    return 0;
+}
+"""
+    definitions = ("PYFCSTM_GENERATED_STATIC_DIAGNOSTICS",) if static else ()
+    binary = build_consumer(output, program, definitions)
+    message = subprocess.check_output([str(binary)], text=True).strip()
+    assert message == (
+        f"Variable '{name}' is int type, cannot assign float 1.5; "
+        f"non-integer float from variable '{name}' initializer"
+    )

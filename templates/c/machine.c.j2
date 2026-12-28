@@ -322,7 +322,7 @@ static int _{{ M }}_reset_parameters(
     const {{ M }}InitOptions *options)
 {
     (void)options;
-{{ render_c_reset_vars_body(model.defines, M, MM, parameters=True, initial_options=True) }}
+{{ plan.reset_parameters }}
 }
 
 static int _{{ M }}_state_id_is_valid(int state_id)

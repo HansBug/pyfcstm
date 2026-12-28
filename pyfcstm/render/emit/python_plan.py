@@ -1,8 +1,13 @@
 """Select Python cycle methods from the transition graph before Jinja renders the module."""
 
+from typing import NamedTuple
+
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.model import Operation
+from pyfcstm.model.expr import BinaryOp, Integer, Variable
 from pyfcstm.model.model import IfBlock
+from pyfcstm.model.region import Region
+from pyfcstm.render.c_kernel import _resolve, iter_action_items
 
 from .event_plan import ranked_source
 from .layout import Layout, Unsupported
@@ -92,6 +97,30 @@ def detached_owner(layout, meta):
     return layout.ids[owners[0].path]
 
 
+class _Transition(NamedTuple):
+    """The global dispatch id and one-based method index within an edge list."""
+
+    tid: int
+    sid: int
+    kind: str
+    idx: int
+    tr: object
+
+
+def _expression_key(expr):
+    """Identify repeated integer literals, names and binary subtrees exactly."""
+    if type(expr) is Variable:
+        return expr.name
+    if type(expr) is Integer:
+        return int(expr.value)
+    if type(expr) is BinaryOp:
+        left = _expression_key(expr.x)
+        right = _expression_key(expr.y)
+        if left is not None and right is not None:
+            return expr.op, left, right
+    return None
+
+
 class ModulePlan:
     """Select safe cycle methods and per-block writes for one generated module."""
 
@@ -100,7 +129,30 @@ class ModulePlan:
             raise TypeError("embed_dsl_source must be a YAML boolean")
         self.embed_source = embed_source
         layout = python_layout(model)
+        self.states = layout.states
+        self.regions = layout.plan.regions
+        self.region_ids = layout.plan.region_index
+        self.scope_ids = dict(layout.ids)
+        self.scope_ids.update(
+            (r.path, len(self.states) + i) for i, r in enumerate(self.regions)
+        )
+        # _pick and _enabled enumerate the same choices in opposite directions.
+        # Keep both tied to the ids used by terminal_targets and _take.
+        self.transitions = []
+        self.choices = {}
+        for tid, (scope, initial, edge) in enumerate(layout.ordered):
+            sid = self.scope_ids[scope.path]
+            kind = "init" if initial else "out"
+            group = self.choices.setdefault((sid, kind), [])
+            item = _Transition(tid, sid, kind, len(group) + 1, edge)
+            group.append(item)
+            self.transitions.append(item)
         self.variables = tuple(model.persistent_variables)
+        self._persistent = frozenset(self.variables)
+        # Styles and variable roles are fixed for this file only. Never retain
+        # a model or callables belonging to the renderer on a shared cache.
+        self._guards = {}
+        self._assignments = {}
         self.hooks = bool(layout.plan.hooks)
         self.use_labels = bool(self.hooks and layout.plan.regions)
         self.use_events = bool(layout.plan.events)
@@ -120,11 +172,70 @@ class ModulePlan:
         )
 
     @staticmethod
-    def guard_lambda(expr):
+    def ancestors(state):
+        """Visit the enclosing states and regions from root to parent."""
+        chain = []
+        owner = state.parent
+        while owner is not None:
+            chain.append(owner)
+            owner = owner.parent
+        return reversed(chain)
+
+    @staticmethod
+    def abstract_actions(model):
+        """List hook targets in Python's first-use order, states before regions."""
+        states = {}
+        regions = {}
+        for scope, _, item in iter_action_items(model):
+            target = _resolve(item)
+            if target.is_abstract:
+                group = regions if isinstance(scope, Region) else states
+                group.setdefault(target.func_name, target)
+        for name, item in regions.items():
+            states.setdefault(name, item)
+        return tuple(states.values())
+
+    @staticmethod
+    def resolve(item):
+        """Follow the action reference while preserving the original call site."""
+        return _resolve(item)
+
+    def guard_lambda(self, guard, expr_render):
         """Emit a checked guard in the surrounding method's indentation."""
         from .python_predicates import guard_lambda
 
-        return guard_lambda(expr)
+        key = _expression_key(guard)
+        if key in self._guards:
+            return self._guards[key]
+        text = guard_lambda(expr_render(guard.to_ast_node(), style="python_scope_expr"))
+        if key is not None:
+            self._guards[key] = text
+        return text
+
+    def statements(self, operations, style, stmts_render, literal_assignment):
+        """Reuse individual assignments only when no statement introduces a local."""
+        if not all(
+            isinstance(item, Operation) and item.var_name in self._persistent
+            for item in operations
+        ):
+            return stmts_render(operations, style=style, level=2)
+        lines = []
+        for item in operations:
+            if type(item.expr) is Integer:
+                # Tags often differ on every edge. Reuse the configured Jinja
+                # assignment, without retaining a string for every tag.
+                value = item.expr.to_ast_node().value
+                lines.append(literal_assignment(style, item.var_name, value))
+                continue
+            expr = _expression_key(item.expr)
+            key = style, item.var_name, expr
+            if expr is None:
+                lines.append(stmts_render([item], style=style, level=2))
+                continue
+            if key not in self._assignments:
+                self._assignments[key] = stmts_render([item], style=style, level=2)
+            lines.append(self._assignments[key])
+        return "\n".join(lines)
 
     @staticmethod
     def test_condition(expr):

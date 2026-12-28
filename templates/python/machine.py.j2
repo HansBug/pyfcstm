@@ -1,89 +1,59 @@
 {%- set plan = plan_python(model, embed_dsl_source) -%}
-{%- set state_items = model.walk_states() | list -%}
+{%- set state_items = plan.states -%}
 {%- set define_items = model.persistent_variables.values() | list -%}
 {%- set input_items = model.inputs.values() | list -%}
 {%- set parameter_items = model.parameters.values() | list -%}
-{%- macro state_key(state) -%}{{ state | state_path }}{%- endmacro %}
-{%- set action_scan = namespace(items=[]) -%}
-{%- for scan_state in model.walk_states() -%}
-{%- for scan_group in [
-    scan_state.list_on_enters(with_ids=True),
-    scan_state.list_on_durings(aspect=None, with_ids=True),
-    scan_state.list_on_exits(with_ids=True),
-    scan_state.list_on_durings(aspect="before", with_ids=True),
-    scan_state.list_on_durings(aspect="after", with_ids=True),
-    scan_state.list_on_during_aspects(aspect="before", with_ids=True),
-    scan_state.list_on_during_aspects(aspect="after", with_ids=True),
-] -%}
-{%- for _, scan_item in scan_group -%}
-{%- set action_scan.items = action_scan.items + [scan_item] -%}
-{%- endfor -%}
-{%- endfor -%}
-{%- endfor -%}
-{%- set action_ref_hop_limit = (action_scan.items | length) + 1 -%}
-{%- macro action_method_name(state, kind, idx) -%}_action_state_{{ state_items.index(state) }}_{{ kind }}_{{ idx }}{%- endmacro %}
-{%- macro init_guard_method_name(state, idx) -%}_guard_init_state_{{ state_items.index(state) }}_{{ idx }}{%- endmacro %}
-{%- macro init_effect_method_name(state, idx) -%}_effect_init_state_{{ state_items.index(state) }}_{{ idx }}{%- endmacro %}
-{%- macro transition_guard_method_name(state, idx) -%}_guard_transition_state_{{ state_items.index(state) }}_{{ idx }}{%- endmacro %}
-{%- macro transition_effect_method_name(state, idx) -%}_effect_transition_state_{{ state_items.index(state) }}_{{ idx }}{%- endmacro %}
+{%- set abstract_actions = plan.abstract_actions(model) -%}
+{%- macro action_method_name(state, kind, idx) -%}_action_state_{{ plan.scope_ids[state.path] }}_{{ kind }}_{{ idx }}{%- endmacro %}
+{%- macro init_guard_method_name(state, idx) -%}_guard_init_state_{{ plan.scope_ids[state.path] }}_{{ idx }}{%- endmacro %}
+{%- macro init_effect_method_name(state, idx) -%}_effect_init_state_{{ plan.scope_ids[state.path] }}_{{ idx }}{%- endmacro %}
+{%- macro transition_guard_method_name(state, idx) -%}_guard_transition_state_{{ plan.scope_ids[state.path] }}_{{ idx }}{%- endmacro %}
+{%- macro transition_effect_method_name(state, idx) -%}_effect_transition_state_{{ plan.scope_ids[state.path] }}_{{ idx }}{%- endmacro %}
 {%- macro abstract_hook_method_name(action) -%}{{ action | action_hook_name }}{%- endmacro %}
-{%- set region_items = model.walk_regions() | list -%}
-{%- macro region_action_method_name(region, kind, idx) -%}_action_region_{{ region_items.index(region) }}_{{ kind }}_{{ idx }}{%- endmacro %}
-{%- macro region_init_guard_method_name(region, idx) -%}_guard_init_region_{{ region_items.index(region) }}_{{ idx }}{%- endmacro %}
-{%- macro region_init_effect_method_name(region, idx) -%}_effect_init_region_{{ region_items.index(region) }}_{{ idx }}{%- endmacro %}
+{%- set region_items = plan.regions -%}
+{%- macro region_action_method_name(region, kind, idx) -%}_action_region_{{ plan.region_ids[region.path] }}_{{ kind }}_{{ idx }}{%- endmacro %}
+{%- macro region_init_guard_method_name(region, idx) -%}_guard_init_region_{{ plan.region_ids[region.path] }}_{{ idx }}{%- endmacro %}
+{%- macro region_init_effect_method_name(region, idx) -%}_effect_init_region_{{ plan.region_ids[region.path] }}_{{ idx }}{%- endmacro %}
 {%- set scope_items = state_items + region_items -%}
-{%- set state_count = state_items | length -%}
-{%- macro scope_id(scope) -%}{{ scope_items.index(scope) }}{%- endmacro -%}
-{%- macro scope_action_name(scope, kind, idx) -%}
-{%- if scope in region_items -%}{{ region_action_method_name(scope, kind, idx) }}{%- else -%}{{ action_method_name(scope, kind, idx) }}{%- endif -%}
-{%- endmacro -%}
-{%- set tr_ns = namespace(items=[]) -%}
+{%- set scope_names = {} -%}
 {%- for scope in scope_items -%}
-{%- set scope_index = loop.index0 -%}
-{%- for tr in scope.init_transitions -%}
-{%- set tr_ns.items = tr_ns.items + [{'tid': tr_ns.items | length, 'sid': scope_index, 'kind': 'init', 'idx': loop.index, 'tr': tr}] -%}
+{%- set _ = scope_names.update({scope.path: scope | state_path}) -%}
 {%- endfor -%}
-{%- if scope not in region_items -%}
-{%- for tr in scope.transitions_from -%}
-{%- set tr_ns.items = tr_ns.items + [{'tid': tr_ns.items | length, 'sid': scope_index, 'kind': 'out', 'idx': loop.index, 'tr': tr}] -%}
-{%- endfor -%}
-{%- endif -%}
-{%- endfor -%}
-{%- set tr_items = tr_ns.items -%}
+{%- set canonical = (model.to_ast_node() | string) if plan.embed_source else "" -%}
+{%- set state_count = state_items | length -%}
+{%- macro scope_id(scope) -%}{{ plan.scope_ids[scope.path] }}{%- endmacro -%}
+{%- macro scope_action_name(scope, kind, idx) -%}
+{%- if scope.path in plan.region_ids -%}{{ region_action_method_name(scope, kind, idx) }}{%- else -%}{{ action_method_name(scope, kind, idx) }}{%- endif -%}
+{%- endmacro -%}
+{%- set tr_items = plan.transitions -%}
 {%- macro tr_guard_name(item) -%}
 {%- set scope = scope_items[item.sid] -%}
 {%- if item.kind == 'init' -%}
-{%- if scope in region_items -%}{{ region_init_guard_method_name(scope, item.idx) }}{%- else -%}{{ init_guard_method_name(scope, item.idx) }}{%- endif -%}
+{%- if scope.path in plan.region_ids -%}{{ region_init_guard_method_name(scope, item.idx) }}{%- else -%}{{ init_guard_method_name(scope, item.idx) }}{%- endif -%}
 {%- else -%}{{ transition_guard_method_name(scope, item.idx) }}{%- endif -%}
 {%- endmacro -%}
 {%- macro tr_effect_name(item) -%}
 {%- set scope = scope_items[item.sid] -%}
 {%- if item.kind == 'init' -%}
-{%- if scope in region_items -%}{{ region_init_effect_method_name(scope, item.idx) }}{%- else -%}{{ init_effect_method_name(scope, item.idx) }}{%- endif -%}
+{%- if scope.path in plan.region_ids -%}{{ region_init_effect_method_name(scope, item.idx) }}{%- else -%}{{ init_effect_method_name(scope, item.idx) }}{%- endif -%}
 {%- else -%}{{ transition_effect_method_name(scope, item.idx) }}{%- endif -%}
 {%- endmacro -%}
 {#- A call of one lifecycle action: a concrete action runs in both the trial and
     the real pass, an abstract one only in the real pass, through its hook. -#}
 {%- macro act_call(item, method_name, path_expr) -%}
-{%- set resolved = namespace(item=item, seen=[]) -%}
-{%- for _ in range(action_ref_hop_limit) -%}
-{%- if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{%- set resolved.seen = resolved.seen + [resolved.item] -%}
-{%- set resolved.item = resolved.item.ref -%}
-{%- endif -%}
-{%- endfor -%}
-{%- if resolved.item.is_abstract -%}
+{%- set resolved = plan.resolve(item) -%}
+{%- if resolved.is_abstract -%}
 if not v:
     self._hook(
-        self.{{ abstract_hook_method_name(resolved.item) }},
+        self.{{ abstract_hook_method_name(resolved) }},
         vars_,
         {{ path_expr }},
         {{ path_expr }},
         (
-            {{ resolved.item.func_name | tojson }},
+            {{ resolved.func_name | tojson }},
             {{ item.stage | tojson }},
             {{ item.stage | tojson }},
-            {{ resolved.item.func_name | tojson }},
+            {{ resolved.func_name | tojson }},
             {{ (item.func_name | tojson) if item.name is not none and item.ref is not none else 'None' }},
         ),
     )
@@ -94,14 +64,8 @@ self.{{ method_name }}(vars_)
 {%- macro has_abstract(items) -%}
 {%- set found = namespace(value=false) -%}
 {%- for id_, item in items -%}
-{%- set resolved = namespace(item=item, seen=[]) -%}
-{%- for _ in range(action_ref_hop_limit) -%}
-{%- if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{%- set resolved.seen = resolved.seen + [resolved.item] -%}
-{%- set resolved.item = resolved.item.ref -%}
-{%- endif -%}
-{%- endfor -%}
-{%- if resolved.item.is_abstract -%}{%- set found.value = true -%}{%- endif -%}
+{%- set resolved = plan.resolve(item) -%}
+{%- if resolved.is_abstract -%}{%- set found.value = true -%}{%- endif -%}
 {%- endfor -%}
 {{ 'yes' if found.value else '' }}
 {%- endmacro -%}
@@ -110,7 +74,7 @@ self.{{ method_name }}(vars_)
 {%- endmacro -%}
 {%- macro render_enter(state, sid) -%}
 def _enter_{{ sid }}(self, stack, vars_, v):
-    """Enter ``{{ state | state_path }}``: push its frame and run what entering it runs."""
+    """Enter ``{{ scope_names[state.path] }}``: push its frame and run what entering it runs."""
     stack.append(_Frame({{ sid }}, _ACTIVE))
 {%- if state.is_pseudo and not state.transitions_from and not state.init_transitions %}
     # A pseudo state without a way on keeps its frame and runs no action.
@@ -136,21 +100,14 @@ def _enter_{{ sid }}(self, stack, vars_, v):
 {%- endif %}
 {%- endmacro -%}
 {%- macro render_during(state, sid) -%}
-{%- set anc = namespace(items=[], cur=state.parent) -%}
-{%- for _ in scope_items -%}
-{%- if anc.cur is not none -%}
-{%- set anc.items = [anc.cur] + anc.items -%}
-{%- set anc.cur = anc.cur.parent -%}
-{%- endif -%}
-{%- endfor -%}
 {%- set tracked = namespace(items=[]) -%}
 {%- if not state.is_pseudo -%}
-{%- for scope in anc.items -%}
+{%- for scope in plan.ancestors(state) -%}
 {%- if aspect_scope(scope) -%}{%- set tracked.items = tracked.items + [scope] -%}{%- endif -%}
 {%- endfor -%}
 {%- endif -%}
 def _during_{{ sid }}(self, vars_, v):
-    """Run the ``during`` step of ``{{ state | state_path }}``: the aspects around it, then its own actions."""
+    """Run the ``during`` step of ``{{ scope_names[state.path] }}``: the aspects around it, then its own actions."""
 {%- if tracked.items %}
     ledger = self._ledger
 {%- endif %}
@@ -186,7 +143,7 @@ def _{{ fname }}_{{ sid }}(self, vars_, v):
 {%- macro render_aspect_after(scope, sid) -%}
 {%- set after = scope.list_on_during_aspects(aspect='after', with_ids=True) -%}
 def _after_{{ sid }}(self, vars_, v):
-    """Run the ``>> during after`` aspects declared on ``{{ scope | state_path }}``."""
+    """Run the ``>> during after`` aspects declared on ``{{ scope_names[scope.path] }}``."""
 {%- if has_abstract(after) %}
     wrapped = _PATH[{{ sid }}] if v else self._wrapped_state_path({{ sid }})
 {%- endif %}
@@ -207,9 +164,9 @@ True
 {%- endif -%}
 {%- endmacro -%}
 {%- macro render_pick(scope, sid, kind) -%}
-{%- set candidates = tr_items | selectattr('sid', 'equalto', sid) | selectattr('kind', 'equalto', kind) | list -%}
+{%- set candidates = plan.choices.get((sid, kind), ()) -%}
 def _pick_{{ kind }}_{{ sid }}(self, stack, vars_, d_events, validator):
-    """Pick the first {{ 'initial transition of' if kind == 'init' else 'transition leaving' }} ``{{ scope | state_path }}`` that is enabled and, when asked, viable."""
+    """Pick the first {{ 'initial transition of' if kind == 'init' else 'transition leaving' }} ``{{ scope_names[scope.path] }}`` that is enabled and, when asked, viable."""
 {%- if not candidates %}
     return None
 {%- else %}
@@ -242,9 +199,9 @@ except _SimulationRuntimeLivelockError as error:
 {%- endif %}
 {%- endmacro -%}
 {%- macro render_enabled(scope, sid, kind) -%}
-{%- set candidates = tr_items | selectattr('sid', 'equalto', sid) | selectattr('kind', 'equalto', kind) | list -%}
+{%- set candidates = plan.choices.get((sid, kind), ()) -%}
 def _enabled_{{ kind }}_{{ sid }}(self, vars_, d_events):
-    """Yield the {{ 'initial transitions of' if kind == 'init' else 'transitions leaving' }} ``{{ scope | state_path }}`` that are enabled, last declared first."""
+    """Yield the {{ 'initial transitions of' if kind == 'init' else 'transitions leaving' }} ``{{ scope_names[scope.path] }}`` that are enabled, last declared first."""
 {%- if not candidates %}
     return ()
 {%- else %}
@@ -267,9 +224,9 @@ def _enabled_{{ kind }}_{{ sid }}(self, vars_, d_events):
 {%- set scope = scope_items[item.sid] -%}
 {%- if item.kind == 'init' -%}
 {%- set target = scope.substates[tr.to_state] -%}
-{%- set owner = scope.parent if scope in region_items else scope -%}
+{%- set owner = scope.parent if scope.path in plan.region_ids else scope -%}
 def _take_{{ item.tid }}(self, stack, vars_, v):
-    """Take the initial transition ``{{ scope | state_path }}`` -> ``{{ target | state_path }}``."""
+    """Take the initial transition ``{{ scope_names[scope.path] }}`` -> ``{{ scope_names[target.path] }}``."""
     composite_frame = stack[-1]
 {%- if tr.effects %}
     self.{{ tr_effect_name(item) }}(vars_)
@@ -288,7 +245,7 @@ def _take_{{ item.tid }}(self, stack, vars_, v):
 {%- set parent = scope.parent -%}
 {%- set pid = scope_id(parent) if parent is not none else -1 -%}
 def _take_{{ item.tid }}(self, stack, vars_, v):
-    """Take the transition ``{{ scope | state_path }}`` -> ``{{ '[*]' if tr.to_state == EXIT_STATE else (parent.substates[tr.to_state] | state_path) }}``."""
+    """Take the transition ``{{ scope_names[scope.path] }}`` -> ``{{ '[*]' if tr.to_state == EXIT_STATE else (scope_names[parent.substates[tr.to_state].path]) }}``."""
 {%- if scope.list_on_exits(with_ids=True) %}
     self._exit_{{ scope_id(scope) }}(vars_, v)
 {%- endif %}
@@ -297,14 +254,14 @@ def _take_{{ item.tid }}(self, stack, vars_, v):
 {%- endif %}
     stack.pop()
 {%- if tr.to_state == EXIT_STATE %}
-{%- if scope.is_pseudo and parent not in region_items %}
+{%- if scope.is_pseudo and (parent is none or parent.path not in plan.region_ids) %}
     if stack and stack[-1].state == {{ pid }} and stack[-1].plain_before_pending:
         stack[-1].plain_before_pending = False
 {%- endif %}
     return self._finalize_exit_to_parent(stack, vars_, v)
 {%- else %}
 {%- set target = parent.substates[tr.to_state] %}
-{%- set owner = parent.parent if parent in region_items else parent %}
+{%- set owner = parent.parent if parent.path in plan.region_ids else parent %}
 {%- if scope.is_pseudo and not target.is_pseudo %}
     if stack and stack[-1].state == {{ pid }}:
         frame = stack[-1]
@@ -354,7 +311,7 @@ Generated class: ``{{ machine_class_name(model) }}``
 
 State Paths:
 {% for state in model.walk_states() -%}
-* ``{{ state | state_path }}``
+* ``{{ scope_names[state.path] }}``
 {% endfor %}
 
 Variables:
@@ -366,61 +323,16 @@ Variables:
 {% endif %}
 
 Abstract Hook Map:
-{% set abstract_ns = namespace(count=0, seen=[]) -%}
-{% for state in model.walk_states() -%}
-{% for group in [
-    state.list_on_enters(with_ids=True),
-    state.list_on_durings(aspect=None, with_ids=True),
-    state.list_on_exits(with_ids=True),
-    state.list_on_durings(aspect='before', with_ids=True),
-    state.list_on_durings(aspect='after', with_ids=True),
-    state.list_on_during_aspects(aspect='before', with_ids=True),
-    state.list_on_during_aspects(aspect='after', with_ids=True),
- ] -%}
-{% for _, item in group -%}
-{% set resolved = namespace(item=item, seen=[]) -%}
-{% for _ in range(action_ref_hop_limit) -%}
-{% if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{% set resolved.seen = resolved.seen + [resolved.item] -%}
-{% set resolved.item = resolved.item.ref -%}
-{% endif -%}
-{% endfor -%}
-{% if resolved.item.is_abstract and resolved.item.func_name not in abstract_ns.seen -%}
-{% set abstract_ns.count = abstract_ns.count + 1 -%}
-{% set abstract_ns.seen = abstract_ns.seen + [resolved.item.func_name] -%}
-* ``{{ resolved.item.func_name }}`` -> ``{{ abstract_hook_method_name(resolved.item) }}``
-{% endif -%}
-{% endfor -%}
-{% endfor -%}
-{% endfor -%}
-{% for region in region_items -%}
-{% for group in [
-    region.list_on_during_aspects(aspect='before', with_ids=True),
-    region.list_on_during_aspects(aspect='after', with_ids=True),
-] -%}
-{% for _, item in group -%}
-{% set resolved = namespace(item=item, seen=[]) -%}
-{% for _ in range(action_ref_hop_limit) -%}
-{% if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{% set resolved.seen = resolved.seen + [resolved.item] -%}
-{% set resolved.item = resolved.item.ref -%}
-{% endif -%}
-{% endfor -%}
-{% if resolved.item.is_abstract and resolved.item.func_name not in abstract_ns.seen -%}
-{% set abstract_ns.count = abstract_ns.count + 1 -%}
-{% set abstract_ns.seen = abstract_ns.seen + [resolved.item.func_name] -%}
-* ``{{ resolved.item.func_name }}`` -> ``{{ abstract_hook_method_name(resolved.item) }}``
-{% endif -%}
-{% endfor -%}
-{% endfor -%}
+{% for action in abstract_actions -%}
+* ``{{ action.func_name }}`` -> ``{{ abstract_hook_method_name(action) }}``
 {% endfor %}
-{% if abstract_ns.count == 0 %}
+{% if not abstract_actions %}
 * No abstract actions are defined in the DSL.
 {% endif %}
 
 {% if plan.embed_source %}Canonical Model Export::
 
-{{ ((model.to_ast_node() | string) | escape_python_docstring) | indent(4, true) }}{% else %}Model text is omitted by the template configuration.{% endif %}
+{{ (canonical | escape_python_docstring) | indent(4, true) }}{% else %}Model text is omitted by the template configuration.{% endif %}
 """
 
 import math  # noqa: F401 - rendered DSL math expressions may use this module.
@@ -432,105 +344,21 @@ from typing import Mapping, Optional, Tuple, Union
 
 
 Number = Union[int, float]
-_DSL_SOURCE = {{ ((model.to_ast_node() | string) if plan.embed_source else "") | tojson }}
+_DSL_SOURCE = {{ canonical | tojson }}
 _STATE_PATHS = (
-{% for state in state_items %}    {{ state | state_path | tojson }},
+{% for state in state_items %}    {{ scope_names[state.path] | tojson }},
 {% endfor -%}
 )
-{% set abstract_hook_scan = namespace(seen=[]) -%}
-{% for state in state_items -%}
-{% for group in [
-    state.list_on_enters(with_ids=True),
-    state.list_on_durings(aspect=None, with_ids=True),
-    state.list_on_exits(with_ids=True),
-    state.list_on_durings(aspect="before", with_ids=True),
-    state.list_on_durings(aspect="after", with_ids=True),
-    state.list_on_during_aspects(aspect="before", with_ids=True),
-    state.list_on_during_aspects(aspect="after", with_ids=True),
-] -%}
-{% for _, item in group -%}
-{% set resolved = namespace(item=item, seen=[]) -%}
-{% for _ in range(action_ref_hop_limit) -%}
-{% if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{% set resolved.seen = resolved.seen + [resolved.item] -%}
-{% set resolved.item = resolved.item.ref -%}
-{% endif -%}
-{% endfor -%}
-{% if resolved.item.is_abstract and resolved.item.func_name not in abstract_hook_scan.seen -%}
-{% set abstract_hook_scan.seen = abstract_hook_scan.seen + [resolved.item.func_name] -%}
-{% endif -%}
-{% endfor -%}
-{% endfor -%}
-{% endfor -%}
-{% for region in region_items -%}
-{% for group in [
-    region.list_on_during_aspects(aspect='before', with_ids=True),
-    region.list_on_during_aspects(aspect='after', with_ids=True),
-] -%}
-{% for _, item in group -%}
-{% set resolved = namespace(item=item, seen=[]) -%}
-{% for _ in range(action_ref_hop_limit) -%}
-{% if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{% set resolved.seen = resolved.seen + [resolved.item] -%}
-{% set resolved.item = resolved.item.ref -%}
-{% endif -%}
-{% endfor -%}
-{% if resolved.item.is_abstract and resolved.item.func_name not in abstract_hook_scan.seen -%}
-{% set abstract_hook_scan.seen = abstract_hook_scan.seen + [resolved.item.func_name] -%}
-{% endif -%}
-{% endfor -%}
-{% endfor -%}
-{% endfor -%}
-_ABSTRACT_HOOKS = {% if abstract_hook_scan.seen %}{
-{% set abstract_const_ns = namespace(seen=[]) -%}
-{% for state in state_items -%}
-{% for group in [
-    state.list_on_enters(with_ids=True),
-    state.list_on_durings(aspect=None, with_ids=True),
-    state.list_on_exits(with_ids=True),
-    state.list_on_durings(aspect="before", with_ids=True),
-    state.list_on_durings(aspect="after", with_ids=True),
-    state.list_on_during_aspects(aspect="before", with_ids=True),
-    state.list_on_during_aspects(aspect="after", with_ids=True),
-] -%}
-{% for _, item in group -%}
-{% set resolved = namespace(item=item, seen=[]) -%}
-{% for _ in range(action_ref_hop_limit) -%}
-{% if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{% set resolved.seen = resolved.seen + [resolved.item] -%}
-{% set resolved.item = resolved.item.ref -%}
-{% endif -%}
-{% endfor -%}
-{% if resolved.item.is_abstract and resolved.item.func_name not in abstract_const_ns.seen %}{% set abstract_const_ns.seen = abstract_const_ns.seen + [resolved.item.func_name] %}    {{ resolved.item.func_name | tojson }}: {{ abstract_hook_method_name(resolved.item) | tojson }},
-{% endif -%}
-{% endfor -%}
-{% endfor -%}
-{% endfor -%}
-{% for region in region_items -%}
-{% for group in [
-    region.list_on_during_aspects(aspect='before', with_ids=True),
-    region.list_on_during_aspects(aspect='after', with_ids=True),
-] -%}
-{% for _, item in group -%}
-{% set resolved = namespace(item=item, seen=[]) -%}
-{% for _ in range(action_ref_hop_limit) -%}
-{% if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{% set resolved.seen = resolved.seen + [resolved.item] -%}
-{% set resolved.item = resolved.item.ref -%}
-{% endif -%}
-{% endfor -%}
-{% if resolved.item.is_abstract and resolved.item.func_name not in abstract_const_ns.seen %}{% set abstract_const_ns.seen = abstract_const_ns.seen + [resolved.item.func_name] %}    {{ resolved.item.func_name | tojson }}: {{ abstract_hook_method_name(resolved.item) | tojson }},
-{% endif -%}
-{% endfor -%}
-{% endfor -%}
+_ABSTRACT_HOOKS = {% if abstract_actions %}{
+{% for action in abstract_actions %}    {{ action.func_name | tojson }}: {{ abstract_hook_method_name(action) | tojson }},
 {% endfor -%}
 }{% else %}{}{% endif %}
 {% set event_ns = namespace(items=[]) -%}
 {% for state in state_items -%}
-{% set event_ns.items = event_ns.items + (state.events.values() | list) -%}
+{% set _ = event_ns.items.extend(state.events.values()) -%}
 {% endfor -%}
 {% for region in region_items -%}
-{% set event_ns.items = event_ns.items + (region.events.values() | list) -%}
+{% set _ = event_ns.items.extend(region.events.values()) -%}
 {% endfor -%}
 {% if event_ns.items | length == 0 -%}
 _EVENT_PATHS = ()
@@ -850,13 +678,13 @@ _PARENT = (
 {% for scope in scope_items %}    {{ scope_id(scope.parent) if scope.parent is not none else -1 }},
 {% endfor %})
 _IS_PSEUDO = (
-{% for scope in scope_items %}    {{ (scope not in region_items and scope.is_pseudo) | repr }},
+{% for scope in scope_items %}    {{ (scope.path not in plan.region_ids and scope.is_pseudo) | repr }},
 {% endfor %})
 _IS_LEAF = (
-{% for scope in scope_items %}    {{ (scope not in region_items and scope.is_leaf_state) | repr }},
+{% for scope in scope_items %}    {{ (scope.path not in plan.region_ids and scope.is_leaf_state) | repr }},
 {% endfor %})
 _NO_OUTGOING_PSEUDO = (
-{% for scope in scope_items %}    {{ (scope not in region_items and scope.is_pseudo and not scope.transitions_from and not scope.init_transitions) | repr }},
+{% for scope in scope_items %}    {{ (scope.path not in plan.region_ids and scope.is_pseudo and not scope.transitions_from and not scope.init_transitions) | repr }},
 {% endfor %})
 _EVENTS = (
 {% for scope in scope_items %}{% if scope.events %}    {{ '{' }}
@@ -2755,6 +2583,14 @@ def {{ abstract_hook_method_name(item) }}(self, ctx):
     """
     return None
 {%- endmacro %}
+{%- set targets = {} -%}
+{%- macro literal_assignment(style, name, value) -%}
+{%- if name not in targets -%}
+{%- set _ = targets.update({name: state_target(name)}) -%}
+{%- endif -%}
+{%- set assign = integer_assignment if style == 'python_integer' else checked_assignment -%}
+{{ assign(targets[name], value | repr, name) | indent(8, true) }}
+{%- endmacro %}
 {%- macro render_action_method(state, method_kind, idx, item) -%}
 def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
     """
@@ -2771,7 +2607,7 @@ def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ item.operations | stmts_render(style='python_integer', indent='    ', level=2) }}
+{{ plan.statements(item.operations, 'python_integer', stmts_render, literal_assignment) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2779,20 +2615,16 @@ def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ item.operations | stmts_render(style='python_runtime', indent='    ', level=2) }}
+{{ plan.statements(item.operations, 'python_runtime', stmts_render, literal_assignment) }}
 
 {{ plan.writeback(item.operations) }}
 {% else %}    pass
 {% endif -%}
 {%- endmacro %}
-{%- macro render_guard_lambda(guard) -%}
-{%- set expr = guard.to_ast_node() | expr_render(style='python_scope_expr') -%}
-{{ plan.guard_lambda(expr) }}
-{%- endmacro %}
 {%- macro render_init_guard_method(state, idx, transition) -%}
 def {{ init_guard_method_name(state, idx) }}(self, vars_=None):
     """
-    Evaluate the initial-transition guard for state ``{{ state | state_path }}``.
+    Evaluate the initial-transition guard for state ``{{ scope_names[state.path] }}``.
 
 {% if plan.embed_source %}    DSL fragment::
 
@@ -2801,7 +2633,7 @@ def {{ init_guard_method_name(state, idx) }}(self, vars_=None):
     scope = vars_ if vars_ is not None else self._vars
     return bool(
         self._evaluate_runtime_expr(
-{{ render_guard_lambda(transition.guard) }}
+{{ plan.guard_lambda(transition.guard, expr_render) }}
             "transition guard",
         )
     )
@@ -2809,7 +2641,7 @@ def {{ init_guard_method_name(state, idx) }}(self, vars_=None):
 {%- macro render_init_effect_method(state, idx, transition) -%}
 def {{ init_effect_method_name(state, idx) }}(self, vars_=None):
     """
-    Execute the initial-transition effect for state ``{{ state | state_path }}``.
+    Execute the initial-transition effect for state ``{{ scope_names[state.path] }}``.
 
 {% if plan.embed_source %}    DSL fragment::
 
@@ -2819,7 +2651,7 @@ def {{ init_effect_method_name(state, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ transition.effects | stmts_render(style='python_integer', indent='    ', level=2) }}
+{{ plan.statements(transition.effects, 'python_integer', stmts_render, literal_assignment) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2827,14 +2659,14 @@ def {{ init_effect_method_name(state, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ transition.effects | stmts_render(style='python_runtime', indent='    ', level=2) }}
+{{ plan.statements(transition.effects, 'python_runtime', stmts_render, literal_assignment) }}
 
 {{ plan.writeback(transition.effects) }}
 {%- endmacro %}
 {%- macro render_transition_guard_method(state, idx, transition) -%}
 def {{ transition_guard_method_name(state, idx) }}(self, vars_=None):
     """
-    Evaluate the transition guard from state ``{{ state | state_path }}``.
+    Evaluate the transition guard from state ``{{ scope_names[state.path] }}``.
 
 {% if plan.embed_source %}    DSL fragment::
 
@@ -2843,7 +2675,7 @@ def {{ transition_guard_method_name(state, idx) }}(self, vars_=None):
     scope = vars_ if vars_ is not None else self._vars
     return bool(
         self._evaluate_runtime_expr(
-{{ render_guard_lambda(transition.guard) }}
+{{ plan.guard_lambda(transition.guard, expr_render) }}
             "transition guard",
         )
     )
@@ -2851,7 +2683,7 @@ def {{ transition_guard_method_name(state, idx) }}(self, vars_=None):
 {%- macro render_transition_effect_method(state, idx, transition) -%}
 def {{ transition_effect_method_name(state, idx) }}(self, vars_=None):
     """
-    Execute the transition effect from state ``{{ state | state_path }}``.
+    Execute the transition effect from state ``{{ scope_names[state.path] }}``.
 
 {% if plan.embed_source %}    DSL fragment::
 
@@ -2861,7 +2693,7 @@ def {{ transition_effect_method_name(state, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ transition.effects | stmts_render(style='python_integer', indent='    ', level=2) }}
+{{ plan.statements(transition.effects, 'python_integer', stmts_render, literal_assignment) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2869,7 +2701,7 @@ def {{ transition_effect_method_name(state, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ transition.effects | stmts_render(style='python_runtime', indent='    ', level=2) }}
+{{ plan.statements(transition.effects, 'python_runtime', stmts_render, literal_assignment) }}
 
 {{ plan.writeback(transition.effects) }}
 {%- endmacro %}
@@ -2889,7 +2721,7 @@ def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ item.operations | stmts_render(style='python_integer', indent='    ', level=2) }}
+{{ plan.statements(item.operations, 'python_integer', stmts_render, literal_assignment) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2897,7 +2729,7 @@ def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ item.operations | stmts_render(style='python_runtime', indent='    ', level=2) }}
+{{ plan.statements(item.operations, 'python_runtime', stmts_render, literal_assignment) }}
 
 {{ plan.writeback(item.operations) }}
 {% else %}    pass
@@ -2906,7 +2738,7 @@ def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
 {%- macro render_region_init_guard_method(region, idx, transition) -%}
 def {{ region_init_guard_method_name(region, idx) }}(self, vars_=None):
     """
-    Evaluate the initial-transition guard for region ``{{ region | state_path }}``.
+    Evaluate the initial-transition guard for region ``{{ scope_names[region.path] }}``.
 
 {% if plan.embed_source %}    DSL fragment::
 
@@ -2915,7 +2747,7 @@ def {{ region_init_guard_method_name(region, idx) }}(self, vars_=None):
     scope = vars_ if vars_ is not None else self._vars
     return bool(
         self._evaluate_runtime_expr(
-{{ render_guard_lambda(transition.guard) }}
+{{ plan.guard_lambda(transition.guard, expr_render) }}
             "transition guard",
         )
     )
@@ -2923,7 +2755,7 @@ def {{ region_init_guard_method_name(region, idx) }}(self, vars_=None):
 {%- macro render_region_init_effect_method(region, idx, transition) -%}
 def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
     """
-    Execute the initial-transition effect for region ``{{ region | state_path }}``.
+    Execute the initial-transition effect for region ``{{ scope_names[region.path] }}``.
 
 {% if plan.embed_source %}    DSL fragment::
 
@@ -2933,7 +2765,7 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ transition.effects | stmts_render(style='python_integer', indent='    ', level=2) }}
+{{ plan.statements(transition.effects, 'python_integer', stmts_render, literal_assignment) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2941,12 +2773,12 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ transition.effects | stmts_render(style='python_runtime', indent='    ', level=2) }}
+{{ plan.statements(transition.effects, 'python_runtime', stmts_render, literal_assignment) }}
 
 {{ plan.writeback(transition.effects) }}
 {%- endmacro %}
-{%- set hook_ns = namespace(seen=[]) -%}
-{%- set methods = namespace(items=[]) -%}
+{%- set emitted_hooks = {} -%}
+{%- set methods = [] -%}
 {%- for state in state_items -%}
 {%- for method_kind, group in [
     ('enter', state.list_on_enters(with_ids=True)),
@@ -2958,36 +2790,30 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
     ('aspect_after', state.list_on_during_aspects(aspect='after', with_ids=True)),
 ] -%}
 {%- for id_, item in group -%}
-{%- set resolved = namespace(item=item, seen=[]) -%}
-{%- for _ in range(action_ref_hop_limit) -%}
-{%- if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{%- set resolved.seen = resolved.seen + [resolved.item] -%}
-{%- set resolved.item = resolved.item.ref -%}
+{%- set resolved = plan.resolve(item) -%}
+{%- if resolved.is_abstract and resolved.func_name not in emitted_hooks -%}
+{%- set _ = emitted_hooks.update({resolved.func_name: true}) -%}
+{%- set _ = methods.append(render_abstract_hook_method(resolved)) -%}
 {%- endif -%}
-{%- endfor -%}
-{%- if resolved.item.is_abstract and resolved.item.func_name not in hook_ns.seen -%}
-{%- set hook_ns.seen = hook_ns.seen + [resolved.item.func_name] -%}
-{%- set methods.items = methods.items + [render_abstract_hook_method(resolved.item)] -%}
-{%- endif -%}
-{%- if not resolved.item.is_abstract -%}
-{%- set methods.items = methods.items + [render_action_method(state, method_kind, id_, resolved.item)] -%}
+{%- if not resolved.is_abstract -%}
+{%- set _ = methods.append(render_action_method(state, method_kind, id_, resolved)) -%}
 {%- endif -%}
 {%- endfor -%}
 {%- endfor -%}
 {%- for transition in state.init_transitions -%}
 {%- if transition.guard is not none -%}
-{%- set methods.items = methods.items + [render_init_guard_method(state, loop.index, transition)] -%}
+{%- set _ = methods.append(render_init_guard_method(state, loop.index, transition)) -%}
 {%- endif -%}
 {%- if transition.effects -%}
-{%- set methods.items = methods.items + [render_init_effect_method(state, loop.index, transition)] -%}
+{%- set _ = methods.append(render_init_effect_method(state, loop.index, transition)) -%}
 {%- endif -%}
 {%- endfor -%}
 {%- for transition in state.transitions_from -%}
 {%- if transition.guard is not none -%}
-{%- set methods.items = methods.items + [render_transition_guard_method(state, loop.index, transition)] -%}
+{%- set _ = methods.append(render_transition_guard_method(state, loop.index, transition)) -%}
 {%- endif -%}
 {%- if transition.effects -%}
-{%- set methods.items = methods.items + [render_transition_effect_method(state, loop.index, transition)] -%}
+{%- set _ = methods.append(render_transition_effect_method(state, loop.index, transition)) -%}
 {%- endif -%}
 {%- endfor -%}
 {%- endfor -%}
@@ -2998,80 +2824,74 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
     ('aspect_after', region.list_on_during_aspects(aspect="after", with_ids=True)),
 ] -%}
 {%- for id_, item in group -%}
-{%- set resolved = namespace(item=item, seen=[]) -%}
-{%- for _ in range(action_ref_hop_limit) -%}
-{%- if resolved.item.ref is not none and resolved.item not in resolved.seen -%}
-{%- set resolved.seen = resolved.seen + [resolved.item] -%}
-{%- set resolved.item = resolved.item.ref -%}
+{%- set resolved = plan.resolve(item) -%}
+{%- if resolved.is_abstract and resolved.func_name not in emitted_hooks -%}
+{%- set _ = emitted_hooks.update({resolved.func_name: true}) -%}
+{%- set _ = methods.append(render_abstract_hook_method(resolved)) -%}
 {%- endif -%}
-{%- endfor -%}
-{%- if resolved.item.is_abstract and resolved.item.func_name not in hook_ns.seen -%}
-{%- set hook_ns.seen = hook_ns.seen + [resolved.item.func_name] -%}
-{%- set methods.items = methods.items + [render_abstract_hook_method(resolved.item)] -%}
-{%- endif -%}
-{%- if not resolved.item.is_abstract -%}
-{%- set methods.items = methods.items + [render_region_action_method(region, method_kind, id_, resolved.item)] -%}
+{%- if not resolved.is_abstract -%}
+{%- set _ = methods.append(render_region_action_method(region, method_kind, id_, resolved)) -%}
 {%- endif -%}
 {%- endfor -%}
 {%- endfor -%}
 {%- for transition in region.init_transitions -%}
 {%- if transition.guard is not none -%}
-{%- set methods.items = methods.items + [render_region_init_guard_method(region, loop.index, transition)] -%}
+{%- set _ = methods.append(render_region_init_guard_method(region, loop.index, transition)) -%}
 {%- endif -%}
 {%- if transition.effects -%}
-{%- set methods.items = methods.items + [render_region_init_effect_method(region, loop.index, transition)] -%}
+{%- set _ = methods.append(render_region_init_effect_method(region, loop.index, transition)) -%}
 {%- endif -%}
 {%- endfor -%}
 {%- endfor -%}
 {%- endif -%}
 {%- for scope in scope_items -%}
 {%- set sid = loop.index0 -%}
-{%- if scope not in region_items -%}
+{%- if scope.path not in plan.region_ids -%}
 {%- set state = scope -%}
-{%- set methods.items = methods.items + [render_enter(state, sid)] -%}
+{%- set _ = methods.append(render_enter(state, sid)) -%}
 {%- if state.is_leaf_state and not (state.is_pseudo and not state.transitions_from and not state.init_transitions) -%}
-{%- set methods.items = methods.items + [render_during(state, sid)] -%}
+{%- set _ = methods.append(render_during(state, sid)) -%}
 {%- endif -%}
 {%- if state.list_on_exits(with_ids=True) -%}
-{%- set methods.items = methods.items + [render_action_run(state, sid, 'exit', 'exit', 'Run the ``exit`` actions of ``' ~ (state | state_path) ~ '``.', state.list_on_exits(with_ids=True), '_PATH[%d]' % sid)] -%}
+{%- set _ = methods.append(render_action_run(state, sid, 'exit', 'exit', 'Run the ``exit`` actions of ``' ~ (scope_names[state.path]) ~ '``.', state.list_on_exits(with_ids=True), '_PATH[%d]' % sid)) -%}
 {%- endif -%}
 {%- if state.list_on_durings(aspect='before', with_ids=True) -%}
-{%- set methods.items = methods.items + [render_action_run(state, sid, 'plain_before', 'during_before', 'Run the ``during before`` actions of ``' ~ (state | state_path) ~ '``.', state.list_on_durings(aspect='before', with_ids=True), '_PATH[%d]' % sid)] -%}
+{%- set _ = methods.append(render_action_run(state, sid, 'plain_before', 'during_before', 'Run the ``during before`` actions of ``' ~ (scope_names[state.path]) ~ '``.', state.list_on_durings(aspect='before', with_ids=True), '_PATH[%d]' % sid)) -%}
 {%- endif -%}
 {%- if state.list_on_durings(aspect='after', with_ids=True) -%}
-{%- set methods.items = methods.items + [render_action_run(state, sid, 'plain_after', 'during_after', 'Run the ``during after`` actions of ``' ~ (state | state_path) ~ '``.', state.list_on_durings(aspect='after', with_ids=True), '_PATH[%d]' % sid)] -%}
+{%- set _ = methods.append(render_action_run(state, sid, 'plain_after', 'during_after', 'Run the ``during after`` actions of ``' ~ (scope_names[state.path]) ~ '``.', state.list_on_durings(aspect='after', with_ids=True), '_PATH[%d]' % sid)) -%}
 {%- endif -%}
-{%- set methods.items = methods.items + [render_pick(state, sid, 'out'), render_enabled(state, sid, 'out')] -%}
+{%- set _ = methods.extend([render_pick(state, sid, 'out'), render_enabled(state, sid, 'out')]) -%}
 {%- endif -%}
 {%- if scope.list_on_during_aspects(aspect='after', with_ids=True) -%}
-{%- set methods.items = methods.items + [render_aspect_after(scope, sid)] -%}
+{%- set _ = methods.append(render_aspect_after(scope, sid)) -%}
 {%- endif -%}
 {%- if scope.init_transitions -%}
-{%- set methods.items = methods.items + [render_pick(scope, sid, 'init'), render_enabled(scope, sid, 'init')] -%}
+{%- set _ = methods.extend([render_pick(scope, sid, 'init'), render_enabled(scope, sid, 'init')]) -%}
 {%- endif -%}
 {%- endfor -%}
 {%- for item in tr_items -%}
-{%- set methods.items = methods.items + [render_take(item)] -%}
+{%- set _ = methods.append(render_take(item)) -%}
 {%- endfor -%}
 {%- set dsp = namespace(during=[], exit=[], plain_after=[], aspect_after=[], pick_out=[], enabled_out=[], pick_init=[], enabled_init=[], take=[]) -%}
 {%- for scope in scope_items -%}
 {%- set sid = loop.index0 -%}
-{%- set is_state = scope not in region_items -%}
-{%- set dsp.during = dsp.during + [('_during_%d' % sid) if (is_state and scope.is_leaf_state and not (scope.is_pseudo and not scope.transitions_from and not scope.init_transitions)) else 'None'] -%}
-{%- set dsp.exit = dsp.exit + [('_exit_%d' % sid) if (is_state and scope.list_on_exits(with_ids=True)) else 'None'] -%}
-{%- set dsp.plain_after = dsp.plain_after + [('_plain_after_%d' % sid) if (is_state and scope.list_on_durings(aspect='after', with_ids=True)) else 'None'] -%}
-{%- set dsp.aspect_after = dsp.aspect_after + [('_after_%d' % sid) if scope.list_on_during_aspects(aspect='after', with_ids=True) else 'None'] -%}
-{%- set dsp.pick_out = dsp.pick_out + [('_pick_out_%d' % sid) if is_state else 'None'] -%}
-{%- set dsp.enabled_out = dsp.enabled_out + [('_enabled_out_%d' % sid) if is_state else 'None'] -%}
-{%- set dsp.pick_init = dsp.pick_init + [('_pick_init_%d' % sid) if scope.init_transitions else 'None'] -%}
-{%- set dsp.enabled_init = dsp.enabled_init + [('_enabled_init_%d' % sid) if scope.init_transitions else 'None'] -%}
+{%- set is_state = scope.path not in plan.region_ids -%}
+{%- set _ = dsp.during.append(('_during_%d' % sid) if (is_state and scope.is_leaf_state and not (scope.is_pseudo and not scope.transitions_from and not scope.init_transitions)) else 'None') -%}
+{%- set _ = dsp.exit.append(('_exit_%d' % sid) if (is_state and scope.list_on_exits(with_ids=True)) else 'None') -%}
+{%- set _ = dsp.plain_after.append(('_plain_after_%d' % sid) if (is_state and scope.list_on_durings(aspect='after', with_ids=True)) else 'None') -%}
+{%- set _ = dsp.aspect_after.append(('_after_%d' % sid) if scope.list_on_during_aspects(aspect='after', with_ids=True) else 'None') -%}
+{%- set _ = dsp.pick_out.append(('_pick_out_%d' % sid) if is_state else 'None') -%}
+{%- set _ = dsp.enabled_out.append(('_enabled_out_%d' % sid) if is_state else 'None') -%}
+{%- set _ = dsp.pick_init.append(('_pick_init_%d' % sid) if scope.init_transitions else 'None') -%}
+{%- set _ = dsp.enabled_init.append(('_enabled_init_%d' % sid) if scope.init_transitions else 'None') -%}
 {%- endfor -%}
 {%- for item in tr_items -%}
-{%- set dsp.take = dsp.take + ['_take_%d' % item.tid] -%}
+{%- set _ = dsp.take.append('_take_%d' % item.tid) -%}
 {%- endfor -%}
-{%- set methods.items = methods.items + [dispatch('_DURING', dsp.during), dispatch('_EXIT', dsp.exit), dispatch('_PLAIN_AFTER', dsp.plain_after), dispatch('_ASPECT_AFTER', dsp.aspect_after), dispatch('_PICK_OUT', dsp.pick_out), dispatch('_ENABLED_OUT', dsp.enabled_out), dispatch('_PICK_INIT', dsp.pick_init), dispatch('_ENABLED_INIT', dsp.enabled_init), dispatch('_TAKE', dsp.take)] -%}
-{%- if methods.items -%}
-{{ ('\n\n' ~ (methods.items | map('trim') | join('\n\n')) ~ '\n') | indent(4) }}
+{%- set _ = methods.extend([dispatch('_DURING', dsp.during), dispatch('_EXIT', dsp.exit), dispatch('_PLAIN_AFTER', dsp.plain_after), dispatch('_ASPECT_AFTER', dsp.aspect_after), dispatch('_PICK_OUT', dsp.pick_out), dispatch('_ENABLED_OUT', dsp.enabled_out), dispatch('_PICK_INIT', dsp.pick_init), dispatch('_ENABLED_INIT', dsp.enabled_init), dispatch('_TAKE', dsp.take)]) -%}
+{%- if methods -%}
+{{ ('\n\n' ~ (methods | map('trim') | join('\n\n')) ~ '\n') | indent(4) }}
 {%- else -%}
 {{ '\n' }}
 {%- endif -%}

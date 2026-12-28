@@ -86,7 +86,7 @@ def lookup(machine_layout, state):
     return ("ranges", tuple(map(tuple, cells)), key, tuple(cuts))
 
 
-def hierarchy(machine_layout, state):
+def hierarchy(machine_layout, state, ordinary_entry):
     if state.is_pseudo:
         try:
             plan = analyze(machine_layout, state)
@@ -94,7 +94,7 @@ def hierarchy(machine_layout, state):
             # A transient row is indexed only when every candidate has a necessary key.
             return None
     else:
-        plan = find(machine_layout)
+        plan = ordinary_entry
     if plan is None or plan.source != machine_layout.ids[state.path]:
         return None
     expr = plan.key.python_expression()
@@ -134,6 +134,8 @@ def ordered_prefilter(rows):
     tables = []
     pre = []
     machine_layout = rows.l
+    ordinary_entry = None
+    entry_checked = False
     for sid, s in enumerate(machine_layout.states):
         if not (s.is_stoppable or s.is_pseudo) or len(s.transitions_from) < 6:
             continue
@@ -147,7 +149,13 @@ def ordered_prefilter(rows):
             continue
         plan = lookup(machine_layout, s)
         if not plan and not machine_layout.plan.regions:
-            plan = hierarchy(machine_layout, s)
+            # find() searches the whole machine for a unique ordinary source.
+            # Its failure applies to every such source. A pseudo state has a
+            # separate proof that depends on its own outgoing transitions.
+            if not s.is_pseudo and not entry_checked:
+                ordinary_entry = find(machine_layout)
+                entry_checked = True
+            plan = hierarchy(machine_layout, s, ordinary_entry)
         if not plan:
             continue
         pre.append("        if not initial and sid == %d:" % sid)

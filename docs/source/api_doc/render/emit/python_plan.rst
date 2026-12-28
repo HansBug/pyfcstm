@@ -10,7 +10,7 @@ ModulePlan
 -----------------------------------------------------
 
 .. autoclass:: ModulePlan
-    :members: __init__,guard_lambda,test_condition,write_set,writeback
+    :members: __init__,ancestors,abstract_actions,resolve,guard_lambda,statements,test_condition,write_set,writeback
 
 
 region\_initial\_leaves

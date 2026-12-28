@@ -402,6 +402,20 @@ def test_template_configs_keep_renderer_contract_and_ignores():
 
 
 @pytest.mark.unittest
+def test_components_ship_with_templates_but_do_not_create_outputs(tmp_path, rendered_templates):
+    for name, directory in _extract_templates(tmp_path).items():
+        components = list((directory / "components").rglob("*.j2"))
+        assert components, name
+        spec = _ignore_spec(_load_config(directory))
+        for component in components:
+            assert component.is_file() and not component.is_symlink()
+            assert spec.match_file(component.relative_to(directory).as_posix())
+        expected = {"README.md", "README_zh.md"}
+        expected.update(Path(p).stem for p in _RUNTIME_TEMPLATES[name])
+        assert {item.name for item in rendered_templates[name].iterdir()} == expected
+
+
+@pytest.mark.unittest
 @pytest.mark.parametrize("target", ["c", "c_poll", "cpp", "cpp_poll"])
 def test_native_files_end_with_a_newline(rendered_templates, target):
     # Strict C99 and C++98 consumers must be able to compile the files as emitted.

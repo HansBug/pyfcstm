@@ -6,9 +6,14 @@ from typing import List, Tuple
 from pyfcstm.render import c_kernel as kernel
 from pyfcstm.render.c_kernel import Region, _identifier_list
 
-from .action_columns import action_shapes, shrink_actions
 from .rom_tables import ATTR, SUBSCRIPT, emit_column, stages
-from .shared_actions import emit_actions, group_actions, shared
+from .shared_actions import (
+    action_shapes,
+    emit_actions,
+    group_actions,
+    shared,
+    shrink_actions,
+)
 
 
 class UnmappedColumn(ValueError):

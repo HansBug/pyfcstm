@@ -12,6 +12,18 @@ NORMALIZE
 .. autodata:: NORMALIZE
 
 
+unique
+-----------------------------------------------------
+
+.. autofunction:: unique
+
+
+first\_event
+-----------------------------------------------------
+
+.. autofunction:: first_event
+
+
 stable\_target
 -----------------------------------------------------
 
@@ -34,3 +46,9 @@ tune\_events
 -----------------------------------------------------
 
 .. autofunction:: tune_events
+
+
+dispatch\_body
+-----------------------------------------------------
+
+.. autofunction:: dispatch_body

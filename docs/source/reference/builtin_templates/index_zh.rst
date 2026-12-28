@@ -519,7 +519,7 @@ C 家族运行时
    :language: cpp
    :caption: region_cpp_poll_runtime.cpp（``cpp_poll`` 模板的驱动程序）
 
-为两个模型生成 ``c`` 运行时后，无须编译器就能查看 ``machine.h`` 中的容量、区域个数和 ``current_state_`` 函数。示例打印每个 ``STORAGE_BYTES`` 公式的固定字节数和两个乘数。预处理器会选择其中一个公式。第二个公式使用 ``long`` 乘数，避免在编译器检查数组大小之前发生 16 位 ``int`` 溢出。若数组超过目标平台的上限，请先核对紧凑布局和可用 RAM，再决定是否调整容量。
+为两个模型生成 ``c`` 运行时后，无须编译器就能查看 ``machine.h`` 中的容量、区域个数和 ``current_state_`` 函数。示例打印每个 ``STORAGE_BYTES`` 公式的固定字节数和两个乘数。头文件使用 ``long`` 乘数，避免在编译器检查数组大小之前发生 16 位 ``int`` 溢出。若数组超过目标平台的上限，请先核对紧凑布局和可用 RAM，再决定是否调整容量。
 
 .. code-block:: console
 
@@ -529,35 +529,27 @@ C 家族运行时
 .. testcode::
 
    import re
-   from pathlib import Path
 
-   macro = re.compile(
-       r"^#define \w+_MACHINE_(ARENA_CAPACITY|TRAIL_CAPACITY|"
-       r"STORAGE_BYTES|REGION_COUNT) (.+)$", re.M
-   )
+   macro = re.compile(r"#define .*_(ARENA_CAPACITY|TRAIL_CAPACITY|STORAGE_BYTES|REGION_COUNT) ")
    for path in ("out_c/machine.h", "out_plain_c/machine.h"):
-       text = Path(path).read_text(encoding="utf-8")
-       print(path)
-       for name, formula in macro.findall(text):
-           print(name, *re.findall(r"\b[0-9]+L?\b", formula))
-       print("declares current_state_ functions:", "current_state_" in text)
+       text = open(path).read()
+       for line in text.splitlines():
+           if macro.match(line):
+               print(path + ":" + line)
+       print(path, "declares current_state_ functions:", "current_state_" in text)
 
 .. testoutput::
 
-   out_c/machine.h
-   ARENA_CAPACITY 108
-   TRAIL_CAPACITY 52
-   STORAGE_BYTES 944 108 32
-   STORAGE_BYTES 944 108L 32L
-   REGION_COUNT 2
-   declares current_state_ functions: False
-   out_plain_c/machine.h
-   ARENA_CAPACITY 8
-   TRAIL_CAPACITY 4
-   STORAGE_BYTES 848 68 32
-   STORAGE_BYTES 848 68L 32L
-   REGION_COUNT 0
-   declares current_state_ functions: True
+   out_c/machine.h:#define CONTROLLER_MACHINE_ARENA_CAPACITY 108
+   out_c/machine.h:#define CONTROLLER_MACHINE_TRAIL_CAPACITY 52
+   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108L + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32L)
+   out_c/machine.h:#define CONTROLLER_MACHINE_REGION_COUNT 2
+   out_c/machine.h declares current_state_ functions: False
+   out_plain_c/machine.h:#define PLAIN_MACHINE_ARENA_CAPACITY 8
+   out_plain_c/machine.h:#define PLAIN_MACHINE_TRAIL_CAPACITY 4
+   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68L + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32L)
+   out_plain_c/machine.h:#define PLAIN_MACHINE_REGION_COUNT 0
+   out_plain_c/machine.h declares current_state_ functions: True
 
 编译并运行驱动程序需要 C 和 C++ 编译器，所以下面的命令不在文档检查里运行。它们生成每个模板、编译上面为它列出的驱动程序并运行；命令之后的输出是这个版本的一次真实运行记录，而 C 家族运行时与仿真器是否一致，由模板测试检查。
 
@@ -732,15 +724,7 @@ C 家族运行时
 目标配置说明
 ------------
 
-``c``\ 、\ ``c_poll``\ 、\ ``cpp`` 和 ``cpp_poll`` 的两种存储布局都使用有符号 64 位整数。
-整数中间结果也要在这个范围内。例如，即便只输出平方是否为正，计算 ``3037000500`` 的平方时
-也可能越界。Python 整数可以精确表示这个乘积。
-
-在双精度浮点数符合 binary64 的目标上，直接比较 ``int`` 输入值 ``9007199254740993`` 与
-``9007199254740992.0``\ ，交换两边的顺序也能正确判断大小。用条件表达式选中这个整数后
-再比较，结果相同。如果先写入 ``float`` 变量，按最接近值舍入后，两边都会是
-``9007199254740992.0``\ 。请先用整数计数值判断阈值，再换算成显示单位。
-详见 `混合比较 <https://github.com/HansBug/pyfcstm/issues/636>`_。
+C 家族模板在默认配置中使用固定宽度生成整数存储。因此数值部署警告适用于 ``c``、``c_poll``、``cpp`` 和 ``cpp_poll`` 目标。不要把它表述成 Python 生成运行时也有同样的固定宽度整数承载风险。
 
 C++ 模板按设计复用 C 核心。``cpp`` 复用 C99 核心；``cpp_poll`` 复用 C 轮询核心。它们的 C++ 价值是包装层集成面，不是另一套执行语义实现。
 

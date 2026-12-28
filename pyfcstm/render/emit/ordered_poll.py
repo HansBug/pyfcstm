@@ -10,7 +10,7 @@ from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import iter_action_items
 
 from .classify import can_raise
-from .indexed import require
+from .layout import require
 from .sequential_rows import Rows
 
 
@@ -21,7 +21,7 @@ def allowed(machine_layout, guarded=False):
         and not machine_layout.aspects,
         "poll needs an acyclic sequential tree",
     )
-    from .expansion_bounds import shallow_dispatch
+    from .layout import shallow_dispatch
 
     wide = shallow_dispatch(machine_layout)
     require(

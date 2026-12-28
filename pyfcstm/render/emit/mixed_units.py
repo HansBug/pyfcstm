@@ -11,9 +11,10 @@ from pyfcstm.model import Boolean
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
 
-from .action_fields import FIELD, may_fail
 from .bounded import helpers
-from .indexed import guard_body, require
+from .classify import FIELD, may_fail
+from .indexed import guard_body
+from .layout import require
 from .ordered import shared_actions
 from .uniform import RegionRows, factor
 
@@ -42,7 +43,7 @@ class Groups:
         )
         self.join = None
         if machine_layout.native_proof and owner.transitions_from:
-            from .supervisor import Join
+            from .region_exit import Join
 
             require(len(machine_layout.root.init_transitions) == 1, "conditional root")
             self.join = Join(self)
@@ -204,7 +205,7 @@ class Groups:
             < min(1000, machine_layout.plan.arena_capacity),
             "shared traversal budget",
         )
-        from .inline_local import Commit
+        from .live_stages import Commit
 
         self.writer = Commit(self)
         self.replay = bool(
@@ -309,7 +310,7 @@ class Groups:
 
     def row(self, i, r, s):
         if self.needs_value:
-            from .local_decision import local_row
+            from .projected_exit import local_row
 
             return local_row(self, i, r, s)
         initial = s is r or not (s.is_stoppable or s.is_pseudo)

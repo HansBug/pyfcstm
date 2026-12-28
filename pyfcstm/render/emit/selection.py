@@ -35,11 +35,11 @@ class Selection:
 def _regional_candidates(layout, compact, events):
     from .conditional_errors import lower as checked_rows
     from .forest import lower_forest
-    from .gated import lower as guarded_entry
     from .local_graph import lower as local_graph
     from .local_rows import BranchRows
     from .mixed_units import lower as local_groups
     from .ordered import lower_group
+    from .owner_modes import lower as guarded_entry
     from .owner_modes import lower_modes
     from .rack_units import lower as nested_groups
     from .regional_dispatch import lower as regional
@@ -89,8 +89,8 @@ def choose(layout, poll, compact):
     A model whose search cannot be bounded retains the standard capacity,
     loop and depth checks even if compact storage was requested.
     """
-    from .checkpoint_search import plan_search
     from .indexed import lower
+    from .transaction import plan_search
 
     rejected = []
     try:

@@ -451,13 +451,15 @@ def copy_templates_with_windows_symlink_text_stubs(
         src_dir = templates_dir / name
         dst_dir = source_root / name
         dst_dir.mkdir(parents=True)
-        for item in src_dir.iterdir():
+        for item in src_dir.rglob("*"):
             if item.is_file() or item.is_symlink():
+                dest = dst_dir / item.relative_to(src_dir)
+                dest.parent.mkdir(exist_ok=True, parents=True)
                 if item.is_symlink():
                     target = Path(os.readlink(str(item))).as_posix()
-                    (dst_dir / item.name).write_text(target + "\n", encoding="utf-8")
+                    dest.write_text(target + "\n", encoding="utf-8")
                 else:
-                    (dst_dir / item.name).write_bytes(item.read_bytes())
+                    dest.write_bytes(item.read_bytes())
 
 
 def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
@@ -486,6 +488,11 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
         )
 
         package_templates(str(source_root), str(output_dir), verbose=False)
+
+        for component in (source_root / "c" / "components").glob("*.j2"):
+            for target in ("c_poll", "cpp", "cpp_poll"):
+                _, payload = zip_payload(output_dir, target, "components/" + component.name)
+                assert payload == component.read_bytes()
 
         _, cpp_c_payload = zip_payload(output_dir, "cpp", "machine.c.j2")
         _, cpp_h_payload = zip_payload(output_dir, "cpp", "machine.h.j2")

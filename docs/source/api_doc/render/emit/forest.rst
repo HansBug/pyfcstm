@@ -50,6 +50,13 @@ RegionTraversal
     :members: flush,visit
 
 
+Local
+-----------------------------------------------------
+
+.. autoclass:: Local
+    :members: __init__,commit,leaf_group,compile,visit,flush
+
+
 unconditional
 -----------------------------------------------------
 

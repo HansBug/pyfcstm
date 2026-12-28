@@ -8,7 +8,8 @@ from pyfcstm.render.c_kernel import iter_action_items
 
 from .classify import can_raise
 from .forest import unconditional
-from .indexed import LITERAL, guard_body, require
+from .indexed import LITERAL, guard_body
+from .layout import require
 from .local_graph import BranchGraph
 
 

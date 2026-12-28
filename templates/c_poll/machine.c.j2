@@ -37,7 +37,7 @@
 #endif
 
 #if defined(PYFCSTM_GENERATED_STATIC_DIAGNOSTICS)
-{{ static_diagnostics(plan) }}
+{% include 'components/diagnostics.c.j2' %}
 #define PYFCSTM_GENERATED_VSNPRINTF _{{ M }}_write_diagnostic
 #elif defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1900)
 #define PYFCSTM_GENERATED_VSNPRINTF _vsnprintf
@@ -69,83 +69,8 @@ typedef struct _{{ M }}EventSet {
     unsigned long evaluated_bitset[{{ plan.words }}];
 } _{{ M }}EventSet;
 
-{{ plan.engine_types }}
-{% if plan.compact and plan.storage.slots and not plan.storage.exit_workspace %}
-typedef struct _{{ M }}Trial { _{{ M }}Ctx ctx; } _{{ M }}Trial;
-{% endif %}
-/* Private data for the selected control flow. */
-typedef struct _{{ M }}Priv {
-    _{{ M }}Ctx ctx;
-{% if plan.storage.snapshot %}    _{{ M }}Ctx snapshot;
-{% endif %}    {{ M }}Parameters parameters;
-    {{ M }}Inputs last_inputs;
-    const {{ M }}Inputs *active_inputs;
-    {{ M }}InputProvider input_provider;
-    void *input_user_data;
-    const {{ M }}Hooks *hooks;
-    void *hook_user_data;
-    {{ M }}Vars *active_vars;
-{% if plan.storage.outer %}    const _{{ M }}Outer *outer;
-{% endif %}{% for key in plan.storage.flags %}    int {{ key }};
-{% endfor %}    char last_error[{{ plan.storage.error_bytes }}];
-{% if not plan.compact %}    _{{ M }}Node arena[{{ MM }}_ARENA_CAPACITY];
-    int work[{{ MM }}_ARENA_CAPACITY];
-    _{{ M }}TrailEntry trail[{{ MM }}_TRAIL_CAPACITY];
-{% elif plan.storage.exit_workspace %}    {{ M }}Vars exit_view;
-{% elif plan.storage.slots %}    _{{ M }}Trial arena[{{ plan.storage.slots }}];
-    int work[{{ plan.storage.slots }}];
-{% endif %}    _{{ M }}EventSet events;
-{% if polling %}    const {{ M }}EventChecks *event_checks;
-    void *event_check_user_data;
-    int event_checks_mounted;
-{% endif %}} _{{ M }}Priv;
-
-typedef char _{{ M }}PrivFits[(sizeof(_{{ M }}Priv) <= {{ MM }}_STORAGE_BYTES) ? 1 : -1];
-
-static _{{ M }}Priv *_{{ M }}_priv({{ M }} *machine)
-{
-    return (_{{ M }}Priv *)(void *)machine->_private;
-}
-
-static PYFCSTM_GENERATED_UNUSED const _{{ M }}Priv *_{{ M }}_priv_const(const {{ M }} *machine)
-{
-    return (const _{{ M }}Priv *)(const void *)machine->_private;
-}
-
-static {{ M }} *_{{ M }}_pub(_{{ M }}Priv *p)
-{
-    return ({{ M }} *)(void *)((char *)(void *)p - offsetof({{ M }}, _private));
-}
-
-
-{% if plan.embed_source %}/* Embedded canonical model export for diagnostics and README cross-reference. */{% else %}/* Model export disabled by the template configuration. */{% endif %}
-{% set dsl_source = (model.to_ast_node() | string) if plan.embed_source else '' %}
-{% macro canonical_text(dsl_source) %}static const char *_{{ M }}_dsl_source =
-{% if dsl_source -%}
-{% for line in dsl_source.splitlines(True) -%}
-{{ '    ' }}{{ plan.source_literal(line) }}{% if loop.last %};{% endif %}
-{% endfor -%}
-{% else %}
-    "";
-{% endif -%}
-
-{% endmacro %}
-{% if not dsl_source.isascii() %}
-/* UTF-8 bytes avoid surrogate escapes and compiler-dependent character sets. */
-static const unsigned char _{{ M }}_dsl_source[] = {
-{{ utf8_rows(dsl_source) }}
-};
-{% elif dsl_source | length >= 4095 %}
-#if ('A' == 65) && ('0' == 48) && ('\n' == 10) && (' ' == 32)
-static const char _{{ M }}_dsl_source[] = {
-{{ utf8_rows(dsl_source) }}
-};
-#else
-{{ canonical_text(dsl_source) }}
-#endif
-{% else %}
-{{ canonical_text(dsl_source) }}
-{% endif %}
+{% import 'components/storage.j2' as storage %}
+{{ storage.private_state(M, MM, plan, polling) }}
 /* Error helpers used by the public API wrappers. */
 static PYFCSTM_GENERATED_UNUSED void _{{ M }}_format_error_text(char *buffer, size_t buffer_size, const char *fmt, ...)
 {
@@ -206,8 +131,6 @@ static const {{ M }}Vars *_{{ M }}_active_vars_const(const {{ M }} *machine)
  * Callers guarantee a non-zero divisor: the emitter writes a zero check ahead
  * of every expression that contains `/` or `%`.
  */
-{{ render_c_mixed_comparison(M) }}
-
 static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 _{{ M }}_floormod_i64(
     PYFCSTM_GENERATED_INT64 dividend,
     PYFCSTM_GENERATED_INT64 divisor)
@@ -288,8 +211,7 @@ static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 _{{ M }}_ipow_i64(
     return (PYFCSTM_GENERATED_INT64) accumulator;
 }
 
-{% if plan.numeric_helpers %}{{ plan.numeric_helpers }}
-{% endif %}/* Reset persistent variables to the DSL `def ... = ...;` defaults. */
+/* Reset persistent variables to the DSL `def ... = ...;` defaults. */
 static int _{{ M }}_reset_vars(
     {{ M }} *machine,
     {{ M }}Vars *scope,
@@ -483,20 +405,9 @@ static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_active(_{{ M }}Priv *p, const
 }
 
 {% endif %}
-{{ plan.configuration() }}
-{{ plan.modulo }}
-{{ plan.table_types }}
-{{ plan.tables }}
-{% if plan.default_engine %}
-{{ plan.toggle }}
-{{ plan.engine }}
-#else
-{{ plan.default_engine }}
-#endif
-{% else %}
-{{ plan.engine }}
-{% endif %}
-{{ plan.bridge }}
+{% set dsl_source = (model.to_ast_node() | string) if plan.embed_source else '' %}
+{% include 'components/model.c.j2' %}
+
 #if !defined(PYFCSTM_GENERATED_NO_HEAP)
 {{ M }} *{{ M }}_create_uninitialized(void)
 {

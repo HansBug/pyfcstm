@@ -1,10 +1,39 @@
-"""Keep trial mutation and undo only for values consumed by initial guards."""
+"""Identify definite writes and defer candidate stores until acceptance."""
 
 from pyfcstm.dsl import EXIT_STATE
 
-from .action_fields import ASSIGN, FIELD
-from .dense import STORE
-from .indexed import guard_body, require
+from .arrays import STORE
+from .classify import ASSIGN, FIELD
+from .indexed import guard_body
+from .layout import require
+
+
+def commits(state, initial, remaining=14):
+    """Some unconditional child always reaches a committed leaf or termination.
+
+    Applies only inside the finite, non-throwing trial-tree path. The guard on
+    the caller's edge has already succeeded. Earlier siblings retain priority.
+    """
+    if remaining <= 0:
+        return False
+    choices = state.init_transitions if initial else state.transitions_from
+    for transition in choices:
+        if transition.guard is not None or transition.event is not None:
+            continue
+        entering = transition.to_state is not EXIT_STATE
+        if entering:
+            target = (state if initial else state.parent).substates[transition.to_state]
+        else:
+            if initial:
+                return False
+            if state.parent is None or state.parent.parent is None:
+                return True
+            target = state.parent
+        if target.is_stoppable or commits(
+            target, entering and not target.is_pseudo, remaining - 1
+        ):
+            return True
+    return False
 
 
 def attempt(row, d, target, blocks):

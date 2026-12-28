@@ -81,6 +81,15 @@ A template directory is consumed by `pyfcstm.render.StateMachineCodeRenderer` wi
 
 The core rendering call currently renders templates as `tp.render(model=model)`. Template authors must not assume additional context variables unless they are added deliberately to the renderer and documented here, in template-level README files, and in tests.
 
+### Entry files and components
+
+Keep one entry file per output, such as `machine.c.j2`. Group reusable macros and fragments by responsibility under the same template's `components/`. Add `'/components/'` to `ignores` in `config.yaml`. This rule controls the output list only. Components ship in the archive. Existing templates can keep their directories and ignore rules.
+
+- Reference UTF-8 components from the template root with `{% include 'components/model.c.j2' %}`. Set shared variables in the entry. Assignments in an included template stay local.
+- For explicit inputs or repeated calls, use `{% import 'components/storage.j2' as storage %}` and call `storage.capacities(model, plan, polling)`. Keep model state out of the imported module's top level.
+- The four native targets share `c/components/`. For a new shared file, update the repository links and the reuse map in `tools/package_templates.py`, then run `make template_packaging_check`. Each archive must contain the file contents so it can be extracted and used independently.
+- In Python, `components/cycle.py.j2` composes candidate tables and callbacks. `components/leaves.py.j2` handles stable branches. Test the actual output directory and runtime behavior.
+
 ## `config.yaml` contract
 
 `config.yaml` is the renderer configuration file for a template. Its known top-level keys are defined by `pyfcstm/render/render.py`, `pyfcstm/render/env.py`, `pyfcstm/render/expr.py`, `pyfcstm/render/statement.py`, and `pyfcstm/render/func.py`.
@@ -107,7 +116,7 @@ All five templates import generation helpers from `pyfcstm.render.emit` through 
 
 - `embed_dsl_source` defaults to `true`. Setting it to `false` drops the canonical export and related documentation. The accessor remains and yields an empty string. Identifiers and diagnostics remain visible.
 - `compact_storage` defaults to `false` in the four native targets. Setting it to `true` permits reducing the instance workspace when search bounds are known. Otherwise the ordinary layout remains. Use YAML booleans. Python does not read this setting.
-- Use ordinary storage for compiled simulation and transition observation. Regenerate matching headers and sources and rebuild all users after changing layouts. Refresh assets with `make tpl`, then run `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/test_numeric_operands.py test/template/python/test_transaction.py`. See the full semantic and toolchain commands below.
+- Use ordinary storage for compiled simulation and transition observation. Regenerate matching headers and sources and rebuild all users after changing layouts. Refresh assets with `make tpl`, then run `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`. See the full semantic and toolchain commands below.
 
 ### Declaring model features
 
@@ -246,7 +255,7 @@ The four C-family templates (`c`, `c_poll`, `cpp`, `cpp_poll`) declare `features
 | A closed loop through pseudo states ended in a Delta cycle | The cycle fails with a `suspected loop` error | Add an exit, a terminating guard or separate the events |
 | Internal layout of generated `machine.c` | Specialized per model by `pyfcstm/render/emit/`, `c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
 
-Mixed integer and floating-point comparisons preserve the integer operand beyond the exact-integer range of a binary64 value. Recheck guards near 2⁵³ when migrating older generated code.
+The behavior of models without regions is unchanged apart from these rows.
 
 ## Source context contract
 

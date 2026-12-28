@@ -593,7 +593,7 @@ ${observe}    if (${effect} != 0) {
                 }
                 st.frames[index].plain_before_pending = 0;
             }
-        } else if (stack >= 0 && c->regions[stack].plain_before_pending) {
+        } else if (c->regions[stack].plain_before_pending) {
             if (@P@run_action(m, c, @P@plain_before[@P@regions_info[stack].owner]) != 0) {
                 return -1;
             }
@@ -605,7 +605,7 @@ ${observe}    if (${effect} != 0) {
     }
     if (index >= 0) {
         st.frames[index].mode = @MM@_K_ACTIVE;
-    } else if (stack >= 0) {
+    } else {
         c->regions[stack].region_mode = @MM@_K_ACTIVE;
     }
     return 0;
@@ -661,7 +661,7 @@ ${observe}    if (@P@run_action(m, c, @P@states[source].exit) != 0) {
                 }
                 p->plain_before_pending = 0;
             }
-        } else if (stack >= 0 && c->regions[stack].plain_before_pending) {
+        } else if (c->regions[stack].plain_before_pending) {
             if (@P@run_action(m, c, @P@plain_before[@P@regions_info[stack].owner]) != 0) {
                 return -1;
             }

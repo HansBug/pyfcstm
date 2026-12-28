@@ -2417,55 +2417,11 @@ class {{ machine_class_name(model) }}:
         self._last_inputs = committed_inputs
         return None
 
-{% if plan.flat_owner is not none %}    def _advance_leaves(self, events):
-        """Share unchanged branches, publish replacements after all actions succeed."""
-        if (
-            not self._entered_root
-            or not self._stack
-            or self._DFS_STRUCTURAL_DEPTH_LIMIT != 64
-            or self._DFS_STEP_LIMIT != 1000
-        ):
-            return False
-        owner = self._stack[-1]
-        if (
-            owner.state != {{ plan.flat_owner }}
-            or owner.mode != _ACTIVE
-            or not owner.branches
-            or any(
-                len(b.stack) != 2 or b.stack[1].mode != _ACTIVE for b in owner.branches
-            )
-        ):
-            return False
-        self._last_cycle_was_delta = False
-        active = set(events) if events else ()
-        values = self._vars.copy()
-        branches = list(owner.branches)
-        during = self._DURING
-        take = self._TAKE
-        options = self._ORDINARY
-        for index, branch in enumerate(branches):
-            frames = branch.stack
-            source = frames[1].state
-            for guard, tid, _ in options[source]:
-                if guard is None or guard(self, values, active):
-                    break
-            else:
-                during[source](self, values, False)
-                continue
-            local = list(frames)
-            take[tid](self, local, values, False)
-            local[1].mode = _ACTIVE
-            branches[index] = _Branch(branch.region, local)
-        stack = list(self._stack)
-        stack[-1] = _Frame(owner.state, _ACTIVE, False, branches)
-        self._stack = self._root_stack = stack
-        self._vars = values
-        self.cycle_count += 1
-        return True
+{% if plan.rows %}{% include 'components/cycle.py.j2' %}
 
-{% endif %}{% if plan.program %}{{ plan.program.rstrip() }}
+{% elif plan.leaves %}{% include 'components/leaves.py.j2' %}
 
-{% endif %}    def {{ '_checked_cycle' if plan.program else '_cycle' }}(self, events=None):{% raw %}
+{% endif %}    def {{ '_checked_cycle' if plan.rows or plan.leaves else '_cycle' }}(self, events=None):{% raw %}
         """
         Advance the state machine by one cycle.
 

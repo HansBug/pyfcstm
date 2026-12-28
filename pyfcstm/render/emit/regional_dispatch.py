@@ -13,14 +13,15 @@ from pyfcstm.model import Boolean
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
 
-from .action_fields import FIELD, may_fail
 from .bounded import helpers
-from .indexed import LITERAL, guard_body, require
+from .classify import FIELD, may_fail
+from .indexed import LITERAL, guard_body
+from .layout import require
 from .local_graph import BranchGraph
 from .mixed_units import cycle_wrapper
 from .ordered import shared_actions
+from .owner_modes import gates
 from .projected_exit import emit_last, incident_conditions, pure_start, scalar_fields
-from .transient_gate import gates
 from .uniform import MEMBER, REAL, interleave, normal, portable
 
 

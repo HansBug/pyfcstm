@@ -6,6 +6,18 @@ pyfcstm.render.emit.projected\_exit
 .. automodule:: pyfcstm.render.emit.projected_exit
 
 
+projected
+-----------------------------------------------------
+
+.. autofunction:: projected
+
+
+local\_row
+-----------------------------------------------------
+
+.. autofunction:: local_row
+
+
 scalar\_fields
 -----------------------------------------------------
 

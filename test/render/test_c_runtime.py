@@ -207,9 +207,7 @@ class TestCRuntimeRendering:
         # protected by the guard rather than replaced by the placeholder.
         assert "if ((scope->offset) < 0)" in body
         assert "negative shift count" in body
-        shift = "_RootMachine_shift_left(1, scope->offset)"
-        assert body.index("negative shift count") < body.index(shift)
-        assert "((1) << (scope->offset))" not in body
+        assert "((1) << (scope->offset))" in body
 
     def test_round_is_emitted_as_nearbyint_for_ties_to_even_and_positive_zero(self):
         statements = parse_with_grammar_entry(
@@ -458,22 +456,3 @@ def test_integral_function_of_a_float_checks_nan_and_range_before_the_cast(func,
         "outside signed 64-bit range"
     )
     assert "((PYFCSTM_GENERATED_INT64) %s)" % rounded in body
-
-
-@pytest.mark.unittest
-@pytest.mark.parametrize("operator", ["+", "-", "*", "/"])
-def test_float_intermediates_round_before_a_parent_operation(operator):
-    # An x87 register can hold 1e308 * 10 without overflow until the cast.
-    # Pin the boundary even on CI machines that only use binary64 registers.
-    body = _action_body("r = (a %s b) - a;" % operator,
-                        {"a": "float", "b": "float", "r": "float"})
-    left = "((double)(scope->a))" if operator == "/" else "(scope->a)"
-    assert "((double)(%s %s (scope->b)))" % (left, operator) in body
-
-
-@pytest.mark.unittest
-def test_negated_hex_literal_has_signed_decimal_semantics():
-    # AVR C gives the hexadecimal token 0x8000 type unsigned int. A decimal
-    # spelling ensures that negation produces -32768 on that target as well.
-    hex_body = _action_body("n = -0x8000;", {"n": "int"})
-    assert hex_body == _action_body("n = -32768;", {"n": "int"})

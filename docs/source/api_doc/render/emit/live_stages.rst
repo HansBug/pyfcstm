@@ -13,6 +13,25 @@ Stages
     :members: __init__,stage,commit,compile_rows
 
 
+Commit
+-----------------------------------------------------
+
+.. autoclass:: Commit
+    :members: __init__,during,apply
+
+
+extra\_scopes
+-----------------------------------------------------
+
+.. autofunction:: extra_scopes
+
+
+leaf\_actions
+-----------------------------------------------------
+
+.. autofunction:: leaf_actions
+
+
 eligible
 -----------------------------------------------------
 

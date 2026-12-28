@@ -466,10 +466,6 @@ print('builtin_python_template_ok')
 
     def run_all_tests(self, test_dsl_file=None, template_dir=None):
         """Run all tests"""
-        if test_dsl_file and not Path(test_dsl_file).is_file():
-            raise FileNotFoundError(test_dsl_file)
-        if template_dir and not Path(template_dir).is_dir():
-            raise NotADirectoryError(template_dir)
         print(f"\n{'='*60}")
         print(f"Testing CLI: {self.cli_path}")
         print(f"{'='*60}\n")
@@ -482,10 +478,10 @@ print('builtin_python_template_ok')
             ('Error handling', self.test_error_handling),
         ]
 
-        if test_dsl_file:
+        if test_dsl_file and os.path.exists(test_dsl_file):
             tests.append(('PlantUML generation', lambda: self.test_plantuml_generation(test_dsl_file)))
 
-            if template_dir:
+            if template_dir and os.path.exists(template_dir):
                 tests.append(('Code generation', lambda: self.test_code_generation(test_dsl_file, template_dir)))
 
             # Add simulate command tests

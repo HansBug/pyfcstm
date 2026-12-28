@@ -1,21 +1,49 @@
-"""Specialize the original transition loop on each small orthogonal branch.
-
-The paths are not expanded. A possible last regional exit is executed against
-live variables with an undo record. If the owner has no valid continuation,
-restore the record and resume scanning the original outgoing transitions.
-"""
+"""Plan local trials with rollback of touched fields and region state."""
 
 from collections import defaultdict
 
 from pyfcstm.dsl import EXIT_STATE
+from pyfcstm.model.model import IfBlock, Operation
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
+from pyfcstm.utils import to_c_identifier
 
-from .action_fields import FIELD
 from .bounded import helpers
-from .indexed import guard_body, require
-from .layout import Unsupported
+from .classify import FIELD
+from .indexed import guard_body
+from .layout import Unsupported, require
 from .uniform import RegionRows, factor
+
+
+def touched(ops):
+    for op in ops:
+        if isinstance(op, IfBlock):
+            for branch in op.branches:
+                yield from touched(branch.statements)
+        else:
+            require(isinstance(op, Operation), "unrecognized exit action")
+            yield op.var_name
+
+
+def undo(rows, s, t):
+    machine_layout = rows.l
+    ops = [*rows.groups[s.path, "exit"], t.effects]
+    # A block-local temporary expires at the closing brace. Only fields of
+    # the machine survive to the next candidate and need an undo record.
+    persistent = machine_layout.model.persistent_variables
+    fields = sorted(
+        {name for block in ops for name in touched(block) if name in persistent}
+    )
+    require(len(fields) <= 16, "local exit record")
+    load = []
+    restore = []
+    rows.peak_undo = max(rows.peak_undo, len(fields))
+    for i, field in enumerate(fields):
+        kind = "@M@Int" if persistent[field].type == "int" else "double"
+        dest = "fcx->ctx.vars." + to_c_identifier(field)
+        load.append(f"{kind} old_value_{i} = {dest};")
+        restore.append(f"{dest} = old_value_{i};")
+    return load, restore
 
 
 class BranchRows:
@@ -44,7 +72,7 @@ class BranchRows:
             # supported() declines models with conditional or multiple owners.
             require(len(machine_layout.plan.regions) <= 256, "complex group work")
             # Entry guards require group rollback. A pure join may also use a single gate.
-            from .gated import shape
+            from .owner_modes import shape
 
             try:
                 self.owner, self.done = shape(machine_layout, poll)
@@ -148,12 +176,11 @@ class BranchRows:
 
     def trial(self, d, s, t, i):
         self.put(d, "if (remaining == 1) {")
-        from .rollback_fields import undo
 
         load, restore = undo(self, s, t)
         for line in load:
             self.put(d + 1, line)
-        from .parent_events import emit
+        from .region_exit import emit
 
         emit(self, d + 1)
         self.run(d + 1, s, "exit")
@@ -205,7 +232,7 @@ class BranchRows:
 
     def compile(self, events):
         if self.modes:
-            from .mode_rows import compile_modes
+            from .owner_modes import compile_modes
 
             return compile_modes(self)
         machine_layout = self.l

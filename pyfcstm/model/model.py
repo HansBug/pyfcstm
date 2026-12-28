@@ -70,7 +70,7 @@ from .imports import (
     assemble_state_machine_imports,
     _get_trusted_generated_combo_transition_metadata,
     _is_trusted_generated_combo_pseudo_node,
-    _mark_generated_combo_pseudo_nodes,
+    _mark_generated_combo_pseudo_node,
     _mark_generated_combo_transition_node,
 )
 from .plantuml import (
@@ -2867,14 +2867,9 @@ class State(AstExportable, PlantUMLExportable):
             during_aspects=[item.to_ast_node() for item in self.on_during_aspects],
             is_pseudo=bool(self.is_pseudo),
         )
-        _mark_generated_combo_pseudo_nodes(
-            node,
-            (
-                child
-                for state, child in zip(self.substates.values(), substate_nodes)
-                if state.is_pseudo and state.is_combo_relay
-            ),
-        )
+        for substate, substate_node in zip(self.substates.values(), substate_nodes):
+            if substate.is_pseudo and substate.is_combo_relay:
+                _mark_generated_combo_pseudo_node(substate_node, node)
         return node
 
     def to_plantuml(

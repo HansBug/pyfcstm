@@ -57,6 +57,7 @@ PathRule = Tuple[Tuple[str, ...], Tuple[str, ...], str]
 
 _PATH_RULES = (  # type: Tuple[PathRule, ...]
     (("templates/python/**",), ("python",), "path:{path}"),
+    (("templates/c/components/**",), ("c", "c_poll", "cpp", "cpp_poll"), "path:{path}"),
     (("templates/c/**",), ("c", "cpp"), "path:{path}"),
     (("templates/c_poll/**",), ("c_poll", "cpp_poll"), "path:{path}"),
     (("templates/cpp/**",), ("cpp",), "path:{path}"),
@@ -109,7 +110,6 @@ _PATH_RULES = (  # type: Tuple[PathRule, ...]
             "test/template/test_template_structure.py",
             "test/template/test_template_options.py",
             "test/template/test_generated_transactions.py",
-            "test/template/test_numeric_operands.py",
             "test/template/test_ordered_dispatch.py",
             "test/template/test_c_family_helper_scope.py",
             "test/template/test_cpp_wrapper_harness_guard.py",
@@ -860,6 +860,7 @@ def _run_self_check_cases() -> None:
         ("pyfcstm/render/func.py", dynamic),
         ("pyfcstm/render/emit/layout.py", dynamic),
         ("pyfcstm/render/emit/python_plan.py", dynamic),
+        ("templates/c/components/storage.j2", c_family),
         ("pyfcstm/render/c_runtime.py", c_family),
         ("pyfcstm/render/c_kernel_engine.py", c_family),
         ("test/simulate/compiled/test_cycle.py", ["c"]),
@@ -891,7 +892,6 @@ def _run_self_check_cases() -> None:
         ("test/template/test_template_structure.py", ["template_core"]),
         ("test/template/test_template_options.py", ["template_core"]),
         ("test/template/test_generated_transactions.py", ["template_core"]),
-        ("test/template/test_numeric_operands.py", ["template_core"]),
         ("test/template/test_ordered_dispatch.py", ["template_core"]),
         ("test/testings/template_options.py", dynamic),
         ("test/testings/native_toolchain_alignment/harness_templates/configuration.j2", c_family),

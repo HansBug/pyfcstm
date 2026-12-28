@@ -88,12 +88,71 @@ Understand file mapping
      - Read by the renderer and not copied to output.
      - Keep generator configuration out of generated user files.
    * - Ignored path
-     - Excluded from rendering and copying.
+     - Excluded from the list of files to render or copy.
      - ``ignores: ['README.md']`` keeps a maintainer README out of output.
 
 The renderer always adds ``.git`` to the input-template ignore list. That does
 not protect the output directory from ``--clear``; clearing is an output-side
 operation.
+
+Share fragments across output files
+-----------------------------------
+
+The summary can share a state list with another output. Give each output an
+entry file, then put the list and a path formatting macro inside the same
+template project.
+
+.. code-block:: text
+
+   my_template/
+   ├── config.yaml
+   ├── machine_summary.txt.j2
+   ├── static_note.txt
+   └── components/
+       ├── names.j2
+       └── states.txt.j2
+
+Add ``'/components/'`` to ``ignores`` in ``config.yaml``. Keep any existing
+patterns. The renderer writes the entry files and copies the static assets.
+Components remain available to Jinja without creating output files.
+
+.. code-block:: yaml
+
+   ignores:
+     - '/components/'
+
+Save these three files as UTF-8. Use paths relative to the template root with
+``/`` separators, including inside nested components.
+
+.. code-block:: jinja
+   :caption: machine_summary.txt.j2
+
+   Machine: {{ model.root_state.name }}
+   States:
+   {% include 'components/states.txt.j2' %}
+
+.. code-block:: jinja
+   :caption: components/states.txt.j2
+
+   {% import 'components/names.j2' as names -%}
+   {% for state in model.walk_states() -%}
+   - {{ names.path(state) }}
+   {% endfor -%}
+
+.. code-block:: jinja
+   :caption: components/names.j2
+
+   {% macro path(state) %}{{ state.path | join('.') }}{% endmacro %}
+
+Repeat the generation command above. The output still contains only
+``machine_summary.txt`` and ``static_note.txt``. An ``include`` sees the caller's
+``model`` by default. The macro receives a state explicitly so it can be
+reused across models. Set shared variables in the entry file. Assignments
+in an included file do not propagate back to the caller.
+
+``components`` is a convention. Existing templates need no migration. Without
+the ignore rule, files there retain their usual rendering or copying behavior.
+Include the component directory when distributing the template.
 
 Add expression and statement styles
 -----------------------------------

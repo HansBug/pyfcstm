@@ -13,6 +13,24 @@ ActionGroups
     :members: patterns,kinds,ranks
 
 
+classify
+-----------------------------------------------------
+
+.. autofunction:: classify
+
+
+action\_shapes
+-----------------------------------------------------
+
+.. autofunction:: action_shapes
+
+
+shrink\_actions
+-----------------------------------------------------
+
+.. autofunction:: shrink_actions
+
+
 inline\_action
 -----------------------------------------------------
 

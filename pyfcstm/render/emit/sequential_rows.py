@@ -13,15 +13,13 @@ from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
 from pyfcstm.utils import to_c_identifier
 
-from .action_fields import ASSIGN, FIELD
+from .arrays import table_integer
 from .bounded import helpers
-from .classify import can_raise
-from .columns import column
-from .dense import table_integer
-from .entry_intervals import Partition, iterator
-from .entry_key import Index, find
-from .indexed import guard_body, require
-from .row_pack import normalize, packed_body, partition
+from .classify import ASSIGN, FIELD, can_raise
+from .entry_key import Index, Partition, find, iterator
+from .indexed import guard_body
+from .layout import require
+from .row_pack import column, normalize, packed_body, partition
 from .uniform import VALID
 
 
@@ -35,7 +33,7 @@ class Rows:
             "transaction tree not bounded or observable",
         )
         require(not machine_layout.root.is_leaf_state, "no root entry")
-        from .shared_entry import identify as grouped_event
+        from .event_entry import grouped_event
 
         shared = grouped_event(machine_layout)
         pseudo = {s.path for s in machine_layout.states if s.is_pseudo}
@@ -61,7 +59,7 @@ class Rows:
                 ),
                 "pseudo fanout",
             )
-        from .expansion_bounds import sequential
+        from .layout import sequential
 
         self.large = len(machine_layout.ordered) > 6200 and sequential(machine_layout)
         require(
@@ -218,7 +216,7 @@ class Rows:
             fields = list(
                 dict.fromkeys(name for text in blocks for name in ASSIGN.findall(text))
             )
-            from .definite_assignment import commits
+            from .deferred_rows import commits
 
             if fields and commits(target, entering and not target.is_pseudo):
                 fields = []

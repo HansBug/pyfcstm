@@ -627,8 +627,7 @@ that can never stop reports ``Cannot reach a stoppable state in the same cycle; 
 
 Generate the ``c`` runtime for both models and inspect ``machine.h`` without
 a compiler. The example prints the fixed size and the two multipliers in each
-``STORAGE_BYTES`` formula. The preprocessor selects one formula. The second
-uses ``long`` multipliers so a 16-bit ``int`` cannot overflow before the
+``STORAGE_BYTES`` formula. The header uses ``long`` multipliers so a 16-bit ``int`` cannot overflow before the
 compiler checks the array bound. If the array is too large for the target,
 check the compact layout and the available RAM before changing capacities.
 
@@ -640,35 +639,27 @@ check the compact layout and the available RAM before changing capacities.
 .. testcode::
 
    import re
-   from pathlib import Path
 
-   macro = re.compile(
-       r"^#define \w+_MACHINE_(ARENA_CAPACITY|TRAIL_CAPACITY|"
-       r"STORAGE_BYTES|REGION_COUNT) (.+)$", re.M
-   )
+   macro = re.compile(r"#define .*_(ARENA_CAPACITY|TRAIL_CAPACITY|STORAGE_BYTES|REGION_COUNT) ")
    for path in ("out_c/machine.h", "out_plain_c/machine.h"):
-       text = Path(path).read_text(encoding="utf-8")
-       print(path)
-       for name, formula in macro.findall(text):
-           print(name, *re.findall(r"\b[0-9]+L?\b", formula))
-       print("declares current_state_ functions:", "current_state_" in text)
+       text = open(path).read()
+       for line in text.splitlines():
+           if macro.match(line):
+               print(path + ":" + line)
+       print(path, "declares current_state_ functions:", "current_state_" in text)
 
 .. testoutput::
 
-   out_c/machine.h
-   ARENA_CAPACITY 108
-   TRAIL_CAPACITY 52
-   STORAGE_BYTES 944 108 32
-   STORAGE_BYTES 944 108L 32L
-   REGION_COUNT 2
-   declares current_state_ functions: False
-   out_plain_c/machine.h
-   ARENA_CAPACITY 8
-   TRAIL_CAPACITY 4
-   STORAGE_BYTES 848 68 32
-   STORAGE_BYTES 848 68L 32L
-   REGION_COUNT 0
-   declares current_state_ functions: True
+   out_c/machine.h:#define CONTROLLER_MACHINE_ARENA_CAPACITY 108
+   out_c/machine.h:#define CONTROLLER_MACHINE_TRAIL_CAPACITY 52
+   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108L + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32L)
+   out_c/machine.h:#define CONTROLLER_MACHINE_REGION_COUNT 2
+   out_c/machine.h declares current_state_ functions: False
+   out_plain_c/machine.h:#define PLAIN_MACHINE_ARENA_CAPACITY 8
+   out_plain_c/machine.h:#define PLAIN_MACHINE_TRAIL_CAPACITY 4
+   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68L + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32L)
+   out_plain_c/machine.h:#define PLAIN_MACHINE_REGION_COUNT 0
+   out_plain_c/machine.h declares current_state_ functions: True
 
 Compiling and running the drivers needs a C and a C++ compiler, so the commands
 below are not run by the documentation check. They generate each template, compile
@@ -910,19 +901,10 @@ Template contracts
 Target-profile notes
 --------------------
 
-Both storage layouts of ``c``, ``c_poll``, ``cpp`` and ``cpp_poll`` use
-signed 64-bit integers. Keep integer intermediate results in range as well.
-For example, squaring ``3037000500`` can exceed the limit even when the
-only output records whether the square was positive. Python integers can
-represent that product exactly.
-
-On a binary64 target, comparing an ``int`` input of ``9007199254740993``
-directly with ``9007199254740992.0`` preserves the order in both directions.
-The same holds if a conditional chooses that integer as a comparison operand.
-Passing the integer through a ``float`` variable first rounds it to
-``9007199254740992.0`` under round-to-nearest. Compare counters as integers
-before scaling them for display. See `mixed comparisons
-<https://github.com/HansBug/pyfcstm/issues/636>`_.
+C-family templates use fixed-width generated integer storage in the default
+profile. Numeric deployment warnings therefore apply to ``c``, ``c_poll``,
+``cpp``, and ``cpp_poll`` targets. They should not be presented as proof that a
+Python generated runtime has the same fixed-width integer carrying risk.
 
 C++ templates reuse C cores by design. ``cpp`` reuses the C99 core; ``cpp_poll``
 reuses the C polling core. Their C++ value is the wrapper integration surface,

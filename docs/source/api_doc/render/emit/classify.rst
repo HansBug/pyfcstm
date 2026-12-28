@@ -6,6 +6,24 @@ pyfcstm.render.emit.classify
 .. automodule:: pyfcstm.render.emit.classify
 
 
+FIELD
+-----------------------------------------------------
+
+.. autodata:: FIELD
+
+
+ASSIGN
+-----------------------------------------------------
+
+.. autodata:: ASSIGN
+
+
+may\_fail
+-----------------------------------------------------
+
+.. autofunction:: may_fail
+
+
 can\_raise
 -----------------------------------------------------
 
@@ -28,3 +46,9 @@ enabled
 -----------------------------------------------------
 
 .. autofunction:: enabled
+
+
+all\_integer
+-----------------------------------------------------
+
+.. autofunction:: all_integer

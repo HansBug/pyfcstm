@@ -18,6 +18,11 @@ import zipfile
 # packaging must archive the target payload so built-in template zips stay
 # self-contained and renderers never need to understand repository symlinks.
 _REUSED_TEMPLATE_TARGETS = {
+    **{
+        (target, "components/" + file): "../../c/components/" + file
+        for target in ("c_poll", "cpp", "cpp_poll")
+        for file in ("diagnostics.c.j2", "model.c.j2", "storage.j2")
+    },
     ("cpp", "machine.c.j2"): "../c/machine.c.j2",
     ("cpp", "machine.h.j2"): "../c/machine.h.j2",
     ("cpp_poll", "machine.c.j2"): "../c_poll/machine.c.j2",
@@ -63,7 +68,7 @@ def _reused_template_target(source_dir, root_name, rel_file):
     )
     if target is None:
         return None
-    return os.path.abspath(os.path.join(source_dir, target))
+    return os.path.abspath(os.path.join(source_dir, os.path.dirname(rel_file), target))
 
 
 def _resolve_archive_source(source_dir, src_file, root_name, rel_file):

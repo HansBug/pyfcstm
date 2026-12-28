@@ -13,6 +13,12 @@ Fallible
     :members: __init__,emit,body,edge,row,compile
 
 
+compressed
+-----------------------------------------------------
+
+.. autofunction:: compressed
+
+
 lower
 -----------------------------------------------------
 

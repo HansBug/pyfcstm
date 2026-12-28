@@ -9,10 +9,10 @@ from pyfcstm.model.model import IfBlock
 from pyfcstm.model.region import Region
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 
+from .classify import all_integer
 from .event_plan import ranked_source
 from .layout import Layout, Unsupported
 from .ordered import supported
-from .typed_operations import all_integer
 
 
 def region_initial_leaves(layout):
@@ -64,7 +64,7 @@ def terminal_targets(layout):
     return frozenset(result)
 
 
-def detached_owner(layout, meta):
+def detached_owner(layout, rows):
     """Identify active groups whose branches never pop their region frame.
 
     Each local step either keeps its two frames or replaces the leaf. The
@@ -75,8 +75,8 @@ def detached_owner(layout, meta):
         len(layout.plan.regions) < 4
         or layout.aspects
         or layout.plan.hooks
-        or meta.get("mode") != "checkpoint_rows"
-        or meta.get("indexed")
+        or rows is None
+        or rows.prefilter
         or getattr(layout, "mod_guard", ())
         or not all_integer(layout)
     ):
@@ -160,16 +160,8 @@ class ModulePlan:
         # Only operations proved total without a parameter precondition can
         # bypass normalization on the general (including failed checks) path.
         self.integer = all_integer(layout)
-        self.program, self.meta = cycle_methods(layout)
-        self.flat_owner = detached_owner(layout, self.meta)
-        if self.flat_owner is not None:
-            self.meta["detached_owner"] = self.flat_owner
-        self.meta.update(
-            integer_actions=self.integer,
-            terminal_edges=len(self.terminals),
-            snapshot_labels=self.use_labels,
-            canonical_events=len(layout.plan.events),
-        )
+        self.rows, self.leaves = cycle_methods(layout)
+        self.flat_owner = detached_owner(layout, self.rows)
 
     @staticmethod
     def ancestors(state):
@@ -291,33 +283,8 @@ class ModulePlan:
 
 
 def python_layout(model):
-    machine_layout = Layout(model)
-    # Python assigns ids by walk_regions(), whereas the C tables group the
-    # regions of an owner together. Nested owners can separate those orders.
-    if machine_layout.plan.regions:
-        import copy
-
-        machine_layout = copy.copy(machine_layout)
-        machine_layout.plan = copy.copy(machine_layout.plan)
-        machine_layout.plan.regions = list(machine_layout.model.walk_regions())
-        machine_layout.plan.region_index = {
-            r.path: i for i, r in enumerate(machine_layout.plan.regions)
-        }
-        numbered = sorted(machine_layout.tids.items(), key=lambda p: p[1])
-
-        def position(i):
-            s = machine_layout.ordered[i][0]
-            return (
-                machine_layout.ids[s.path]
-                if s.path in machine_layout.ids
-                else len(machine_layout.states)
-                + machine_layout.plan.region_index[s.path]
-            )
-
-        reordered = sorted(numbered, key=lambda pair: position(pair[1]))
-        machine_layout.tids = {label: idx for idx, (label, _) in enumerate(reordered)}
-        machine_layout.ordered = [machine_layout.ordered[old] for _, old in reordered]
-    from .expansion_bounds import sequential
+    machine_layout = Layout(model, walk_regions=True)
+    from .layout import sequential
 
     machine_layout.long_program = len(machine_layout.ordered) > 2500 and sequential(
         machine_layout
@@ -333,7 +300,7 @@ def python_layout(model):
     ):
         machine_layout.long_program = True
     machine_layout.native_proof = False
-    from .py_event_grid import prove
+    from .python_index import prove
 
     machine_layout.event_grid = prove(machine_layout)
     if (
@@ -347,9 +314,9 @@ def python_layout(model):
 
 
 def cycle_methods(machine_layout):
-    from .py_divisor import predicates
-    from .py_regions_live import prepare
-    from .py_transaction import Rows
+    from .python_predicates import predicates
+    from .python_regions import accept, accept_modes, closed_regions, prepare
+    from .python_rows import Rows, active_leaves
 
     machine_layout.mod_guard = predicates(machine_layout)
     machine_layout.live_program = prepare(machine_layout)
@@ -365,10 +332,7 @@ def cycle_methods(machine_layout):
             )
         )
     ):
-        from .py_local_paths import accept
-
         machine_layout.live_program = accept(machine_layout)
-    from .python_modes import accept_modes
 
     if (
         not machine_layout.live_program
@@ -380,40 +344,13 @@ def cycle_methods(machine_layout):
         )
     ):
         machine_layout.live_program = accept_modes(machine_layout)
-    from .py_closed_groups import closed_regions
 
     machine_layout.enclosed = not machine_layout.live_program and closed_regions(
         machine_layout
     )
-    meta = {"single_pass": not machine_layout.plan.hooks}
     try:
-        program, facts = Rows(machine_layout).compile()
-    except Unsupported as err:
-        # A proof about the graph, arithmetic or hook order failed. A safe
-        # active-leaf implementation may still handle the same model.
-        meta["dynamic_reason"] = str(err)
-        program = ""
-    else:
-        meta.update(facts)
-        meta["closed_branches"] = machine_layout.enclosed
-        meta["stable_modes"] = getattr(machine_layout, "checked_modes", False)
-        meta["preflight"] = machine_layout.mod_guard
-    if not program:
-        from .py_active_leaves import active_leaves
-
-        program, bounded_leaves = active_leaves(machine_layout)
-        if program:
-            meta.update(bounded_leaves)
-    meta.update(
-        grid_sources=len(machine_layout.event_grid),
-        checked_entry=bool(
-            meta.get("checked_entry")
-            or getattr(machine_layout, "guard_entry", False)
-            or meta.get("closed_branches")
-        ),
-        local_trials=getattr(machine_layout, "full_local", False),
-        live_program=machine_layout.live_program,
-    )
-    if getattr(machine_layout, "rejected_modes", None):
-        meta["mode_reason"] = machine_layout.rejected_modes
-    return program, meta
+        return Rows(machine_layout), None
+    except Unsupported:
+        # When row execution is unsafe, only active terminal branches may
+        # qualify. The template keeps the checked cycle when neither applies.
+        return None, active_leaves(machine_layout)

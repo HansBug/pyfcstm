@@ -10,7 +10,7 @@ NativePlan
 -----------------------------------------------------
 
 .. autoclass:: NativePlan
-    :members: __init__,source_literal,hook_comment,lower,types,variable_defaults,configuration
+    :members: __init__,float_diagnostics,source_literal,hook_comment,lower,types,variable_defaults,configuration
 
 
 utf8\_rows

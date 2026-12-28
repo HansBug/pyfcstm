@@ -1,6 +1,78 @@
-"""Choose constant-size membership or an ordered event selector at generation time."""
+"""Select event storage, polling order and priority among enabled candidates."""
 
 from pyfcstm.dsl import EXIT_STATE
+from pyfcstm.render.c_kernel import _fill, iter_action_items
+
+
+def unique(machine_layout):
+    # Called exclusively inside the indexed stable-source case. Each execution
+    # runs exactly one of these lists. Reject duplicates within that list.
+    for s in machine_layout.states:
+        if not s.is_stoppable:
+            continue
+        ids = [
+            machine_layout.plan.event_id(t.event)
+            for t in s.transitions_from
+            if t.event is not None
+        ]
+        if len(ids) != len(set(ids)):
+            return False
+    return bool(machine_layout.plan.events)
+
+
+def first_event(count):
+    """Reduce priority and validation together. Replay invalid packets for the first diagnostic."""
+    power = not count & (count - 1)
+    combine = "largest |= id;" if power else "if (id > largest) largest = id;"
+    return """static int @P@normalize_events(
+    @M@ *machine, const @M@EventId *event_ids, size_t event_count, @T@EventSet *out)
+{
+    size_t i;
+    int best = @MM@_EVENT_COUNT;
+    if (event_ids == NULL && event_count != 0u) {
+        @P@set_error(machine, "event_ids must be NULL when event_count is zero only.");
+        return @MM@_FAILURE;
+    }
+    out->count = event_count;
+#if !defined(__OPTIMIZE_SIZE__) && !defined(__ARM_ARCH)
+    if (event_count >= 8u) {
+        unsigned int largest = 0u;
+        int even = best, odd = best;
+        size_t limit = event_count - event_count % 2u;
+        for (i = 0; i < limit; i += 2u) {
+            int a = event_ids[i], b = event_ids[i+1u];
+            unsigned int id = (unsigned int)a;
+            @CHECK@
+            id = (unsigned int)b;
+            @CHECK@
+            if (a < even) even = a;
+            if (b < odd) odd = b;
+        }
+        best = even < odd ? even : odd;
+        if (i < event_count) {
+            int value = event_ids[i];
+            unsigned int id = (unsigned int)value;
+            @CHECK@
+            if (value < best) best = value;
+        }
+        if (largest < (unsigned int)@MM@_EVENT_COUNT) {
+            out->ids[0] = best;
+            return @MM@_SUCCESS;
+        }
+    }
+#endif
+    for (i = 0u; i < event_count; ++i) {
+        int id = event_ids[i];
+        if (!@P@event_id_is_valid(id)) {
+            @P@set_error(machine, "Invalid event id: %d", id);
+            return @MM@_FAILURE;
+        }
+        if (id < best) best = id;
+    }
+    out->ids[0] = event_count ? best : -1;
+    return @MM@_SUCCESS;
+}
+""".replace("@CHECK@", combine)
 
 
 def stable_target(owner, t):
@@ -134,3 +206,44 @@ def tune_events(machine_layout, poll, ranking):
             kind = "singleton-or-bitset"
     code = table + normalize(setup, add, complete) + _MEMBERSHIP.replace("@TEST@", test)
     return machine_layout.fill(code), kind
+
+
+_ENTER = (
+    "if (@P@run_action(m,&m->ctx,@P@states[m->ctx.main.frames[m->ctx.main.size-1].state].enter) != 0) return 0;\n"
+    "            "
+)
+_DURING = "return (@P@run_action(m, &m->ctx, @P@states[m->ctx.main.frames[m->ctx.main.size-1].state].during) == 0);"
+_LIVE_CYCLE = """
+static int @P@run_cycle(@T@Priv *m)
+{
+    int result;
+    m->hooks_live=1;
+    result=@P@dispatch_live(m);
+    m->hooks_live=0;
+    return result;
+}
+"""
+
+
+def dispatch_body(machine_layout, body):
+    """Bind the three explicit completion points of an indexed cycle.
+
+    A self-transition re-enters the state. An unmatched stable row runs only
+    ``during``. An unresolved hot start in a pseudo-state reports Delta and
+    runs neither. When callbacks are observable the wrapper clears the live
+    flag even if an action fails.
+    """
+    stages = {group for _, group, _ in iter_action_items(machine_layout.model)}
+    observed = bool(machine_layout.plan.hooks)
+    arrive = _ENTER if "enter" in stages else ""
+    stay = _DURING if "during" in stages else "return 1;"
+    return _fill(
+        body,
+        {
+            "DISPATCH": "dispatch_live" if observed else "run_cycle",
+            "ARRIVE": arrive + stay,
+            "STAY": stay,
+            "WAIT": "m->delta = 1; return 1;",
+            "WRAPPER": _LIVE_CYCLE if observed else "",
+        },
+    )

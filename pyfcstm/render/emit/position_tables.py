@@ -1,12 +1,132 @@
-"""Share configuration metadata between restore, snapshots and validation."""
+"""Plan position tables and bounded hot starts for states and configurations."""
 
 import json
 import re
 from dataclasses import replace
+from string import Template
 
 from pyfcstm.render import c_kernel as kernel
 
-from .hot_stack import SINGLE_POSITION, constant_chain, reject_completed
+from .arrays import data_column
+
+
+def position_info(machine_layout):
+    """Emit a leaf flag and parent lookup shared by both stack walks."""
+    values = []
+    for s in machine_layout.states:
+        parent = machine_layout.ids[s.parent.path] if s.parent else -1
+        values.append(2 * (parent + 1) + int(not s.substates))
+    declaration, index = data_column(values, "where", "s")
+    # If a large controller repeats identical subtrees, the leaf and the
+    # parent delta can be read from the repeated motif, including a root edge.
+    if len(values) >= 64:
+        for width in range(1, min(129, len(values) // 4)):
+            if (len(values) - 1) % width:
+                continue
+            pattern = values[1 : width + 1]
+            if any(
+                val
+                != (
+                    pattern[(i - 1) % width]
+                    + (
+                        2 * ((i - 1) // width) * width
+                        if pattern[(i - 1) % width] >= 4
+                        else 0
+                    )
+                )
+                for i, val in enumerate(values)
+                if i
+            ):
+                continue
+            declaration, expr = data_column(pattern, "where", f"((s-1)%{width})")
+            declaration += (
+                f"    int part;\n    if (!s) return {values[0]};\n    part={expr};\n"
+            )
+            index = f"part>=4 ? part+2*((s-1)/{width})*{width} : part"
+            break
+    return (
+        """static int @P@position_info(int s)
+{
+    (void)s;
+"""
+        + declaration
+        + "    return "
+        + index
+        + ";\n}\n\n"
+    )
+
+
+def constant_chain(layout, *, flat):
+    """Determine the depth first, then fill caller storage in reverse order."""
+    parent = "((@P@position_info(%s)>>1)-1)" if flat else "@P@scope_parent[%s]"
+    prefix = position_info(layout) if flat else ""
+    return (
+        prefix
+        + """static void @P@place_chain(@T@Frame *frames, int *size, int state)
+{
+    int k = state, i = *size;
+    while (k >= 0 && k < @NS@) {
+        ++i;
+        k = %s;
+    }
+    *size = i;
+    while (state >= 0 && state < @NS@) {
+        --i;
+        frames[i].state = (short)state;
+        frames[i].mode = @MM@_K_ACTIVE;
+        frames[i].plain_before_pending = 0;
+        state = %s;
+    }
+}
+
+"""
+        % (parent % "k", parent % "state")
+    )
+
+
+def reject_completed(path):
+    # Input validation has already checked all non-sentinel positions. Preserve
+    # the exact first-error order used by the original set_top_modes calls.
+    return Template("""    for (region = -1; region < @NR@; ++region) {
+        int index, owner;
+        if (region < 0) owner = (int)configuration->at;
+        else {
+            if (configuration->regions[region] == @MM@_REGION_SLOT_PENDING ||
+                configuration->regions[region] == @MM@_REGION_SLOT_DONE) continue;
+            owner = (int)configuration->regions[region];
+        }
+        if (!@M@_configuration_states[owner].region_count) continue;
+        for (index = 0; index < @M@_configuration_states[owner].region_count; ++index) {
+            if (configuration->regions[(@M@_configuration_states[owner].first_region + index)] != @MM@_REGION_SLOT_DONE) break;
+        }
+        if (index == @M@_configuration_states[owner].region_count) {
+            @P@set_error(@P@pub(m), "All regions are Done at '%s'; a finished owner cannot be hot-started.", $path);
+            return -1;
+        }
+    }
+""").substitute(path=path)
+
+
+# Every unmentioned slot waits, so no owner can have all regions Done.
+SINGLE_POSITION = """static void @P@single_position(@T@Priv *p, int state)
+{
+    @T@Ctx *c = &p->ctx;
+    @P@reset_ctx(c);
+    for (;;) {
+        int region = @M@_configuration_states[state].scope;
+        if (region < 0) {
+            c->main.size = 0;
+            @P@place_chain(c->main.frames, &c->main.size, state);
+            (void)@P@set_top_modes(p, c, -1);
+            return;
+        }
+        c->regions[region].region_mode = @MM@_K_ACTIVE;
+        @P@place_chain(c->regions[region].frames, &c->regions[region].size, state);
+        (void)@P@set_top_modes(p, c, region);
+        state = @M@_configuration_region_owners[region];
+    }
+}
+"""
 
 
 def _collect(bridge, machine_layout):

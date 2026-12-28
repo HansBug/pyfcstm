@@ -36,9 +36,7 @@ stmt_styles:
     base_lang: python
     expr_lang: python
     state_var_target: &state_target "{% if _stmt_default_var_roles[name] == 'input' %}self.get_input_{{ name }}(){% elif _stmt_default_var_roles[name] == 'param' %}self.get_param_{{ name }}(){% else %}_v[{{ name | tojson }}]{% endif %}"
-    # Give every action local a distinct Python binding, even for DSL names
-    # such as self, math, _v or a Python keyword. Reads use the same target.
-    temp_var_target: &local_target "_local_{{ name }}"
+    temp_var_target: "{{ name }}"
     expr_templates:
       <<: *runtime_math_functions
       UFunc(sign): "_s({{ node.expr | expr_render }})"
@@ -64,7 +62,7 @@ stmt_styles:
     base_lang: python
     expr_lang: python
     state_var_target: *state_target
-    temp_var_target: *local_target
+    temp_var_target: "{{ name }}"
     assign: &integer_assignment |-
       {% if (target | length) + (expr | length) <= 73 %}{{ target }} = {{ expr }}{% else %}{{ target }} = (
           {{ expr }}
@@ -136,6 +134,7 @@ filters:
     template: "{{ action_owner_path(action) }}"
 
 ignores:
+  - '/components/'
   - 'README.md'
   - 'README_zh.md'
   - 'template.json'

@@ -667,11 +667,9 @@ def test_native_collection_keeps_the_generated_runtime_fixture_contract(monkeypa
     name, values, ids = recorded[0]
     assert name == "native_semantic_case_id"
     assert values == ids
-    # The generated-runtime subset (269 cases) plus the 118 region cases, which
+    # The generated-runtime subset (265 cases) plus the 118 region cases, which
     # join once every native template declares the ``region`` feature.
-    assert len(values) == 387
-    assert "mixed_order_short_circuit" in values
-    assert "mixed_order_limits" in values
+    assert len(values) == 383
     assert "region_scoped_events_move_only_their_own_region" in values
     assert "design_basic_simple_transition" in values
     assert "input_calculation" in values

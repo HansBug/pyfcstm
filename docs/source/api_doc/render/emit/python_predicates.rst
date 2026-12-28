@@ -6,6 +6,18 @@ pyfcstm.render.emit.python\_predicates
 .. automodule:: pyfcstm.render.emit.python_predicates
 
 
+divisor
+-----------------------------------------------------
+
+.. autofunction:: divisor
+
+
+predicates
+-----------------------------------------------------
+
+.. autofunction:: predicates
+
+
 guard\_lambda
 -----------------------------------------------------
 
@@ -16,9 +28,3 @@ if\_statement
 -----------------------------------------------------
 
 .. autofunction:: if_statement
-
-
-emit\_guard
------------------------------------------------------
-
-.. autofunction:: emit_guard

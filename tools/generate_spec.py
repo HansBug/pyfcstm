@@ -26,7 +26,6 @@ HIDDEN_IMPORTS = [
     'pyfcstm.render.c_configuration',
     'pyfcstm.render.emit.native',
     'pyfcstm.render.emit.python_plan',
-    'pyfcstm.render.emit.static_diagnostics',
     # pyfcstm.bmc exposes model-aware layers through importlib-based lazy
     # exports. PyInstaller cannot discover those module names statically.
     'pyfcstm.bmc.binding',

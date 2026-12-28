@@ -1,9 +1,4 @@
-"""Flat ordered controllers with fallible actions, including late failures.
-
-Record every check emitted by the renderer and keep it at its original position.
-For simple denominator expressions, a read-only preflight proves when a full
-checkpoint (or staged result) is unnecessary. There are no visible calls.
-"""
+"""Keep the original error and decision order in fallible region actions."""
 
 import re
 from collections import defaultdict
@@ -12,11 +7,34 @@ from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body, render_c_condition_body
 
-from .action_fields import FIELD
 from .bounded import helpers
-from .classify import region_owner
-from .indexed import require
+from .classify import FIELD, region_owner
+from .layout import require
 from .uniform import VALID, RegionRows, factor
+
+
+def compressed(messages):
+    if len(messages) == 1:
+        return (
+            "    (void)index;\n    @P@set_error(machine, " + next(iter(messages)) + ");"
+        )
+    text = list(messages)
+    groups = [
+        re.fullmatch(
+            r"""("operation assignment to '[A-Za-z_][A-Za-z_0-9]*?)([0-9]+)(' evaluation failed: integer modulo by zero")""",
+            msg,
+        )
+        for msg in text
+    ]
+    if not all(groups):
+        return None
+    first = groups[0]
+    start = int(first[2])
+    if start + len(groups) > 1000000000 or any(
+        value != first[1] + str(i + start) + first[3] for i, value in enumerate(text)
+    ):
+        return None
+    return f"    @P@set_error(machine, {first[1]}%d{first[3]}, index + {start});"
 
 
 class Fallible:
@@ -229,7 +247,6 @@ class Fallible:
 }
 """
         )
-        from .reason_text import compressed
 
         short = compressed(self.diags)
         if short:

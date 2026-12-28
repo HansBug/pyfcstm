@@ -12,12 +12,6 @@ OperationalNode
 .. autodata:: OperationalNode
 
 
-render\_c\_mixed\_comparison
------------------------------------------------------
-
-.. autofunction:: render_c_mixed_comparison
-
-
 readonly\_value\_identifier
 -----------------------------------------------------
 

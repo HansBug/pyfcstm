@@ -1,17 +1,33 @@
-"""Single-owner ordered regions, including guarded completion and shared aspects."""
+"""Preserve poll order and transaction boundaries within a parallel group."""
 
 from pyfcstm.dsl import EXIT_STATE
+from pyfcstm.model import Boolean
 from pyfcstm.render.c_kernel import _fill, iter_action_items
 
 from .bounded import helpers
 from .classify import can_raise
-from .indexed import require
-from .scoped_rows import extra_scopes, leaf_actions
+from .layout import require
+from .live_stages import extra_scopes, leaf_actions
+
+
+def accept(machine_layout, poll):
+    if not (poll and machine_layout.plan.events):
+        return
+    require((not machine_layout.plan.hooks), "observable parallel probes")
+    for s, initial, t in machine_layout.ordered:
+        if t.event is None:
+            continue
+        require(
+            not initial and s.is_stoppable and not isinstance(t.guard, Boolean),
+            "poll below trial or dropped guard",
+        )
+    # Other preconditions guarantee infallible unconditional local starts,
+    # no nested regions and no observable parent completion candidates.
 
 
 def supported(machine_layout, poll):
     owners = [s for s in machine_layout.states if s.regions]
-    from .expansion_bounds import simple_parallel
+    from .layout import simple_parallel
 
     require(
         len(owners) == 1 and len(machine_layout.plan.regions) > 0,
@@ -27,7 +43,6 @@ def supported(machine_layout, poll):
         or simple_parallel(machine_layout, owner),
         "flat group work",
     )
-    from .region_pull import accept
 
     accept(machine_layout, poll)
     require(not can_raise(machine_layout), "parallel failure path")
@@ -290,7 +305,7 @@ def flat_cycle(owner_id, done, *, guarded_entry=None, gates=False):
 
     candidates, wait, follow = CANDIDATES, "", ""
     if gates:
-        from .transient_gate import FOLLOW, MATCH, WAIT
+        from .owner_modes import FOLLOW, MATCH, WAIT
 
         candidates = _fill(_CANDIDATE_SEARCH, {"MATCH": MATCH})
         wait, follow = WAIT, FOLLOW

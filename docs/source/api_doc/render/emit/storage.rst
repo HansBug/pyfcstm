@@ -6,6 +6,13 @@ pyfcstm.render.emit.storage
 .. automodule:: pyfcstm.render.emit.storage
 
 
+ErrorSpace
+-----------------------------------------------------
+
+.. autoclass:: ErrorSpace
+    :members: __init__,record,include,bytes
+
+
 StoragePlan
 -----------------------------------------------------
 

@@ -1,12 +1,9 @@
-import gc
 import hashlib
 import re
 
 import pytest
 
-import pyfcstm.model.imports as import_helpers
 import pyfcstm.model.model as model_module
-from pyfcstm.dsl import node as dsl_nodes
 from pyfcstm.dsl import parse_with_grammar_entry
 from pyfcstm.model import parse_dsl_node_to_state_machine
 from pyfcstm.simulate import SimulationRuntime
@@ -540,62 +537,6 @@ class TestComboModelExpansion:
         assert len(prefix_edges[0].combo_origin_refs) == 2
         assert len(terminal_edges) == 2
         assert {item.from_state for item in terminal_edges} == {pseudo_states[0].name}
-
-    @pytest.mark.parametrize("region", [False, True], ids=["state", "region"])
-    def test_export_fingerprints_each_combo_owner_once(self, monkeypatch, region):
-        actions = """
-            state A;
-            state B;
-            [*] -> A;
-            A -> B :: Start + Ready;
-            A -> B :: Request + Grant;
-            A -> B :: Retry + Reset;
-        """
-        if region:
-            actions = "region Bus { %s } region Timer { state T; [*] -> T; }" % actions
-        model = _build_model("state Root { %s }" % actions)
-        original = import_helpers._ast_node_fingerprint
-        calls = []
-
-        def count_owner(node):
-            if isinstance(node, (dsl_nodes.StateDefinition, dsl_nodes.RegionDefinition)):
-                if node.name == ("Bus" if region else "Root"):
-                    calls.append(id(node))
-            return original(node)
-
-        def owner_of(program):
-            return program.root_state.regions[0] if region else program.root_state
-
-        # Instrument public export only. Re-import must still verify current
-        # contents, including edits to siblings of a generated relay.
-        with monkeypatch.context() as patch:
-            patch.setattr(import_helpers, "_ast_node_fingerprint", count_owner)
-            first = model.to_ast_node()
-            second = model.to_ast_node()
-        owner = owner_of(first)
-        other = owner_of(second)
-        assert owner is not other
-        assert calls == [id(owner), id(other)]
-        relays = [item for item in owner.substates if item.is_pseudo]
-        assert len(relays) == 3
-        loaded = parse_dsl_node_to_state_machine(first)
-        restored = loaded.root_state.regions["Bus"] if region else loaded.root_state
-        assert sum(item.is_combo_relay for item in restored.substates.values()) == 3
-        owner.substates[0].extra_name = "changed"
-        assert all(
-            not import_helpers._is_trusted_generated_combo_pseudo_node(node, owner)
-            for node in relays
-        )
-        assert all(
-            import_helpers._is_trusted_generated_combo_pseudo_node(node, other)
-            for node in other.substates if node.is_pseudo
-        )
-        owner_id = id(owner)
-        relay_ids = {id(node) for node in relays}
-        del first, owner, relays
-        gc.collect()
-        assert owner_id not in import_helpers._TRUSTED_GENERATED_COMBO_OWNER_NODE_REFS
-        assert relay_ids.isdisjoint(import_helpers._TRUSTED_GENERATED_COMBO_PSEUDO_NODE_REFS)
 
     def test_generated_combo_pseudo_round_trips_through_ast_export(self):
         model = _build_model(

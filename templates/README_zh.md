@@ -81,6 +81,15 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 核心渲染调用当前形态是 `tp.render(model=model)`。模板作者不能假定存在额外 context variables；除非 renderer 明确新增，并同步更新本手册、单模板 README 和测试。
 
+### 入口和组件
+
+每个输出文件保留一个入口，例如 `machine.c.j2`。将可复用的宏和实现片段按职责放到同一个模板的 `components/`，在 `config.yaml` 的 `ignores` 里加 `'/components/'`。这条规则只控制哪些文件进入输出，组件仍随模板打包。老模板可以保留原来的目录和规则。
+
+- 用相对模板根目录的路径引用 UTF-8 组件，例如 `{% include 'components/model.c.j2' %}`。入口准备多个组件共用的变量。组件内部的赋值只在本组件可见。
+- 需要显式参数或多次调用时，用 `{% import 'components/storage.j2' as storage %}` 导入宏，再调用 `storage.capacities(model, plan, polling)`。避免把当前模型保存在导入模块的顶层。
+- 四套原生模板共用 `c/components/`。新增共享文件时同步仓库链接及 `tools/package_templates.py` 的复用表，运行 `make template_packaging_check`。每份压缩包都应带有实际文件，解压后可以独立生成。
+- Python 模板的 `components/cycle.py.j2` 组合候选表和回调，`components/leaves.py.j2` 负责稳定分支。测试应检查真实输出目录和执行行为。
+
 ## `config.yaml` contract
 
 `config.yaml` 是模板的 renderer configuration file。已知 top-level keys 由 `pyfcstm/render/render.py`、`pyfcstm/render/env.py`、`pyfcstm/render/expr.py`、`pyfcstm/render/statement.py`、`pyfcstm/render/func.py` 定义。
@@ -109,7 +118,7 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 - `embed_dsl_source` 默认为 `true`。设为 `false` 会省去规范化的模型全文和相关说明，保留返回空字符串的接口、标识符和运行时诊断。
 - 四套原生模板的 `compact_storage` 默认为 `false`。设为 `true` 时，能证明搜索上界的模型可裁剪实例工作区，其余保留普通布局。只接受 YAML 布尔值。Python 不读取这个选项。
-- 编译仿真和逐转换观察使用普通布局。更改布局后要重新生成配套头源并全量编译。用 `make tpl` 更新内置包，再运行 `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/test_numeric_operands.py test/template/python/test_transaction.py`。语义和工具链全套命令见下文。
+- 编译仿真和逐转换观察使用普通布局。更改布局后要重新生成配套头源并全量编译。用 `make tpl` 更新内置包，再运行 `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`。语义和工具链全套命令见下文。
 
 ### 严格 config keys 和声明式条目形式
 
@@ -238,7 +247,7 @@ C/C++ 生成指南必须在相关用法和构建说明中讲清集成边界。�
 | 经过伪状态的闭环以 Delta 周期结束 | 周期以 `suspected loop` 错误失败 | 增加退出、能终止的守卫，或把驱动事件分开 |
 | 生成的 `machine.c` 的内部布局 | 由 `pyfcstm/render/emit/`、`c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
 
-混合整数和浮点数比较会保留超出双精度浮点连续精确整数范围的整数操作数。迁移旧代码时请复核 2⁵³ 附近的守卫。
+除上表之外，不含区域的模型行为不变。
 
 ## Source context contract
 

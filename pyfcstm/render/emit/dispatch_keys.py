@@ -4,9 +4,9 @@ from pyfcstm.model.expr import BinaryOp, Integer, UnaryOp, Variable
 from pyfcstm.render.c_runtime import readonly_value_identifier
 from pyfcstm.utils import to_c_identifier
 
-from .indexed import guard_body, require
-from .layout import Unsupported
-from .ranges import conjunction
+from .indexed import guard_body
+from .intervals import conjunction
+from .layout import Unsupported, require
 
 
 def literal(x):

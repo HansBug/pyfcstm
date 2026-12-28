@@ -1,11 +1,34 @@
-"""Conservative side-effect and shape tests shared by generated specializations."""
+"""Test action effects, integer operations and region shapes for safe specialization."""
+
+import re
 
 from pyfcstm.dsl import EXIT_STATE
+from pyfcstm.model import Boolean, Operation
+from pyfcstm.model.expr import BinaryOp, Integer, Variable
+from pyfcstm.model.model import IfBlock
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body, render_c_condition_body
 
-from .action_fields import may_fail
 from .event_plan import stable_target
+
+FIELD = re.compile(r"\bscope->([A-Za-z_0-9]+)")
+ASSIGN = re.compile(r"\bscope->([A-Za-z_0-9]+) = (?!=)")
+
+
+def may_fail(body):
+    # Literal shifts in range and positive decimal divisors cannot trigger
+    # the renderer's checks. Leave those checks intact in the emitted C.
+    body = re.sub(
+        r"(?m)^([ ]+)if \(\((?:[0-9]|[1-5][0-9]|6[0-3])\) < 0\) \{\n(?:\1    [^\n]*\n)+\1\}$",
+        "",
+        body,
+    )
+    body = re.sub(
+        r"(?m)^([ ]+)if \(\([1-9][0-9]{0,7}\) == 0\) \{\n(?:\1    [^\n]*\n)+\1\}$",
+        "",
+        body,
+    )
+    return "_FAILURE;" in body
 
 
 def can_raise(machine_layout):
@@ -95,3 +118,61 @@ def rows(machine_layout):
 
 def enabled():
     return "#if !defined(PYFCSTM_OBSERVE_TRANSITION) && @MM@_ARENA_CAPACITY >= @ARENA_CAP@ && @MM@_TRAIL_CAPACITY >= @TRAIL_CAP@"
+
+
+def all_integer(machine_layout, allow_callbacks=False):
+    def valid(node, condition):
+        if isinstance(node, (Integer, Variable)):
+            return (
+                not isinstance(node, Variable)
+                or node.name in machine_layout.model.defines
+            )
+        if isinstance(node, Boolean):
+            return condition
+        if not isinstance(node, BinaryOp):
+            return False
+        if node.op in ("&&", "||"):
+            return condition and valid(node.x, True) and valid(node.y, True)
+        if node.op in ("==", "!=", ">=", "<=", ">", "<"):
+            return condition and valid(node.x, False) and valid(node.y, False)
+        if node.op == "%":
+            return (
+                (
+                    (isinstance(node.y, Integer) and node.y.value > 0)
+                    or bool(getattr(machine_layout, "mod_guard", ()))
+                )
+                and valid(node.x, False)
+                and valid(node.y, False)
+            )
+        return (
+            node.op in ("+", "-", "*", "&", "|", "^")
+            and valid(node.x, False)
+            and valid(node.y, False)
+        )
+
+    def block(ops):
+        for op in ops:
+            if isinstance(op, IfBlock):
+                for branch in op.branches:
+                    if (
+                        branch.condition is not None
+                        and not valid(branch.condition, True)
+                    ) or not block(branch.statements):
+                        return False
+            elif (
+                not isinstance(op, Operation)
+                or op.var_name not in machine_layout.model.persistent_variables
+                or not valid(op.expr, False)
+            ):
+                return False
+        return True
+
+    return (
+        (allow_callbacks or not machine_layout.plan.hooks)
+        and all(v.type == "int" for v in machine_layout.model.defines.values())
+        and all(block(t.effects) for _, _, t in machine_layout.ordered)
+        and all(
+            _resolve(item).is_abstract or block(_resolve(item).operations)
+            for s, g, item in iter_action_items(machine_layout.model)
+        )
+    )

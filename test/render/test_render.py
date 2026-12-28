@@ -285,6 +285,51 @@ class TestRenderRender:
             _ensure_output_parent_dir(output_file)
             _ensure_output_parent_dir("bare-file.txt")
 
+    def test_renderer_uses_local_partials_without_exporting_them(self, tmp_path, sample_model):
+        for name in ("first", "second"):
+            template = tmp_path / name
+            parts = template / "components"
+            parts.mkdir(parents=True)
+            (template / "config.yaml").write_text("ignores: ['/components/']\n", encoding="utf-8")
+            (template / "main.txt.j2").write_text(
+                "{% include 'components/line.j2' %}", encoding="utf-8"
+            )
+            (parts / "line.j2").write_text(
+                "{% import 'components/names.j2' as names %}{{ names.title(model) }}", encoding="utf-8"
+            )
+            (parts / "names.j2").write_text(
+                "{% macro title(model) %}" + name + " {{ model.root_state.name }}{% endmacro %}",
+                encoding="utf-8",
+            )
+            output = tmp_path / (name + "_out")
+            StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
+            assert list(output.iterdir()) == [output / "main.txt"]
+            assert (output / "main.txt").read_text(encoding="utf-8") == name + " TrafficLight"
+
+    def test_component_directory_is_an_ordinary_output_without_ignores(self, tmp_path, sample_model):
+        template = tmp_path / "template"
+        folder = template / "components"
+        folder.mkdir(parents=True)
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (folder / "message.j2").write_text("{{ model.root_state.name }}", encoding="utf-8")
+        (folder / "asset.txt").write_bytes(b"static")
+        output = tmp_path / "out"
+        StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
+        assert (output / "components" / "message").read_text(encoding="utf-8") == "TrafficLight"
+        assert (output / "components" / "asset.txt").read_bytes() == b"static"
+
+    @pytest.mark.parametrize("path", ["components/missing.j2", "../outside.j2"])
+    def test_component_lookup_reports_missing_or_parent_path(self, tmp_path, sample_model, path):
+        template = tmp_path / "template"
+        template.mkdir()
+        (tmp_path / "outside.j2").write_text("other project", encoding="utf-8")
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "main.j2").write_text("{% include '" + path + "' %}", encoding="utf-8")
+        with pytest.raises(jinja2.TemplateNotFound) as error:
+            StateMachineCodeRenderer(str(template)).render(sample_model, str(tmp_path / "out"))
+        assert error.value.name == path
+        assert not (tmp_path / "out" / "main").exists()
+
     def test_renderer_has_no_template_file_name_postprocessing(self):
         import ast
 

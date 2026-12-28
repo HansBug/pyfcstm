@@ -33,13 +33,11 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import (
     Any,
     Callable,
-    Container,
     Dict,
-    FrozenSet,
     Iterable,
     List,
     Mapping,
@@ -75,28 +73,6 @@ class _ExprRenderResult:
 
     text: str
     value_type: Optional[str]
-    # Alternate form for a comparison or a conversion that needs the actual
-    # operand type. Statically typed arithmetic remains scalar.
-    selected: Optional[str] = None
-
-    def as_scalar(self, names, selected=True):
-        """Convert at the consumer, after computing any integral intermediate."""
-        if selected and self.selected is not None:
-            return "_%s_as_double(%s)" % (names.machine_class_name, self.selected)
-        return self.text
-
-    def number(self, names):
-        """Return a numeric choice without forcing an integer through double."""
-        if self.selected is not None:
-            return self.selected
-        kind = "int" if self.value_type == "int" else "float"
-        return "_%s_number_%s(%s)" % (names.machine_class_name, kind, self.text)
-
-    def integer_value(self):
-        """Use the integer member after the operand type check succeeds."""
-        return (
-            "(%s).integer" % self.selected if self.selected is not None else self.text
-        )
 
 
 @dataclass(frozen=True)
@@ -119,7 +95,6 @@ class _CNames:
     machine_class_name: str
     machine_macro_name: str
     readonly_roles: Mapping[str, str] = field(default_factory=dict)
-    number_locals: FrozenSet[str] = frozenset()
 
     @property
     def success(self) -> str:
@@ -227,52 +202,40 @@ class _CNames:
         return "_%s_ipow_i64" % self.machine_class_name
 
 
-def render_c_mixed_comparison(machine_class_name: str) -> str:
-    """Emit a comparison whose sign orders an integer against a floating value.
-
-    :param machine_class_name: Public C machine type used to qualify local symbols.
-    :return: C99 definition shared by the event and polling kernels.
-
-    The result is compared with zero, so NaN stays unordered in either operand
-    order. A target may have a narrower ``double`` than the host generator.
-    """
-    return (
-        """/* Preserve the low bits of an integer outside the exact range of double. */
-static PYFCSTM_GENERATED_UNUSED double _%s_compare_i64_f64(
-    PYFCSTM_GENERATED_INT64 integer, double real)
-{
-    PYFCSTM_GENERATED_INT64 whole;
-    /* Only cast values in [-2^63, 2^63). This also handles infinity and NaN. */
-    if (!(real >= -9223372036854775808.0 && real < 9223372036854775808.0)) {
-        return -real;
-    }
-#if FLT_RADIX == 2 && DBL_MANT_DIG < 63
-    {
-        const PYFCSTM_GENERATED_INT64 limit = (PYFCSTM_GENERATED_INT64)1 << DBL_MANT_DIG;
-        if (integer >= -limit && integer <= limit) {
-            return (double)integer - real;
-        }
-    }
-#endif
-    whole = (PYFCSTM_GENERATED_INT64)real;
-    if (integer != whole) {
-        return integer < whole ? -1.0 : 1.0;
-    }
-    /* The integral part of a finite double converts back exactly. */
-    return (double)whole - real;
-}"""
-        % machine_class_name
-    )
-
-
 OperationalNode = Union[OperationStatement, dsl_nodes.OperationalStatement]
+
+
+_MATH_FUNC_NAMES = {
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "sinh",
+    "cosh",
+    "tanh",
+    "asinh",
+    "acosh",
+    "atanh",
+    "sqrt",
+    "cbrt",
+    "exp",
+    "log",
+    "log10",
+    "log2",
+    "log1p",
+    "ceil",
+    "floor",
+    "round",
+    "trunc",
+}
 
 
 #: Functions whose DSL result is an integer.  The C value is an int64 cast of the
 #: rounded double, guarded by the checks in :func:`_emit_expr_checks`.
 _INTEGRAL_RESULT_FUNCTIONS = {"floor", "ceil", "round", "trunc"}
 
-_COMPARISONS = {"<", "<=", "==", "!=", ">=", ">"}
 _INT_OPERATORS = {"<<", ">>", "&", "^", "|"}
 
 #: C condition, over the argument ``x``, under which a function's argument is
@@ -535,8 +498,7 @@ def _infer_expr_type(
     if isinstance(expr, (dsl_nodes.Float, dsl_nodes.Constant)):
         return "float"
     if isinstance(expr, dsl_nodes.Name):
-        kind = known_types.get(expr.name)
-        return "float" if kind == "number" else kind
+        return known_types.get(expr.name)
     if isinstance(expr, dsl_nodes.Paren):
         return _infer_expr_type(expr.expr, known_types)
     if isinstance(expr, dsl_nodes.UnaryOp):
@@ -711,29 +673,6 @@ def _readonly_roles(var_defines: Mapping[str, Any]) -> Dict[str, str]:
     }
 
 
-def _selected_operation(expr, left, right):
-    """Identify operations that can still produce an integer or a double."""
-    if expr.op == "**":
-        # A runtime exponent may be negative, so the result type is dynamic
-        # even if both operands are statically integral.
-        if (
-            left.selected is None
-            and right.selected is None
-            and (
-                left.value_type != "int"
-                or right.value_type != "int"
-                or _static_int_literal(expr.expr2) is not None
-            )
-        ):
-            return None
-        return "power"
-    if left.selected is None and right.selected is None:
-        return None
-    if expr.op == "%" and not _is_static_zero(expr.expr2):
-        return "mod"
-    return {"+": "add", "-": "subtract", "*": "multiply"}.get(expr.op)
-
-
 def _render_expr(
     expr: dsl_nodes.Expr,
     known_types: Mapping[str, str],
@@ -745,9 +684,7 @@ def _render_expr(
     if isinstance(expr, dsl_nodes.Integer):
         return _ExprRenderResult(repr(expr.value), "int")
     if isinstance(expr, dsl_nodes.HexInt):
-        # Hexadecimal constants may acquire an unsigned type even within
-        # int64 (for example 0x8000 on AVR). Decimal constants stay signed.
-        return _ExprRenderResult(str(expr.value), "int")
+        return _ExprRenderResult(hex(expr.value), "int")
     if isinstance(expr, dsl_nodes.Float):
         return _ExprRenderResult(repr(expr.value), "float")
     if isinstance(expr, dsl_nodes.Boolean):
@@ -766,78 +703,41 @@ def _render_expr(
                 known_types.get(expr.name),
             )
         if expr.name in known_types:
-            kind = known_types[expr.name]
-            text = _action_reference(expr.name, state_name_set)
-            if kind == "number":
-                return _ExprRenderResult(
-                    "_%s_as_double(%s)" % (names.machine_class_name, text),
-                    "float",
-                    text,
-                )
-            if expr.name in names.number_locals:
-                # A later assignment can need a different member. Before it,
-                # a known integer must still work with integer-only operators.
-                text += ".integer" if kind == "int" else ".real"
-            return _ExprRenderResult(text, kind)
+            text = (
+                "scope->%s" % to_c_identifier(expr.name)
+                if expr.name in state_name_set
+                else to_c_identifier(expr.name)
+            )
+            return _ExprRenderResult(text, known_types.get(expr.name))
         return _ExprRenderResult(to_c_identifier(expr.name), None)
     if isinstance(expr, dsl_nodes.Paren):
         inner = _render_expr(expr.expr, known_types, names, state_name_set)
-        return _ExprRenderResult("(%s)" % inner.text, inner.value_type, inner.selected)
+        return _ExprRenderResult("(%s)" % inner.text, inner.value_type)
     if isinstance(expr, dsl_nodes.UnaryOp):
-        if expr.op == "-" and _static_int_literal(expr) == _INT64_MIN:
-            # A minus sign is an operator. The positive token 2**63 is
-            # already too large before that operator can run in strict C99.
-            return _ExprRenderResult("(-9223372036854775807 - 1)", "int")
         inner = _render_expr(expr.expr, known_types, names, state_name_set)
         op = "!" if expr.op == "not" else expr.op
-        if (
-            op == "-"
-            and inner.value_type == "int"
-            and not isinstance(
-                expr.expr, (dsl_nodes.Integer, dsl_nodes.HexInt, dsl_nodes.Name)
-            )
-        ):
-            # A mask or a conditional can yield INT_MIN in the target's int.
-            # Widen before negating it, even if the consumer is already int64.
-            return _ExprRenderResult(
-                "(-(%s)(%s))" % (_c_type("int"), inner.text), "int"
-            )
-        selected = inner.selected if op == "+" else None
-        if op == "-" and inner.selected is not None:
-            selected = "_%s_number_subtract(_%s_number_int(0), %s)" % (
-                names.machine_class_name,
-                names.machine_class_name,
-                inner.selected,
-            )
         return _ExprRenderResult(
-            "(%s%s)" % (op, inner.text), _infer_expr_type(expr, known_types), selected
+            "(%s%s)" % (op, inner.text), _infer_expr_type(expr, known_types)
         )
     if isinstance(expr, dsl_nodes.UFunc):
         inner = _render_expr(expr.expr, known_types, names, state_name_set)
-        argument = inner.as_scalar(names)
         if expr.func == "sign":
             # NaN is neither zero nor positive, so its sign is -1.
-            text = "((%s) == 0 ? 0 : ((%s) > 0 ? 1 : -1))" % (argument, argument)
+            text = "((%s) == 0 ? 0 : ((%s) > 0 ? 1 : -1))" % (inner.text, inner.text)
         elif expr.func == "abs":
             text = (
                 "fabs(%s)" % inner.text
                 if inner.value_type == "float"
-                else "_%s_abs_i64(%s)" % (names.machine_class_name, inner.text)
+                else "llabs(%s)" % inner.text
             )
         elif expr.func == "cbrt":
             # libm cbrt is not correctly rounded everywhere; the helper is the
             # simulator's algorithm, exact on perfect cubes.
-            text = "%s(%s)" % (names.cbrt_f64, argument)
+            text = "%s(%s)" % (names.cbrt_f64, inner.text)
         elif expr.func in _INTEGRAL_RESULT_FUNCTIONS and inner.value_type == "int":
             # An integer argument is its own rounding, so no double round-trip
             # can move it outside the int64 range.
             text = "(%s)" % inner.text
-        elif expr.func in _INTEGRAL_RESULT_FUNCTIONS and inner.selected is not None:
-            text = "_%s_number_%s(%s)" % (
-                names.machine_class_name,
-                expr.func,
-                inner.selected,
-            )
         elif expr.func in _INTEGRAL_RESULT_FUNCTIONS:
             # The DSL result is an integer, so the double is cast after the
             # checks in _emit_expr_checks have rejected NaN and out-of-range
@@ -847,12 +747,11 @@ def _render_expr(
                 _c_type("int"),
                 _integral_value_text(expr.func, inner.text),
             )
+        elif expr.func in _MATH_FUNC_NAMES:
+            text = "%s(%s)" % (expr.func, inner.text)
         else:
-            text = "%s(%s)" % (expr.func, argument)
-        selected = None
-        if expr.func == "abs" and inner.selected is not None:
-            selected = "_%s_number_abs(%s)" % (names.machine_class_name, inner.selected)
-        return _ExprRenderResult(text, _infer_expr_type(expr, known_types), selected)
+            text = "%s(%s)" % (expr.func, inner.text)
+        return _ExprRenderResult(text, _infer_expr_type(expr, known_types))
     if isinstance(expr, dsl_nodes.BinaryOp):
         left = _render_expr(expr.expr1, known_types, names, state_name_set)
         right = _render_expr(expr.expr2, known_types, names, state_name_set)
@@ -867,30 +766,10 @@ def _render_expr(
             # ``_emit_expr_checks`` already fails the cycle before this
             # placeholder can be reached.
             text = _safe_static_zero_result(value_type)
-        elif expr.op in _INT_OPERATORS:
-            if any(
-                x.value_type == "float" and x.selected is None for x in (left, right)
-            ):
-                # The selected arm returns a diagnostic during preflight. C
-                # still type-checks both arms. Keep references to any local
-                # operands so strict builds do not flag them as write-only.
-                text = "((void)(%s), (void)(%s), 0)" % (left.text, right.text)
-            elif expr.op in {"<<", ">>"}:
-                # C promotes the left operand independently of the destination.
-                # Even `1 << width` must use the machine's full integer width.
-                direction = "left" if expr.op == "<<" else "right"
-                text = "_%s_shift_%s(%s, %s)" % (
-                    names.machine_class_name,
-                    direction,
-                    left.integer_value(),
-                    right.integer_value(),
-                )
-            else:
-                text = "((%s) %s (%s))" % (
-                    left.integer_value(),
-                    expr.op,
-                    right.integer_value(),
-                )
+        elif expr.op in _INT_OPERATORS and (
+            left.value_type == "float" or right.value_type == "float"
+        ):
+            text = "0"
         elif expr.op == "**":
             # `value_type` already encodes Python's rule: int only when the
             # exponent is a statically non-negative integer and the base is an
@@ -908,87 +787,22 @@ def _render_expr(
             helper = names.floormod_f64 if value_type == "float" else names.floormod_i64
             text = "%s(%s, %s)" % (helper, left.text, right.text)
         elif expr.op == "/":
-            text = "((double)(((double)(%s)) / (%s)))" % (
-                left.as_scalar(names),
-                right.as_scalar(names),
-            )
+            text = "(((double)(%s)) / (%s))" % (left.text, right.text)
         elif expr.op == "=>":
             text = "((!(%s)) || (%s))" % (left.text, right.text)
         elif expr.op == "xor":
             text = "((%s) != (%s))" % (left.text, right.text)
         elif expr.op == "iff":
             text = "((%s) == (%s))" % (left.text, right.text)
-        elif expr.op in _COMPARISONS and (
-            left.selected is not None or right.selected is not None
-        ):
-            text = "(_%s_compare_numbers(%s, %s) %s 0.0)" % (
-                names.machine_class_name,
-                left.number(names),
-                right.number(names),
-                expr.op,
-            )
-        elif expr.op in _COMPARISONS and {left.value_type, right.value_type} == {
-            "int",
-            "float",
-        }:
-            integer, real = (left, right) if left.value_type == "int" else (right, left)
-            order = "_%s_compare_i64_f64(%s, %s)" % (
-                names.machine_class_name,
-                integer.text,
-                real.text,
-            )
-            lhs, rhs = (order, "0.0") if integer is left else ("0.0", order)
-            text = "(%s %s %s)" % (lhs, expr.op, rhs)
-        elif (
-            value_type == "int"
-            and expr.op in {"+", "-", "*"}
-            and not isinstance(expr.expr1, dsl_nodes.Name)
-            and not isinstance(expr.expr2, dsl_nodes.Name)
-        ):
-            # An integer variable, input or local already promotes its peer.
-            # Two literals, conditionals or sign results can instead compute
-            # in 16- or 32-bit int before reaching a write or comparison.
-            text = "(((%s)(%s)) %s (%s))" % (
-                _c_type("int"),
-                left.text,
-                expr.op,
-                right.text,
-            )
         else:
             text = "((%s) %s (%s))" % (left.text, expr.op, right.text)
-            if value_type == "float" and expr.op in {"+", "-", "*"}:
-                # As for division above, round each operation to double before
-                # its parent consumes it. C99 allows extra precision (e.g. x87)
-                # until an explicit cast. An overflowing product subtracted
-                # from itself must give NaN, even if it fits an x87 register.
-                text = "((double)%s)" % text
-        operation = _selected_operation(expr, left, right)
-        selected = None
-        if operation is not None:
-            selected = "_%s_number_%s(%s, %s)" % (
-                names.machine_class_name,
-                operation,
-                left.number(names),
-                right.number(names),
-            )
-        return _ExprRenderResult(text, value_type, selected)
+        return _ExprRenderResult(text, value_type)
     if isinstance(expr, dsl_nodes.ConditionalOp):
         cond = _render_expr(expr.cond, known_types, names, state_name_set)
         value_true = _render_expr(expr.value_true, known_types, names, state_name_set)
         value_false = _render_expr(expr.value_false, known_types, names, state_name_set)
         text = "((%s) ? (%s) : (%s))" % (cond.text, value_true.text, value_false.text)
-        selected = None
-        if (
-            value_true.selected is not None
-            or value_false.selected is not None
-            or {value_true.value_type, value_false.value_type} == {"int", "float"}
-        ):
-            selected = "((%s) ? %s : %s)" % (
-                cond.text,
-                value_true.number(names),
-                value_false.number(names),
-            )
-        return _ExprRenderResult(text, _infer_expr_type(expr, known_types), selected)
+        return _ExprRenderResult(text, _infer_expr_type(expr, known_types))
     raise TypeError("Unsupported C expression node: %r" % (type(expr),))
 
 
@@ -1031,39 +845,6 @@ def _emit_error(
     _line(lines, indent, level, "return %s;" % names.failure)
 
 
-def _check_integer_operands(lines, left, right, op, names, usage, indent, level):
-    """Report the selected types before applying an integer-only operator."""
-    operands = (left, right)
-    for pair in (("float", "float"), ("float", "int"), ("int", "float")):
-        if any(
-            x.selected is None and _python_type_name(x.value_type) != kind
-            for x, kind in zip(operands, pair)
-        ):
-            continue
-        conditions = [
-            "%s(%s).integral" % ("!" if kind == "float" else "", x.selected)
-            for x, kind in zip(operands, pair)
-            if x.selected is not None
-        ]
-        if conditions:
-            _line(lines, indent, level, "if (%s) {" % " && ".join(conditions))
-        message = (
-            "%s evaluation failed: unsupported operand type(s) for %s: '%s' and '%s'"
-            % (usage, op, pair[0], pair[1])
-        )
-        _emit_error(
-            lines,
-            names,
-            indent,
-            level + int(bool(conditions)),
-            message,
-            "INVALID_OPERAND",
-        )
-        if conditions:
-            _line(lines, indent, level, "}")
-    return not any(x.selected is None and x.value_type == "float" for x in operands)
-
-
 def _emit_expr_checks(
     lines: List[str],
     expr: dsl_nodes.Expr,
@@ -1073,14 +854,7 @@ def _emit_expr_checks(
     usage: str,
     indent: str,
     level: int,
-    selected: bool = False,
-) -> None:
-    """Emit lazy diagnostics without suppressing the enclosing assignment.
-
-    A statically invalid operand can sit in the untaken arm of a choice.
-    The selected arm exits on error. Both arms must still be valid C, and
-    later statements need the declaration even when the value always fails.
-    """
+) -> bool:
     # The messages are the runtime's own; imported here because the catalog
     # loads Z3, which code generation does not need.
     from ..semantics.catalog import COMPLEX_POWER_MESSAGE, MATH_DOMAIN_MESSAGE
@@ -1089,53 +863,24 @@ def _emit_expr_checks(
     state_name_set = set(state_names)
     if isinstance(expr, dsl_nodes.Paren):
         return _emit_expr_checks(
-            lines,
-            expr.expr,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level,
-            selected,
+            lines, expr.expr, known_types, state_name_set, names, usage, indent, level
         )
     if isinstance(expr, dsl_nodes.UnaryOp):
         return _emit_expr_checks(
-            lines,
-            expr.expr,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level,
-            selected and expr.op in ("+", "-"),
+            lines, expr.expr, known_types, state_name_set, names, usage, indent, level
         )
     if isinstance(expr, dsl_nodes.UFunc):
-        _emit_expr_checks(
-            lines,
-            expr.expr,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level,
-            selected or expr.func != "abs",
+        safe = _emit_expr_checks(
+            lines, expr.expr, known_types, state_name_set, names, usage, indent, level
         )
         argument = _render_expr(expr.expr, known_types, names, state_name_set)
-        value = argument.as_scalar(names)
-        if expr.func in _INTEGRAL_RESULT_FUNCTIONS and argument.selected is not None:
-            # The integer alternative returns unchanged. Its unused real field
-            # is zero, so only the floating alternative can fail these checks.
-            value = "(%s).real" % argument.selected
         domain = _MATH_DOMAIN_CHECKS.get(expr.func)
         if expr.func in _FINITE_ARGUMENT_FUNCTIONS and argument.value_type != "int":
             domain = "(%(x)s) == (%(x)s) && ((%(x)s) - (%(x)s)) != 0"
         if expr.func in _INTEGRAL_RESULT_FUNCTIONS and argument.value_type != "int":
             # NaN has no integer value.  The catalog keeps Python's conversion
             # wording for it, so the generated runtime reports the same text.
-            _line(lines, indent, level, "if ((%s) != (%s)) {" % (value, value))
+            _line(lines, indent, level, "if ((%s) != (%s)) {" % (argument.text, argument.text))
             _emit_error(
                 lines,
                 names,
@@ -1146,7 +891,7 @@ def _emit_expr_checks(
             )
             _line(lines, indent, level, "}")
         if domain is not None:
-            _line(lines, indent, level, "if (%s) {" % (domain % {"x": value}))
+            _line(lines, indent, level, "if (%s) {" % (domain % {"x": argument.text}))
             _emit_error(
                 lines,
                 names,
@@ -1159,50 +904,53 @@ def _emit_expr_checks(
         if expr.func in _INTEGRAL_RESULT_FUNCTIONS and argument.value_type != "int":
             _emit_integral_range_check(
                 lines,
-                _integral_value_text(expr.func, value),
+                _integral_value_text(expr.func, argument.text),
                 usage,
                 names,
                 indent,
                 level,
             )
-        return
+        return safe
     if isinstance(expr, dsl_nodes.ConditionalOp):
         cond = _render_expr(expr.cond, known_types, names, state_name_set).text
-        _emit_expr_checks(
+        safe = _emit_expr_checks(
             lines, expr.cond, known_types, state_name_set, names, usage, indent, level
         )
         _line(lines, indent, level, "if (%s) {" % cond)
-        _emit_expr_checks(
-            lines,
-            expr.value_true,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level + 1,
-            selected,
+        safe = (
+            _emit_expr_checks(
+                lines,
+                expr.value_true,
+                known_types,
+                state_name_set,
+                names,
+                usage,
+                indent,
+                level + 1,
+            )
+            and safe
         )
         _line(lines, indent, level, "} else {")
-        _emit_expr_checks(
-            lines,
-            expr.value_false,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level + 1,
-            selected,
+        safe = (
+            _emit_expr_checks(
+                lines,
+                expr.value_false,
+                known_types,
+                state_name_set,
+                names,
+                usage,
+                indent,
+                level + 1,
+            )
+            and safe
         )
         _line(lines, indent, level, "}")
-        return
+        return safe
     if isinstance(expr, dsl_nodes.BinaryOp):
         left = _render_expr(expr.expr1, known_types, names, state_name_set)
         right = _render_expr(expr.expr2, known_types, names, state_name_set)
-        if expr.op in {"&&", "=>", "||"}:
-            # Implication only needs its consequent when the premise holds.
-            _emit_expr_checks(
+        if expr.op == "&&":
+            safe = _emit_expr_checks(
                 lines,
                 expr.expr1,
                 known_types,
@@ -1212,8 +960,83 @@ def _emit_expr_checks(
                 indent,
                 level,
             )
-            test = "!(%s)" % left.text if expr.op == "||" else left.text
-            _line(lines, indent, level, "if (%s) {" % test)
+            _line(lines, indent, level, "if (%s) {" % left.text)
+            safe = (
+                _emit_expr_checks(
+                    lines,
+                    expr.expr2,
+                    known_types,
+                    state_name_set,
+                    names,
+                    usage,
+                    indent,
+                    level + 1,
+                )
+                and safe
+            )
+            _line(lines, indent, level, "}")
+            return safe
+        if expr.op == "=>":
+            # An implication evaluates its consequent only when the premise
+            # holds, exactly like ``&&``.
+            safe = _emit_expr_checks(
+                lines,
+                expr.expr1,
+                known_types,
+                state_name_set,
+                names,
+                usage,
+                indent,
+                level,
+            )
+            _line(lines, indent, level, "if (%s) {" % left.text)
+            safe = (
+                _emit_expr_checks(
+                    lines,
+                    expr.expr2,
+                    known_types,
+                    state_name_set,
+                    names,
+                    usage,
+                    indent,
+                    level + 1,
+                )
+                and safe
+            )
+            _line(lines, indent, level, "}")
+            return safe
+        if expr.op == "||":
+            safe = _emit_expr_checks(
+                lines,
+                expr.expr1,
+                known_types,
+                state_name_set,
+                names,
+                usage,
+                indent,
+                level,
+            )
+            _line(lines, indent, level, "if (!(%s)) {" % left.text)
+            safe = (
+                _emit_expr_checks(
+                    lines,
+                    expr.expr2,
+                    known_types,
+                    state_name_set,
+                    names,
+                    usage,
+                    indent,
+                    level + 1,
+                )
+                and safe
+            )
+            _line(lines, indent, level, "}")
+            return safe
+
+        safe = _emit_expr_checks(
+            lines, expr.expr1, known_types, state_name_set, names, usage, indent, level
+        )
+        safe = (
             _emit_expr_checks(
                 lines,
                 expr.expr2,
@@ -1222,65 +1045,12 @@ def _emit_expr_checks(
                 names,
                 usage,
                 indent,
-                level + 1,
+                level,
             )
-            _line(lines, indent, level, "}")
-            return
-
-        # Keep preflight and execution in the same numeric domain. In particular,
-        # rounding a selected integer before subtracting a large offset can turn
-        # a nonzero divisor into zero, or hide an actual zero divisor.
-        exact = (
-            expr.op in _COMPARISONS
-            or expr.op in _INT_OPERATORS
-            or expr.op == "/"
-            or (selected and _selected_operation(expr, left, right) is not None)
-        )
-        _emit_expr_checks(
-            lines,
-            expr.expr1,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level,
-            exact,
-        )
-        _emit_expr_checks(
-            lines,
-            expr.expr2,
-            known_types,
-            state_name_set,
-            names,
-            usage,
-            indent,
-            level,
-            exact,
+            and safe
         )
         if expr.op in {"/", "%"}:
-            _line(
-                lines, indent, level, "if ((%s) == 0) {" % right.as_scalar(names, exact)
-            )
-            kind = "DIVISION_BY_ZERO" if expr.op == "/" else "MODULO_BY_ZERO"
-            if exact and (left.selected is not None or right.selected is not None):
-                _line(
-                    lines,
-                    indent,
-                    level + 1,
-                    "if ((%s).integral && (%s).integral) {"
-                    % (left.number(names), right.number(names)),
-                )
-                _emit_error(
-                    lines,
-                    names,
-                    indent,
-                    level + 2,
-                    "%s evaluation failed: %s"
-                    % (usage, _zero_division_message(expr.op, "int", "0")),
-                    kind,
-                )
-                _line(lines, indent, level + 1, "}")
+            _line(lines, indent, level, "if ((%s) == 0) {" % right.text)
             _emit_error(
                 lines,
                 names,
@@ -1295,12 +1065,10 @@ def _emit_expr_checks(
                         right.text,
                     ),
                 ),
-                kind,
+                "DIVISION_BY_ZERO" if expr.op == "/" else "MODULO_BY_ZERO",
             )
             _line(lines, indent, level, "}")
         if expr.op == "**":
-            base = left.as_scalar(names, exact)
-            power = right.as_scalar(names, exact)
             # Python raises ZeroDivisionError for a zero base with a negative
             # exponent, while evaluating the operator and independently of the
             # writeback target type. A float target never reaches the int
@@ -1313,7 +1081,7 @@ def _emit_expr_checks(
                     lines,
                     indent,
                     level,
-                    "if ((%s) < 0 && (%s) == 0) {" % (power, base),
+                    "if ((%s) < 0 && (%s) == 0) {" % (right.text, left.text),
                 )
                 _emit_error(
                     lines,
@@ -1333,7 +1101,8 @@ def _emit_expr_checks(
                     lines,
                     indent,
                     level,
-                    "if ((%s) < 0 && (%s) != floor(%s)) {" % (base, power, power),
+                    "if ((%s) < 0 && (%s) != floor(%s)) {"
+                    % (left.text, right.text, right.text),
                 )
                 _emit_error(
                     lines,
@@ -1345,13 +1114,30 @@ def _emit_expr_checks(
                 )
                 _line(lines, indent, level, "}")
         if expr.op in _INT_OPERATORS:
-            if not _check_integer_operands(
-                lines, left, right, expr.op, names, usage, indent, level
-            ):
-                return
+            invalid = left.value_type == "float" or right.value_type == "float"
+            if invalid:
+                message = (
+                    "%s evaluation failed: unsupported operand type(s) for %s: '%s' and '%s'"
+                    % (
+                        usage,
+                        expr.op,
+                        _python_type_name(left.value_type),
+                        _python_type_name(right.value_type),
+                    )
+                )
+                _emit_error(lines, names, indent, level, message, "INVALID_OPERAND")
+                return False
         if expr.op in {"<<", ">>"}:
-            # Invalid types take precedence over a negative count. A negative
-            # count would be undefined in C (C11 6.5.7p3).
+            # Python rejects a negative shift count with ValueError, while C
+            # leaves it undefined (C11 6.5.7p3).  The check runs after the
+            # float-operand check above, which is right for a genuinely float
+            # operand -- the simulator raises TypeError there first.  It is
+            # *not* right for an operand whose inferred type is float only
+            # because it came from ``**``: the simulator evaluates that to an
+            # int and raises ValueError for the negative count, while the
+            # float-operand branch returns early and this check never runs.
+            # That gap belongs to the ``**`` type inference, not to the order
+            # here; see the shift-of-power note in the pull request.
             if _is_static_negative(expr.expr2):
                 # Do not emit the count even in a guard: INT64_MIN is valid DSL
                 # syntax but its positive magnitude is not a signed C literal.
@@ -1366,7 +1152,7 @@ def _emit_expr_checks(
                     "NEGATIVE_SHIFT_COUNT",
                 )
             else:
-                _line(lines, indent, level, "if ((%s) < 0) {" % right.integer_value())
+                _line(lines, indent, level, "if ((%s) < 0) {" % right.text)
                 _emit_error(
                     lines,
                     names,
@@ -1376,16 +1162,14 @@ def _emit_expr_checks(
                     "NEGATIVE_SHIFT_COUNT",
                 )
                 _line(lines, indent, level, "}")
+        return safe
+    return True
 
 
-def _action_reference(name: str, state_vars: Container[str]) -> str:
-    """Keep DSL temporaries distinct from parameters and generated loop variables."""
+def _state_target(name: str, state_vars: Mapping[str, str]) -> str:
     if name in state_vars:
         return "scope->%s" % to_c_identifier(name)
-    # DSL identifiers already consist of ASCII identifier characters. Prefix
-    # the original spelling so even a C keyword and its escaped form (e.g.
-    # auto and auto_) remain distinct. Use the same rule for reads and writes.
-    return "pyfcstm_local_" + name
+    return to_c_identifier(name)
 
 
 def _c_type(value_type: Optional[str]) -> str:
@@ -1435,7 +1219,8 @@ def _emit_integral_range_check(
         names,
         indent,
         level + 1,
-        "%s evaluation failed: integer result is outside signed 64-bit range" % usage,
+        "%s evaluation failed: integer result is outside signed 64-bit range"
+        % usage,
         "OVERFLOW_ERROR",
     )
     _line(lines, indent, level, "}")
@@ -1464,17 +1249,10 @@ def _emit_non_finite_writeback_check(
     )
     _line(lines, indent, level, "if (%s != %s) {" % (value, value))
     _emit_error(lines, names, indent, level + 1, detail % "nan", "WRITEBACK_NON_FINITE")
-    _line(
-        lines,
-        indent,
-        level,
-        "} else if (%s - %s != 0 && %s > 0) {" % (value, value, value),
-    )
+    _line(lines, indent, level, "} else if (%s - %s != 0 && %s > 0) {" % (value, value, value))
     _emit_error(lines, names, indent, level + 1, detail % "inf", "WRITEBACK_NON_FINITE")
     _line(lines, indent, level, "} else if (%s - %s != 0) {" % (value, value))
-    _emit_error(
-        lines, names, indent, level + 1, detail % "-inf", "WRITEBACK_NON_FINITE"
-    )
+    _emit_error(lines, names, indent, level + 1, detail % "-inf", "WRITEBACK_NON_FINITE")
     _line(lines, indent, level, "}")
 
 
@@ -1506,34 +1284,6 @@ def _emit_int64_range_check(
     _line(lines, indent, level, "}")
 
 
-def _number_locals(statements, state_types, names):
-    """Find action temporaries that can carry either an integer or a float.
-
-    C needs fixed storage at the first assignment, before a later branch
-    may change the type. A temporary has no declared DSL conversion, so it
-    must retain the chosen value even if its source is overwritten later.
-    """
-    types = {}
-
-    def visit(block):
-        for item in block:
-            if isinstance(item, dsl_nodes.OperationIf):
-                for branch in item.branches:
-                    visit(branch.statements)
-            elif item.name not in state_types:
-                expr = _render_expr(
-                    item.expr, {**state_types, **types}, names, state_types.keys()
-                )
-                previous = types.get(item.name, expr.value_type)
-                if expr.selected is not None or previous != expr.value_type:
-                    types[item.name] = "number"
-                else:
-                    types[item.name] = expr.value_type
-
-    visit(statements)
-    return frozenset(name for name, kind in types.items() if kind == "number")
-
-
 def _render_statement_sequence(
     statements: Sequence[dsl_nodes.OperationalStatement],
     state_types: Mapping[str, str],
@@ -1547,14 +1297,11 @@ def _render_statement_sequence(
     for statement in statements:
         known_types = {**state_types, **current_types}
         if isinstance(statement, dsl_nodes.OperationAssignment):
-            target = _action_reference(statement.name, state_types)
+            target = _state_target(statement.name, state_types)
             expr = _render_expr(statement.expr, known_types, names, state_types.keys())
-            tagged = statement.name in names.number_locals
-            selected = expr.selected is not None and (
-                tagged or statement.name in state_types
-            )
-            _emit_expr_checks(
-                lines,
+            checks: List[str] = []
+            safe = _emit_expr_checks(
+                checks,
                 statement.expr,
                 known_types,
                 state_types.keys(),
@@ -1562,51 +1309,25 @@ def _render_statement_sequence(
                 "operation assignment to '%s'" % statement.name,
                 indent,
                 level,
-                selected,
             )
+            lines.extend(checks)
+            if not safe:
+                continue
             if statement.name not in state_types:
-                inferred_type = "number" if selected else expr.value_type
+                inferred_type = _infer_expr_type(statement.expr, known_types)
                 if statement.name not in current_types:
-                    storage = (
-                        "_%sNumber" % names.machine_class_name
-                        if tagged
-                        else _c_type(inferred_type)
-                    )
                     _line(
                         lines,
                         indent,
                         level,
-                        "%s %s;" % (storage, target),
+                        "%s %s;"
+                        % (_c_type(inferred_type), to_c_identifier(statement.name)),
                     )
                 if inferred_type is not None:
                     current_types[statement.name] = inferred_type
-                if tagged:
-                    _line(
-                        lines, indent, level, "%s = %s;" % (target, expr.number(names))
-                    )
-                    continue
             if state_types.get(statement.name) == "int" and expr.value_type == "float":
                 temp_name = "__pyfcstm_value_%d" % len(lines)
-                value = expr.text
-                converted = "(PYFCSTM_GENERATED_INT64)%s" % temp_name
-                if selected:
-                    # number_int initializes its inactive real field to zero,
-                    # so the existing floating checks are harmless on that path.
-                    saved = "__pyfcstm_number_%d" % len(lines)
-                    _line(
-                        lines,
-                        indent,
-                        level,
-                        "_%sNumber %s = %s;"
-                        % (names.machine_class_name, saved, expr.selected),
-                    )
-                    value = saved + ".real"
-                    converted = "%s.integral ? %s.integer : %s" % (
-                        saved,
-                        saved,
-                        converted,
-                    )
-                _line(lines, indent, level, "double %s = %s;" % (temp_name, value))
+                _line(lines, indent, level, "double %s = %s;" % (temp_name, expr.text))
                 _emit_non_finite_writeback_check(
                     lines,
                     temp_name,
@@ -1645,25 +1366,19 @@ def _render_statement_sequence(
                     lines,
                     indent,
                     level,
-                    "%s = %s;" % (target, converted),
+                    "%s = (PYFCSTM_GENERATED_INT64)%s;" % (target, temp_name),
                 )
                 continue
-            _line(
-                lines,
-                indent,
-                level,
-                "%s = %s;" % (target, expr.as_scalar(names, selected)),
-            )
+            _line(lines, indent, level, "%s = %s;" % (target, expr.text))
             continue
 
         if isinstance(statement, dsl_nodes.OperationIf):
-            changed_types = set()
 
             def emit_branch_body(
                 branch: dsl_nodes.OperationIfBranch, body_level: int
             ) -> None:
                 """Emit one branch body with simulator-compatible local scope."""
-                body, outgoing = _render_statement_sequence(
+                body, _ = _render_statement_sequence(
                     tuple(branch.statements),
                     state_types,
                     dict(current_types),
@@ -1671,9 +1386,6 @@ def _render_statement_sequence(
                     indent,
                     body_level,
                 )
-                for name in current_types.keys() & names.number_locals:
-                    if outgoing[name] != current_types[name]:
-                        changed_types.add(name)
                 if body:
                     lines.extend(body)
                 else:
@@ -1715,8 +1427,6 @@ def _render_statement_sequence(
                     _line(lines, indent, chain_level, "}")
 
             emit_branch_chain(0, level)
-            for name in changed_types:
-                current_types[name] = "number"
             continue
 
         raise TypeError("Unsupported C operation statement: %r" % (type(statement),))
@@ -1761,9 +1471,6 @@ def render_c_action_body(
     state_types = _normalise_var_types(var_types)
     nodes = tuple(_coerce_statement(statement) for statement in statements)
     names = _CNames(machine_class_name, machine_macro_name, _readonly_roles(var_types))
-    number_locals = _number_locals(nodes, state_types, names)
-    if number_locals:
-        names = replace(names, number_locals=number_locals)
     lines = [
         "%s(void)machine;" % indent,
         "%s(void)scope;" % indent,
@@ -1829,9 +1536,7 @@ def render_c_reset_vars_body(
                 continue
         elif readonly_role is not None:
             continue
-        member = (
-            readonly_value_identifier(name) if parameters else to_c_identifier(name)
-        )
+        member = readonly_value_identifier(name) if parameters else to_c_identifier(name)
         target = "scope->%s" % member
         level = 1
         if initial_options:
@@ -1845,7 +1550,7 @@ def render_c_reset_vars_body(
             _line(lines, indent, 1, "} else {")
             level = 2
         expr = _render_expr(define.init, state_types, names, state_types.keys())
-        _emit_expr_checks(
+        safe = _emit_expr_checks(
             lines,
             define.init,
             state_types,
@@ -1855,44 +1560,45 @@ def render_c_reset_vars_body(
             indent,
             level,
         )
-        if state_types.get(name) == "int" and expr.value_type == "float":
-            temp_name = "__pyfcstm_init_%d" % len(lines)
-            _line(lines, indent, level, "double %s = %s;" % (temp_name, expr.text))
-            _emit_non_finite_writeback_check(
-                lines,
-                temp_name,
-                name,
-                "variable '%s' initializer" % name,
-                names,
-                indent,
-                level,
-            )
-            _emit_int64_range_check(lines, temp_name, name, names, indent, level)
-            _line(
-                lines,
-                indent,
-                level,
-                "if (%s != (double)((PYFCSTM_GENERATED_INT64)%s)) {"
-                % (temp_name, temp_name),
-            )
-            _line(
-                lines,
-                indent,
-                level + 1,
-                "%s(machine, \"Variable '%s' is int type, cannot assign float %%.15g; non-integer float from variable '%s' initializer\", %s);"
-                % (names.set_error, name, name, temp_name),
-            )
-            _emit_error_kind(lines, indent, level + 1, "WRITEBACK_NON_INTEGRAL")
-            _line(lines, indent, level + 1, "return %s;" % names.failure)
-            _line(lines, indent, level, "}")
-            _line(
-                lines,
-                indent,
-                level,
-                "%s = (PYFCSTM_GENERATED_INT64)%s;" % (target, temp_name),
-            )
-        else:
-            _line(lines, indent, level, "%s = %s;" % (target, expr.text))
+        if safe:
+            if state_types.get(name) == "int" and expr.value_type == "float":
+                temp_name = "__pyfcstm_init_%d" % len(lines)
+                _line(lines, indent, level, "double %s = %s;" % (temp_name, expr.text))
+                _emit_non_finite_writeback_check(
+                    lines,
+                    temp_name,
+                    name,
+                    "variable '%s' initializer" % name,
+                    names,
+                    indent,
+                    level,
+                )
+                _emit_int64_range_check(lines, temp_name, name, names, indent, level)
+                _line(
+                    lines,
+                    indent,
+                    level,
+                    "if (%s != (double)((PYFCSTM_GENERATED_INT64)%s)) {"
+                    % (temp_name, temp_name),
+                )
+                _line(
+                    lines,
+                    indent,
+                    level + 1,
+                    "%s(machine, \"Variable '%s' is int type, cannot assign float %%.15g; non-integer float from variable '%s' initializer\", %s);"
+                    % (names.set_error, name, name, temp_name),
+                )
+                _emit_error_kind(lines, indent, level + 1, "WRITEBACK_NON_INTEGRAL")
+                _line(lines, indent, level + 1, "return %s;" % names.failure)
+                _line(lines, indent, level, "}")
+                _line(
+                    lines,
+                    indent,
+                    level,
+                    "%s = (PYFCSTM_GENERATED_INT64)%s;" % (target, temp_name),
+                )
+            else:
+                _line(lines, indent, level, "%s = %s;" % (target, expr.text))
         if initial_options:
             _line(lines, indent, 1, "}")
     lines.append("%sreturn %s;" % (indent, names.success))

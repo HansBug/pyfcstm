@@ -1259,7 +1259,7 @@ jobs:
         if: ${{ env.OS_NAME == 'Windows' }}
         shell: bash
         run: |
-          python -m tools.test_cli dist/pyfcstm.exe --test-dsl docs/source/_models/simple_machine.fcstm --template-dir test/testfile/template_1
+          python -m tools.test_cli dist/pyfcstm.exe --test-dsl docs/source/tutorials/cli/simple_machine.fcstm --template-dir test/testfile/template_1
       - name: Record CLI identity and archive digest
         env:
           TARGET_TAG: ${{ needs.resolve_release_target.outputs.tag }}

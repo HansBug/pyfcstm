@@ -210,6 +210,7 @@ class StateMachineCodeRenderer:
         self.config_file = os.path.join(self.template_dir, config_file)
 
         self.env = create_env()
+        self.env.loader = jinja2.FileSystemLoader(self.template_dir)
         self._ignore_patterns = [".git"]
         self._prepare_for_configs()
 

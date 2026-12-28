@@ -6,6 +6,12 @@ pyfcstm.render.emit.deferred\_rows
 .. automodule:: pyfcstm.render.emit.deferred_rows
 
 
+commits
+-----------------------------------------------------
+
+.. autofunction:: commits
+
+
 attempt
 -----------------------------------------------------
 

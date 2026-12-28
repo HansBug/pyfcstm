@@ -209,7 +209,7 @@ build: build_assets diagram_assets_check build_info_cli
 
 test_cli:
 	python -m tools.test_cli dist/pyfcstm \
-		--test-dsl docs/source/_models/simple_machine.fcstm \
+		--test-dsl docs/source/tutorials/cli/simple_machine.fcstm \
 		--template-dir test/testfile/template_1
 clean:
 	$(MAKE) build_assets_clean

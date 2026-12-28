@@ -6,6 +6,12 @@ pyfcstm.render.emit.bounded
 .. automodule:: pyfcstm.render.emit.bounded
 
 
+REPLAY
+-----------------------------------------------------
+
+.. autodata:: REPLAY
+
+
 START
 -----------------------------------------------------
 
@@ -16,6 +22,25 @@ TRIAL\_CALL
 -----------------------------------------------------
 
 .. autodata:: TRIAL_CALL
+
+
+TrialPlan
+-----------------------------------------------------
+
+.. autoclass:: TrialPlan
+    :members: checkpoint,commit,saved,written,history
+
+
+access\_sets
+-----------------------------------------------------
+
+.. autofunction:: access_sets
+
+
+plan\_trial
+-----------------------------------------------------
+
+.. autofunction:: plan_trial
 
 
 helpers

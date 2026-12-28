@@ -24,6 +24,12 @@ COMPLETING\_SELECT
 .. autodata:: COMPLETING_SELECT
 
 
+accept
+-----------------------------------------------------
+
+.. autofunction:: accept
+
+
 supported
 -----------------------------------------------------
 

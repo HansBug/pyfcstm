@@ -3,12 +3,11 @@
 from pyfcstm.model.expr import BinaryOp, Integer, Variable
 from pyfcstm.render.c_runtime import readonly_value_identifier
 
-from .breakpoints import locate
-from .columns import column
-from .dense import table_integer
-from .indexed import group_access, guard_body, require
-from .layout import Unsupported
-from .ranges import conjunction
+from .arrays import table_integer
+from .indexed import group_access, guard_body
+from .intervals import conjunction, locate
+from .layout import Unsupported, require
+from .row_pack import column
 
 
 def symbol(machine_layout, x):
@@ -172,6 +171,6 @@ def boundaries(machine_layout, paths):
         return decide(machine_layout, paths)
     except Unsupported:
         # Other guards keep the priority-preserving interval index.
-        from .breakpoints import decision
+        from .intervals import decision
 
         return decision(machine_layout, paths)

@@ -24,9 +24,6 @@ globals:
   plan_native:
     type: import
     from: pyfcstm.render.emit.native.NativePlan
-  static_diagnostics:
-    type: import
-    from: pyfcstm.render.emit.static_diagnostics.static_diagnostics
   utf8_rows:
     type: import
     from: pyfcstm.render.emit.native.utf8_rows
@@ -39,18 +36,15 @@ globals:
   hook_rows:
     type: import
     from: pyfcstm.render.c_kernel.hook_rows
-  render_c_storage_macros:
+  private_storage_bytes:
     type: import
-    from: pyfcstm.render.c_kernel.render_c_storage_macros
+    from: pyfcstm.render.c_kernel.private_storage_bytes
   render_c_configuration_header:
     type: import
     from: pyfcstm.render.c_configuration.render_c_configuration_header
   readonly_value_identifier:
     type: import
     from: pyfcstm.render.c_runtime.readonly_value_identifier
-  render_c_mixed_comparison:
-    type: import
-    from: pyfcstm.render.c_runtime.render_c_mixed_comparison
   render_c_action_body:
     type: import
     from: pyfcstm.render.c_runtime.render_c_action_body
@@ -234,6 +228,7 @@ tests:
     from: pyfcstm.utils.is_c_public_identifier_reserved
 
 ignores:
+  - '/components/'
   - 'README.md'
   - 'README_zh.md'
   - 'template.json'

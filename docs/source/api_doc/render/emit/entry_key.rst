@@ -20,6 +20,13 @@ Index
     :members: source,key,first,count
 
 
+Partition
+-----------------------------------------------------
+
+.. autoclass:: Partition
+    :members: source,key,cuts,buckets
+
+
 find
 -----------------------------------------------------
 
@@ -30,3 +37,27 @@ regular
 -----------------------------------------------------
 
 .. autofunction:: regular
+
+
+constraints
+-----------------------------------------------------
+
+.. autofunction:: constraints
+
+
+analyze
+-----------------------------------------------------
+
+.. autofunction:: analyze
+
+
+build
+-----------------------------------------------------
+
+.. autofunction:: build
+
+
+iterator
+-----------------------------------------------------
+
+.. autofunction:: iterator

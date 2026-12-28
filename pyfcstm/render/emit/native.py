@@ -8,20 +8,24 @@ from pyfcstm.render.c_kernel_engine import ENGINE_CODE, _engine_types
 from pyfcstm.render.c_runtime import _quote_c_string, render_c_reset_vars_body
 from pyfcstm.utils import to_c_identifier
 
-from .arith import masks
-from .arrays import layout_stores, modulo_functions, plan_modulo
-from .c_predicates import simplify
+from .arrays import (
+    NEVER,
+    RESET,
+    group_entries,
+    layout_stores,
+    modulo_functions,
+    plan_modulo,
+    reset,
+    reset_table,
+)
 from .catalog import Catalog, UnmappedColumn, use_columns
 from .classify import enabled
-from .comparison import numeric_helpers
-from .dense import NEVER, reset_table
-from .diagnostic_space import ErrorSpace
-from .initial_floats import RESET, group_entries, reset
+from .expressions import masks, simplify
 from .layout import Layout
 from .position_tables import plan_bridge
 from .rom_tables import ATTR, hook_dispatch
 from .selection import choose
-from .storage import plan_storage
+from .storage import ErrorSpace, plan_storage
 
 
 def utf8_rows(source):
@@ -218,17 +222,13 @@ class NativePlan:
         self.modulo = modulo_functions(machine_layout, self.divisors)
         self.reset = self.variable_defaults()
         # Parameter expressions run before persistent defaults and can be
-        # the only site requiring a numeric helper or a floating diagnostic.
+        # the only site requiring a floating diagnostic.
         self.reset_parameters = render_c_reset_vars_body(
             model.defines,
             machine_layout.cls,
             machine_layout.macro,
             parameters=True,
             initial_options=True,
-        )
-        self.numeric_helpers = numeric_helpers(
-            machine_layout,
-            (self.tables, self.engine, self.reset, self.reset_parameters, self.bridge),
         )
         if self.compact:
             self.diagnostics.include(self.reset)
@@ -247,6 +247,24 @@ class NativePlan:
             machine_layout, self.floats, "hot" if self.hot else "temporary"
         )
         meta.update(short_divisors=len(self.divisors), compact=self.compact)
+
+    @property
+    def float_diagnostics(self):
+        return any(
+            "%.15g" in section
+            for section in (
+                self.tables,
+                self.reset,
+                self.reset_parameters,
+                self.engine,
+                self.default_engine,
+                self.bridge,
+                self.modulo,
+                self.events,
+                self.init_check,
+                self.hot_check,
+            )
+        )
 
     @staticmethod
     def source_literal(line):

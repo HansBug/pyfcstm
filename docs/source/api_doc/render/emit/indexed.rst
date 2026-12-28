@@ -25,12 +25,6 @@ Path
     :members: tid,trigger,guard,effects,dst,intermediate
 
 
-require
------------------------------------------------------
-
-.. autofunction:: require
-
-
 skeleton
 -----------------------------------------------------
 

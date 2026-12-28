@@ -18,12 +18,9 @@ from pyfcstm.render.c_runtime import (
     render_c_condition_body,
 )
 
-from .bounded import helpers
-from .bus_callbacks import dispatch_body
-from .dense import data_column, table_integer
-from .event_plan import normalize
-from .layout import Unsupported
-from .poll import unique
+from .arrays import data_column, table_integer
+from .event_plan import dispatch_body, normalize, unique
+from .layout import Unsupported, require
 
 
 @dataclass
@@ -34,11 +31,6 @@ class Path:
     effects: object
     dst: int
     intermediate: int = -1
-
-
-def require(test, explanation):
-    if not test:
-        raise Unsupported(explanation)
 
 
 def skeleton(machine_layout):
@@ -206,7 +198,7 @@ def group_access(machine_layout, paths, guards):
     tests = [guard_body(machine_layout, g) for g in guards]
     stores = [action_body(machine_layout, p) for p in paths]
     targets = [p.dst for p in paths]
-    from .columns import grouped
+    from .row_pack import grouped
 
     group = grouped(tests, stores, targets)
     if group is not None:
@@ -395,7 +387,7 @@ def activate(machine_layout, stable, plans):
         setup, add, "out->count = event_count; out->ids[0] = best;"
     )
     if linear and pure and n >= 8:
-        from .priority import first_event
+        from .event_plan import first_event
 
         normal = first_event(n)
     if not pure:
@@ -477,9 +469,11 @@ def event_case(machine_layout, paths, poll, pure, poll_once):
 
 
 def lower(machine_layout, poll):
+    from .bounded import helpers
+
     events_block = ""
     first, stable, pseudo = skeleton(machine_layout)
-    from .sparse_rows import lower as sparse_lower
+    from .event_dispatch import sparse_lower
 
     try:
         return sparse_lower(machine_layout, first, stable, poll)
@@ -498,7 +492,7 @@ def lower(machine_layout, poll):
         )
         prefix[sid] = paths[:cut]
         stable[sid] = paths[cut:]
-    from .grid import lower as grid_lower
+    from .event_dispatch import grid_lower
 
     try:
         events_block, events, grid, grid_lines = grid_lower(
@@ -509,7 +503,7 @@ def lower(machine_layout, poll):
         grid = None
     shortlist = False
     if grid is None:
-        from .range_events import lower as range_lower
+        from .event_dispatch import range_lower
 
         try:
             events_block, events, grid, grid_lines = range_lower(
@@ -564,7 +558,7 @@ static int @P@@DISPATCH@(@T@Priv *m)
                 lines = integer_case(machine_layout, paths)
             except Unsupported:
                 # The equality fast path excludes intersections and overlapping intervals.
-                from .ranges import range_case
+                from .intervals import range_case
 
                 try:
                     lines = range_case(machine_layout, paths)

@@ -1,0 +1,74 @@
+{% set leaves = plan.leaves -%}
+{% for sid, choices in leaves.pairs.items() %}    def _leaf_choice_{{ sid }}(self, local, values, events):
+{% for gate, tid, child, step in choices %}        if {{ gate }}:
+{% if step is none %}            return {{ tid }}, None
+{% else %}            if self._PICK_OUT[{{ child }}](self, local, values, events, None) is not None:
+                return {{ tid }}, {{ step }}
+{% endif %}{% endfor %}        return None, None
+
+{% endfor %}    _LEAF_PAIRS = {{ '{' }}{% for sid in leaves.pairs %}
+        {{ sid }}: _leaf_choice_{{ sid }},
+{% if loop.last %}    {% endif %}{% endfor %}{{ '}' }}
+
+    _LOCAL_LEAVES = frozenset({{ leaves.indices }})
+
+    def _local_group(self, frame):
+        if frame.mode != _ACTIVE or not frame.branches:
+            return False
+        for branch in frame.branches:
+            if not branch.stack:
+                return False
+            top = branch.stack[-1]
+            if top.branches is not None:
+                if not self._local_group(top):
+                    return False
+            elif top.mode != _ACTIVE or top.state not in self._LOCAL_LEAVES:
+                return False
+        return True
+
+    def _step_group(self, stack, values, events, silent):
+        for branch in stack[-1].branches:
+            local = branch.stack
+            frame = local[-1]
+            if frame.branches is not None:
+                self._step_group(local, values, events, silent)
+                continue
+            state = frame.state
+            pick = self._LEAF_PAIRS.get(state)
+            if pick is None:
+                tid = self._PICK_OUT[state](self, local, values, events, None)
+                final = None
+            else:
+                tid, final = pick(self, local, values, events)
+            if tid is None:
+                self._DURING[state](self, values, silent)
+            else:
+                self._TAKE[tid](self, local, values, silent)
+                local[-1].mode = _ACTIVE
+                if final is not None:
+                    self._TAKE[final](self, local, values, silent)
+                    local[-1].mode = _ACTIVE
+
+    def _cycle(self, events=None):
+        if (
+            not self._entered_root
+            or not self._stack
+            or not self._normal_limits()
+            or not self._local_group(self._stack[-1])
+        ):
+            return self._checked_cycle(events)
+        self._last_cycle_was_delta = False
+        active = set(events) if events else ()
+        self._ledger = {}
+        stack = _clone_stack(self._stack)
+        values = self._vars.copy()
+{% if plan.hooks %}        self._step_group(stack, values, active, True)
+        stack = _clone_stack(self._stack)
+        values = self._vars.copy()
+        self._ledger = {}
+{% endif %}        self._root_stack = stack
+        self._step_group(stack, values, active, False)
+        self._stack = stack
+        self._vars = values
+        self.cycle_count += 1
+        return None

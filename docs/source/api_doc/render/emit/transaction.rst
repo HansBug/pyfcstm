@@ -40,3 +40,15 @@ transaction
 -----------------------------------------------------
 
 .. autofunction:: transaction
+
+
+ledgers
+-----------------------------------------------------
+
+.. autofunction:: ledgers
+
+
+plan\_search
+-----------------------------------------------------
+
+.. autofunction:: plan_search

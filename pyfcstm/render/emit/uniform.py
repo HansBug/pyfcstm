@@ -7,7 +7,7 @@ from typing import Tuple
 
 from pyfcstm.utils import to_c_identifier
 
-from .dense import data_column, offsets
+from .arrays import data_column, offsets
 from .indexed import LITERAL
 
 REAL = re.compile(
@@ -98,7 +98,7 @@ def column_loop(columns, machine_layout):
     accesses = {}
     for j, values in enumerate(literals):
         if values not in accesses:
-            from .motif import periodic
+            from .arrays import periodic
 
             generator = periodic if (not machine_layout.plain_columns) else data_column
             declaration, access = generator(values, "literal_" + str(j), "unit")
@@ -137,7 +137,7 @@ def column_loop(columns, machine_layout):
             if len(types) > 6000:
                 return None
             label = "members_" + str(j)
-            from .motif import quotient, repeats
+            from .arrays import quotient, repeats
 
             width = (
                 repeats(names)

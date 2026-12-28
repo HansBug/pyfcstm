@@ -1,4 +1,7 @@
-"""Describe the exact model-specific tables used by the reference C emitter."""
+"""Index states and ordered transitions and bound the work of a cycle."""
+
+from collections import defaultdict
+from functools import lru_cache
 
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render import c_kernel as kernel
@@ -9,8 +12,15 @@ class Unsupported(ValueError):
     """An optimization precondition could not be established."""
 
 
+def require(test, explanation):
+    if not test:
+        raise Unsupported(explanation)
+
+
 class Layout:
-    def __init__(self, model):
+    """Number scopes and transitions in template order for a single model."""
+
+    def __init__(self, model, *, walk_regions=False):
         # A data table can trade flash for a faster lookup. The Python
         # selector uses the narrower topology proof for its hook paths.
         self.plain_columns = False
@@ -19,12 +29,18 @@ class Layout:
         self.cls = to_c_public_identifier(model.root_state.name, "Machine")
         self.macro = to_c_public_macro_identifier(model.root_state.name, "_MACHINE")
         self.plan = kernel._Plan(model)
+        if walk_regions and self.plan.regions:
+            # Python follows the region walk. Native tables place all
+            # regions of an owner together, before their nested owners.
+            self.plan.regions = list(model.walk_regions())
+            self.plan.region_index = {
+                r.path: i for i, r in enumerate(self.plan.regions)
+            }
         self.values = kernel._fill_values(self.plan, self.cls, self.macro)
         self.states = self.plan.states
         self.root = self.states[0]
         self.ids = self.plan.state_index
         self.ordered = []
-        self.tids = {}
         self.aspects = any(
             list(s.list_on_during_aspects(aspect=kind))
             for s in [*self.states, *self.plan.regions]
@@ -35,11 +51,7 @@ class Layout:
             if s.path in self.ids:
                 groups.append((False, s.transitions_from))
             for init, group in groups:
-                for i, t in enumerate(group):
-                    target = "[*]" if t.to_state is EXIT_STATE else str(t.to_state)
-                    label = f"{'.'.join(s.path)}::{i}::{t.from_state}->{target}"
-                    self.tids[label] = len(self.ordered)
-                    self.ordered.append((s, init, t))
+                self.ordered.extend((s, init, t) for t in group)
         self.acyclic, self.max_work = self.bound_transient_search()
         self.within_limits = (
             self.acyclic
@@ -95,3 +107,92 @@ class Layout:
             # visit() found a back-edge: retain the original loop detector.
             return False, 1001
         return True, most
+
+
+def simple_parallel(machine_layout, owner):
+    # Called after the flat-owner check. An active region consumes one
+    # transition or one during step. The next visit stops at AFTER_ENTRY.
+    # Group initialization starts an independent run per region. Reserve
+    # headroom for the main stack and any single trial. No owner hand-off.
+    branches = len(machine_layout.plan.regions)
+    return (
+        machine_layout.native_proof
+        and not owner.transitions_from
+        and not machine_layout.plan.hooks
+        and len(machine_layout.states) <= 4096
+        and len(machine_layout.ordered) <= 8192
+        and branches + 8 < 1000
+        and 3 * branches + 12 < machine_layout.plan.arena_capacity
+        and all(
+            t.to_state is not EXIT_STATE
+            for s, initial, t in machine_layout.ordered
+            if s is not machine_layout.root
+        )
+    )
+
+
+def sequential(machine_layout):
+    # Bound the number of possible paths through transient choices. Only unobserved,
+    # bounded, ordinary hierarchies qualify for the larger text budget.
+    if (
+        (not machine_layout.native_proof)
+        or not machine_layout.within_limits
+        or machine_layout.plan.regions
+        or machine_layout.plan.hooks
+        or machine_layout.aspects
+        or len(machine_layout.ordered) > 12288
+        or len(machine_layout.states) > 4096
+        or machine_layout.max_work > 64
+    ):
+        return False
+    graph = defaultdict(list)
+    for src, initial, t in machine_layout.ordered:
+        dest = None
+        if t.to_state is EXIT_STATE:
+            if src.parent and src.parent is not machine_layout.root:
+                dest = (src.parent.path, False)
+        else:
+            owner = src if initial else src.parent
+            if owner is None:
+                return False
+            target = owner.substates[t.to_state]
+            if not target.is_stoppable:
+                dest = (target.path, not target.is_leaf_state)
+        graph[src.path, initial].append(dest)
+
+    # The separate transient-graph test above has already excluded cycles.
+    @lru_cache(None)
+    def leaves(node):
+        if node is None or node not in graph:
+            return 1
+        return min(257, sum(leaves(x) for x in graph[node]))
+
+    counts = [leaves(k) for k in graph]
+    total = len(machine_layout.states) + 1 + sum(counts)
+    return max(counts, default=0) < 256 and total <= 16384
+
+
+def shallow_dispatch(machine_layout):
+    """Admit at most one wide stable source and retain all run-time limits."""
+    if (
+        not machine_layout.within_limits
+        or machine_layout.plan.regions
+        or machine_layout.aspects
+        or machine_layout.max_work > 12
+    ):
+        return False
+    if (
+        len(machine_layout.states) > 2200
+        or len(machine_layout.ordered) > 5400
+        or machine_layout.plan.main_depth > 6
+    ):
+        return False
+    if any(t.event is not None for s, first, t in machine_layout.ordered):
+        return False
+    wide = [s for s in machine_layout.states if len(s.transitions_from) > 4]
+    return (
+        len(wide) == 1
+        and wide[0].is_stoppable
+        and 7 <= len(wide[0].transitions_from) <= 1025
+        and all(len(s.init_transitions) <= 2 for s in machine_layout.states)
+    )

@@ -333,6 +333,32 @@ class TestRenderRender:
         StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
         assert (output / "machine.c").read_text(encoding="utf-8") == literal
 
+    @pytest.mark.parametrize("manifest", ["{", "[]", '{"board": []}'])
+    def test_malformed_checkout_manifest_names_the_file(self, tmp_path, manifest):
+        template = tmp_path / "board"
+        template.mkdir()
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "pyfcstm-links.json").write_text(manifest, encoding="utf-8")
+        with pytest.raises(ValueError, match="pyfcstm-links.json"):
+            StateMachineCodeRenderer(str(template))
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows checkout paths ignore case")
+    def test_case_insensitive_checkout_project_name(self, tmp_path, sample_model):
+        template = tmp_path / "board"
+        template.mkdir()
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "shared" / "message.j2").write_text("{{ model.root_state.name }}", encoding="utf-8")
+        (template / "message.j2").write_text("../shared/message.j2", encoding="utf-8")
+        (tmp_path / "pyfcstm-links.json").write_text(
+            '{"board": {"message.j2": "shared"}}', encoding="utf-8"
+        )
+        output = tmp_path / "out"
+        StateMachineCodeRenderer(str(tmp_path / "BOARD")).render(sample_model, str(output))
+        assert (output / "message").read_text(encoding="utf-8") == "TrafficLight"
+
     @pytest.mark.parametrize("path", ["components/missing.j2", "../outside.j2"])
     def test_component_lookup_reports_missing_or_parent_path(self, tmp_path, sample_model, path):
         template = tmp_path / "template"

@@ -11,7 +11,7 @@ from pyfcstm.model.model import IfBlock
 from pyfcstm.model.region import Region
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.expr import create_expr_render_template
-from pyfcstm.render.statement import _indent_rendered_text
+from pyfcstm.render.statement import _indent_rendered_text, create_stmt_render_template
 
 from .classify import all_integer
 from .event_plan import ranked_source
@@ -125,10 +125,62 @@ def _expression_key(expr):
     return None
 
 
+def _standard_scalar_styles(env):
+    """Direct integer stores and row predicates assume the stock checked styles.
+
+    Compare the source, never the result of evaluating a sample expression.
+    A custom style can branch on a particular identifier or literal. Functions
+    and exponentiation always go through the configured expression renderer.
+    """
+
+    def scalar(formats):
+        return {
+            key: text
+            for key, text in formats.items()
+            if not key.startswith("UFunc") and key != "BinaryOp(**)"
+        }
+
+    def name(variable, scope):
+        return (
+            (
+                "{% if _stmt_default_var_roles[VAR] == 'input' %}self.get_input_{{ VAR }}()"
+                "{% elif _stmt_default_var_roles[VAR] == 'param' %}self.get_param_{{ VAR }}()"
+                "{% else %}SCOPE[{{ VAR | tojson }}]{% endif %}"
+            )
+            .replace("VAR", variable)
+            .replace("SCOPE", scope)
+        )
+
+    runtime = dict(env._pyfcstm_stmt_styles["python_runtime"])
+    expressions = runtime.pop("expr_templates", {})
+    checked = create_stmt_render_template("python")
+    checked.pop("expr_templates")
+    checked["state_var_target"] = name("name", "_v")
+    checked["assign"] = """{{ target }} = self._evaluate_runtime_expr(
+    lambda: {{ expr }},
+    {{ ("operation assignment to '" ~ name ~ "'") | tojson }},
+)"""
+    for keyword in ("if", "elif"):
+        checked[keyword] = (
+            keyword
+            + """ self._evaluate_runtime_expr(
+    lambda: {{ condition }},
+    "if-block condition",
+):"""
+        )
+    scope = create_expr_render_template("python", {"Name": name("node.name", "scope")})
+    return (
+        runtime == checked
+        and not scalar(expressions or {})
+        and scalar(env._pyfcstm_expr_styles["python_scope_expr"]) == scalar(scope)
+    )
+
+
+@pass_environment
 class ModulePlan:
     """Select safe cycle methods and per-block writes for one generated module."""
 
-    def __init__(self, model, embed_source):
+    def __init__(self, env, model, embed_source):
         if type(embed_source) is not bool:
             raise TemplateRuntimeError("embed_dsl_source must be a YAML boolean")
         self.embed_source = embed_source
@@ -161,6 +213,12 @@ class ModulePlan:
         self.hooks = bool(layout.plan.hooks)
         self.use_labels = bool(self.hooks and layout.plan.regions)
         self.use_events = bool(layout.plan.events)
+        self._standard = _standard_scalar_styles(env)
+        if not self._standard:
+            self.terminals = frozenset()
+            self.integer = False
+            self.rows = self.leaves = self.flat_owner = None
+            return
         self.terminals = terminal_targets(layout)
         # Only operations proved total without a parameter precondition can
         # bypass normalization on the general (including failed checks) path.
@@ -201,7 +259,7 @@ class ModulePlan:
         """Emit a checked guard in the surrounding method's indentation."""
         from .python_predicates import guard_lambda
 
-        key = _expression_key(guard)
+        key = _expression_key(guard) if self._standard else None
         if key in self._guards:
             return self._guards[key]
         text = guard_lambda(expr_render(guard.to_ast_node(), style="python_scope_expr"))
@@ -237,14 +295,16 @@ class ModulePlan:
     @pass_environment
     def statements(self, env, operations, style, stmts_render):
         """Reuse individual assignments only when no statement introduces a local."""
-        if not all(
+        if not self._standard or not all(
             isinstance(item, Operation) and item.var_name in self._persistent
             for item in operations
         ):
             return stmts_render(operations, style=style, level=2)
         lines = []
         for item in operations:
-            if type(item.expr) is Integer:
+            if type(item.expr) is Integer and "Integer" not in (
+                env._pyfcstm_stmt_styles[style].get("expr_templates") or {}
+            ):
                 lines.append(self._literal_assignment(env, style, item))
                 continue
             expr = _expression_key(item.expr)
@@ -266,6 +326,8 @@ class ModulePlan:
 
     def write_set(self, operations):
         """A static over-approximation in declaration order, including every if branch."""
+        if not self._standard:
+            return ""
         # Abstract actions receive immutable snapshots. They cannot add stores
         # to an independently compiled concrete action block.
         names = set()

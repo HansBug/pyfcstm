@@ -193,11 +193,14 @@ def test_repeated_fragments_obey_the_roles_of_each_render(tmp_path):
             assert meter.vars["total"] == n * pulse
 
 
-def test_integer_tags_follow_the_configured_assignment_format(tmp_path):
+@pytest.mark.parametrize(
+    "styles", [("python_integer",), ("python_runtime", "python_integer")]
+)
+def test_integer_tags_follow_the_configured_assignment_format(tmp_path, styles):
     template = configured_template("python", tmp_path / "template")
     config = Path(template) / "config.yaml"
     settings = yaml.safe_load(config.read_text(encoding="utf-8"))
-    for name in ("python_runtime", "python_integer"):
+    for name in styles:
         style = settings["stmt_styles"][name]
         style.setdefault("expr_templates", {})["Integer"] = (
             "int({{ node.value | repr }})"
@@ -210,8 +213,52 @@ def test_integer_tags_follow_the_configured_assignment_format(tmp_path):
     text = (output / "machine.py").read_text(encoding="utf-8")
     assert text.count("# assign total") > 0
     assert text.count("# assign tag") == text.count("# assign total")
-    assert '_v[str("tag")] = int(' in text
+    if "python_runtime" in styles:
+        # A customized checked assignment must also handle literal tags.
+        assert '_v[str("tag")] = self._evaluate_runtime_expr(' in text
+        assert "lambda: int(2)," in text
+    else:
+        assert '_v[str("tag")] = int(' in text
     runtime = runpy.run_path(str(output / "machine.py"))["ConveyorMachine"]()
     runtime.cycle(inputs={"pulse": 0})
     runtime.cycle(inputs={"pulse": 2})
     assert runtime.vars["tag"] == 2 and runtime.vars["total"] == 10
+
+
+@pytest.mark.parametrize("custom", ["assignment", "guard", "nested_literal"])
+def test_runtime_style_overrides_still_apply_to_simple_cycles(tmp_path, custom):
+    template = configured_template("python", tmp_path / "tpl")
+    config = Path(template) / "config.yaml"
+    settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    runtime = settings["stmt_styles"]["python_runtime"]
+    if custom == "assignment":
+        runtime["assign"] = "{{ target }} = min(10, {{ expr }})"
+    elif custom == "guard":
+        settings["expr_styles"]["python_scope_expr"]["Name"] = (
+            "min(10, scope[{{ node.name | tojson }}])"
+        )
+    else:
+        runtime["expr_templates"].update(
+            Integer="{{ node.value | float | expr_render }}",
+            Float="min(10.0, {{ node.value | repr }})",
+        )
+    config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+    source = """
+        def int limit = 12;
+        output %s tag = 0;
+        state Line {
+            [*] -> A;
+            state A { during { tag = 12; } }
+            state B;
+            A -> B : if [limit > 10] effect { tag = 4; }
+        }
+    """ % ("float" if custom == "nested_literal" else "int")
+    target = tmp_path / "out"
+    StateMachineCodeRenderer(template).render(
+        load_state_machine_from_text(source), str(target)
+    )
+    machine = runpy.run_path(str(target / "machine.py"))["LineMachine"]()
+    machine.cycle()
+    assert machine.vars["tag"] == (12 if custom == "guard" else 10)
+    machine.cycle()
+    assert machine.vars["tag"] == (12 if custom == "guard" else 4)

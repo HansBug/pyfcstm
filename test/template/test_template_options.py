@@ -317,3 +317,69 @@ def test_invalid_option_is_reported_as_a_template_error(tmp_path, target):
     message = result.stderr or result.stdout
     assert "embed_dsl_source" in message
     assert "Traceback" not in message
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True])
+def test_custom_native_initializers_handle_parameters_and_variables(
+    tmp_path, target, compact
+):
+    template = configured_template(target, tmp_path / "tpl", compact_storage=compact)
+    config = Path(template) / "config.yaml"
+    settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    settings["globals"]["render_c_reset_vars_body"] = {
+        "type": "template",
+        "params": ["defines", "cls", "macro"],
+        "template": (
+            "    (void)machine;\n"
+            "    scope->{% if parameters | default(false) %}limit = 11"
+            "{% else %}ticks = 7{% endif %};\n"
+            "    return {{ macro }}_SUCCESS;"
+        ),
+    }
+    config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+    output = tmp_path / "out"
+    StateMachineCodeRenderer(template).render(
+        load_state_machine_from_text("param int limit = 0;" + _COUNTER), str(output)
+    )
+    consumer = r"""
+#include "machine.h"
+int main(void) {
+    CounterMachine m;
+    if (!CounterMachine_init(&m)) return 1;
+    if (CounterMachine_get_param_limit(&m) != 11) return 2;
+    return CounterMachine_vars(&m)->ticks == 7 ? 0 : 3;
+}
+"""
+    subprocess.check_call([str(build_consumer(output, consumer))])
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True])
+def test_parallel_owner_without_a_completing_branch(tmp_path, target, compact):
+    source = """
+        state Root {
+            [*] -> Run;
+            state Run {
+                enter abstract Boot;
+                region L { [*] -> A; state A; }
+                region R { [*] -> B; state B; }
+            }
+            state Idle;
+            Run -> Idle;
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    consumer = r"""
+#include "machine.h"
+int main(void) {
+    RootMachine m;
+    RootMachineConfiguration config;
+    if (!RootMachine_init(&m) || !RootMachine_cycle(&m%s)) return 1;
+    if (!RootMachine_get_configuration(&m, &config)) return 2;
+    return config.at == ROOT_MACHINE_STATE_ROOT_RUN ? 0 : 3;
+}
+""" % ("" if target.endswith("poll") else ", NULL, 0u")
+    subprocess.check_call([str(build_consumer(output, consumer))])

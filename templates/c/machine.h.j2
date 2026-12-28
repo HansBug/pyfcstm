@@ -1,5 +1,6 @@
 {%- set polling = false -%}
-{%- set plan = plan_native(model, compact_storage, polling, embed_dsl_source, machine_class_name(model), machine_macro_name(model)) -%}
+{%- set plan = plan_native(model, compact_storage, polling, embed_dsl_source,
+                          machine_class_name(model), machine_macro_name(model), render_c_reset_vars_body) -%}
 /*
  * Generated C99 state machine runtime for {{ model.root_state.name }}.
  *

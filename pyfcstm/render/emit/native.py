@@ -122,7 +122,14 @@ class NativePlan:
     """
 
     def __init__(
-        self, model, compact, poll, embed_source, class_name=None, macro_name=None
+        self,
+        model,
+        compact,
+        poll,
+        embed_source,
+        class_name=None,
+        macro_name=None,
+        render_reset=render_c_reset_vars_body,
     ):
         if type(embed_source) is not bool:
             raise TemplateRuntimeError("embed_dsl_source must be a YAML boolean")
@@ -214,10 +221,10 @@ class NativePlan:
         self.engine = annotate(engine, machine_layout)
         self.default_engine = annotate(self.default_engine, machine_layout)
         self.modulo = modulo_functions(machine_layout, self.divisors)
-        self.reset = self.variable_defaults()
+        self.reset = self.variable_defaults(render_reset)
         # Parameter expressions run before persistent defaults and can be
         # the only site requiring a floating diagnostic.
-        self.reset_parameters = render_c_reset_vars_body(
+        self.reset_parameters = render_reset(
             model.defines,
             machine_layout.cls,
             machine_layout.macro,
@@ -294,9 +301,9 @@ class NativePlan:
             code = layout_stores(code, machine_layout, self.ints)
         return simplify(code)
 
-    def variable_defaults(self):
+    def variable_defaults(self, render_reset):
         machine_layout = self.layout
-        defaults = render_c_reset_vars_body(
+        defaults = render_reset(
             machine_layout.model.defines,
             machine_layout.cls,
             machine_layout.macro,

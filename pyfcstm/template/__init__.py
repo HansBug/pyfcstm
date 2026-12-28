@@ -60,14 +60,24 @@ def _source_links(directory):
     manifest = root.parent / 'pyfcstm-links.json'
     if not (root / 'template.json').is_file() or not manifest.is_file():
         return {}
-    entries = json.loads(manifest.read_text(encoding='utf-8')).get(root.name, {})
+    try:
+        projects = json.loads(manifest.read_text(encoding='utf-8'))
+    except json.JSONDecodeError as error:
+        # json.loads cannot identify the file that supplied malformed JSON.
+        raise ValueError('Invalid {}: {}'.format(manifest, error)) from error
+    if not isinstance(projects, dict):
+        raise ValueError('{} must map template names to links'.format(manifest))
+    project = os.path.normcase(root.name)
+    entries = next((links for name, links in projects.items() if os.path.normcase(name) == project), {})
+    if not isinstance(entries, dict):
+        raise ValueError('{} must contain a link map for {}'.format(manifest, root.name))
     links = {}
     for name, peer in entries.items():
         path = Path(name)
         if (
             path.anchor or '..' in path.parts or path.suffix != '.j2'
             or path.as_posix() != name or not isinstance(peer, str)
-            or not peer.isidentifier() or peer == root.name
+            or not peer.isidentifier() or os.path.normcase(peer) == project
         ):
             raise ValueError('Invalid template link {!r} to {!r}'.format(name, peer))
         links[name] = root.parent / peer / path

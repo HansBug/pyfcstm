@@ -45,6 +45,17 @@ class Groups:
             from .region_exit import Join
 
             require(len(machine_layout.root.init_transitions) == 1, "conditional root")
+            # A parent edge alone cannot complete a region. The join helpers
+            # need at least one branch that can actually call them.
+            require(
+                any(
+                    edge.to_state is EXIT_STATE
+                    for region in machine_layout.plan.regions
+                    for state in region.substates.values()
+                    for edge in state.transitions_from
+                ),
+                "no region completion",
+            )
             self.join = Join(self)
         else:
             require(

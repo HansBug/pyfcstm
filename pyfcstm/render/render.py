@@ -455,8 +455,8 @@ class StateMachineCodeRenderer:
                 sep=sep,
             )
 
-        # Let environment-aware helpers compile the same statement formats.
-        self.env.extend(_pyfcstm_stmt_styles=d_stmt_templates)
+        # Environment-aware helpers can check and reuse the configured formats.
+        self.env.extend(_pyfcstm_stmt_styles=d_stmt_templates, _pyfcstm_expr_styles=d_templates)
         self.env.globals["stmt_render"] = _fn_stmt_render
         self.env.filters["stmt_render"] = _fn_stmt_render
         self.env.globals["stmts_render"] = _fn_stmts_render

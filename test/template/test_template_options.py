@@ -198,6 +198,37 @@ int main(void) {
 
 
 @pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+def test_hook_documentation_cannot_splice_c_source_lines(tmp_path, target):
+    source = r"""
+        state Pump {
+            [*] -> Active;
+            state Active {
+                /* Save logs in C:\data\
+                 * Check status ??/
+                 */
+                enter abstract Log;
+            }
+        }
+    """
+    output, canonical = render_machine(tmp_path, target, source)
+    program = r"""
+#include "machine.h"
+#include <stdio.h>
+int main(void) {
+    return fputs(PumpMachine_dsl_source(), stdout) < 0;
+}
+"""
+    binary = build_consumer(output, program)
+    header = (output / "machine.h").read_text(encoding="utf-8")
+    assert "Save logs" in header and "Check status" in header
+    comments = (line for line in header.splitlines() if line.lstrip().startswith("//"))
+    assert all(not line.rstrip().endswith(("\\", "??/")) for line in comments)
+    exported = subprocess.check_output([str(binary)]).replace(b"\r\n", b"\n")
+    assert exported == canonical.encode("utf-8")
+
+
+@pytest.mark.unittest
 @pytest.mark.parametrize("target", ("python",) + _NATIVE)
 def test_disabling_export_omits_canonical_and_inline_documentation(tmp_path, target):
     source = """

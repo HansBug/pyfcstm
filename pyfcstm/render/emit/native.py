@@ -245,6 +245,18 @@ class NativePlan:
         # Escape '?' for C99 trigraphs after quoting backslashes and quotes.
         return _quote_c_string(line).replace("?", r"\?")
 
+    @staticmethod
+    def hook_comment(fragment):
+        """Keep lines of hook documentation inside their C99 and C++98 comments."""
+        # Trigraphs and backslash-newline splicing precede comment removal.
+        # Separate trigraphs and put a visible terminator after a trailing
+        # backslash, including a Windows directory followed by whitespace.
+        text = re.sub(r"\?(?=\?[=/'()!<>-])", "? ", fragment)
+        return "\n".join(
+            line + " //" if line.rstrip().endswith("\\") else line
+            for line in text.split("\n")
+        )
+
     def lower(self, fn):
         machine_layout = self.layout
         if self.diagnostics:

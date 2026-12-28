@@ -287,7 +287,7 @@ typedef struct {{ machine_class_name(model) }}Hooks {
 {% set hook_ns = namespace(rows=hook_rows(model)) -%}
 {% if hook_ns.rows %}
 {% for row in hook_ns.rows -%}
-{% set fragment_text = row['dsl_fragment'] | replace('\n\n', '\n') | replace('\n\n', '\n') %}
+{% set fragment_text = plan.hook_comment(row['dsl_fragment']) | replace('\n\n', '\n') | replace('\n\n', '\n') %}
     // DSL action: `{{ row['func_name'] }}`
     // Owner: `{{ row['owner_path'] }}`
     // Lifecycle stage: `{{ row['stage'] }}{% if row['aspect'] %} {{ row['aspect'] }}{% endif %}`

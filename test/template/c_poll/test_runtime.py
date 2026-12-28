@@ -7,6 +7,7 @@ import textwrap
 import pytest
 
 from test.template.readme_examples import example_code
+from test.testings.template_options import duplicate_macro_define_names
 
 from ._utils import SimulationRuntimeDfsError, render_c_artifacts, render_c_runtime
 
@@ -70,16 +71,6 @@ def _workflow_metadata_labels():
         ''.join(('road', 'map')),
         ''.join(('review', ' ', 'round')),
     ]
-
-
-def _duplicate_macro_define_names(header):
-    seen_names = set()
-    duplicates = []
-    for name in re.findall(r'^#define\s+(\w+)', header, flags=re.M):
-        if name in seen_names and name not in duplicates:
-            duplicates.append(name)
-        seen_names.add(name)
-    return duplicates
 
 
 def _public_generated_names(header):
@@ -460,11 +451,7 @@ class TestCPollBuiltinTemplate:
             with open(artifacts["machine_h_file"], "r", encoding="utf-8") as f:
                 header = f.read()
 
-            duplicate_names = [
-                name
-                for name in _duplicate_macro_define_names(header)
-                if name != "COUNT_MACHINE_API"
-            ]
+            duplicate_names = duplicate_macro_define_names(header)
             run = _compile_and_run_c_harness(
                 artifacts,
                 "reserved_public_metadata_aliases",
@@ -554,11 +541,7 @@ class TestCPollBuiltinTemplate:
             with open(artifacts["machine_h_file"], "r", encoding="utf-8") as f:
                 header = f.read()
 
-            duplicate_names = [
-                name
-                for name in _duplicate_macro_define_names(header)
-                if name != "COUNT_MACHINE_API"
-            ]
+            duplicate_names = duplicate_macro_define_names(header)
             run = _compile_and_run_c_harness(
                 artifacts,
                 "case_and_underscore_safe_public_metadata",

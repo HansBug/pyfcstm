@@ -11,6 +11,7 @@ from pyfcstm.template import extract_template
 from test.testings.template_options import (
     build_consumer,
     check_header,
+    duplicate_macro_define_names,
     render_machine,
 )
 
@@ -32,6 +33,21 @@ _LOOP = """
         Again -> Again;
     }
 """
+
+
+@pytest.mark.unittest
+def test_storage_width_alternatives_still_detect_conflicting_aliases():
+    header = """\
+#if defined(WIDE_INT)
+#define MOTOR_STORAGE_BYTES 440
+#else
+#define MOTOR_STORAGE_BYTES 440L
+#endif
+"""
+    assert duplicate_macro_define_names(header) == []
+    alias = "#define MOTOR_STORAGE_BYTES MOTOR_EVENT_ID\n"
+    for collision in (header + alias, alias + header, alias + alias):
+        assert duplicate_macro_define_names(collision) == ["MOTOR_STORAGE_BYTES"]
 
 
 @pytest.mark.unittest

@@ -578,26 +578,33 @@ def render_c_storage_macros(model, machine_macro_name: str, extra_bytes: int = 0
         ... }
         ... ''')
         >>> text = render_c_storage_macros(model, 'ROOT_MACHINE')
-        >>> text.count('#define')
-        3
+        >>> '#define ROOT_MACHINE_STORAGE_BYTES' in text
+        True
     """
     plan = _Plan(model)
     fixed = private_storage_bytes(model, extra_bytes, arena_capacity=0, trail_capacity=0)
+    m = machine_macro_name
+
+    def storage_size(suffix):
+        return (
+            f"#define {m}_STORAGE_BYTES ({fixed} + ({m}_ARENA_CAPACITY) * {plan.node_size() + 4}{suffix}"
+            f" + ({m}_TRAIL_CAPACITY) * 32{suffix})\n"
+        )
+
+    # Widen each product before checking the array bound on 16-bit targets.
+    # Avoid introducing <limits.h> macros into application field names.
     return (
-        "#ifndef {m}_ARENA_CAPACITY\n"
-        "#define {m}_ARENA_CAPACITY {arena}\n"
+        f"#ifndef {m}_ARENA_CAPACITY\n"
+        f"#define {m}_ARENA_CAPACITY {plan.arena_capacity}\n"
         "#endif\n"
-        "#ifndef {m}_TRAIL_CAPACITY\n"
-        "#define {m}_TRAIL_CAPACITY {trail}\n"
+        f"#ifndef {m}_TRAIL_CAPACITY\n"
+        f"#define {m}_TRAIL_CAPACITY {plan.trail_capacity}\n"
         "#endif\n"
-        "#define {m}_STORAGE_BYTES ({fixed} + ({m}_ARENA_CAPACITY) * {per_arena} + ({m}_TRAIL_CAPACITY) * {per_trail})\n"
-    ).format(
-        m=machine_macro_name,
-        arena=plan.arena_capacity,
-        trail=plan.trail_capacity,
-        fixed=fixed,
-        per_arena=plan.node_size() + 4,
-        per_trail=32,
+        "#if defined(_MSC_VER) || (defined(__INT_MAX__) && __INT_MAX__ >= 2147483647L)\n"
+        f"{storage_size('')}"
+        "#else\n"
+        f"{storage_size('L')}"
+        "#endif\n"
     )
 
 

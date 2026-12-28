@@ -1,6 +1,7 @@
 """Select public generation options in a private copy of a packaged template."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,6 +12,24 @@ import yaml
 from pyfcstm.model import load_state_machine_from_text
 from pyfcstm.render import StateMachineCodeRenderer
 from pyfcstm.template import extract_template
+
+
+def duplicate_macro_define_names(header):
+    """Count adjacent platform alternatives as one definition, including API exports."""
+    seen = set()
+    duplicates = []
+    # Match only a direct chain of definitions of the *same* name. A third
+    # definition outside the conditional still conflicts with that name.
+    definitions = re.compile(
+        r"^#define[ \t]+(\w+)\b[^\n]*"
+        r"(?:\n#(?:elif [^\n]+|else)\n#define[ \t]+\1\b[^\n]*)*",
+        re.M,
+    )
+    for name in definitions.findall(header):
+        if name in seen and name not in duplicates:
+            duplicates.append(name)
+        seen.add(name)
+    return duplicates
 
 
 def configured_template(name, destination, **options):

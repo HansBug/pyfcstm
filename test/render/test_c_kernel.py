@@ -133,6 +133,12 @@ def test_storage_macros_agree_with_the_computed_size():
     # capacities, so an override recomputes the same size.
     assert fixed + arena * per_arena + trail * per_trail == private_storage_bytes(model)
     assert text.count("#ifndef") == 2
+    # A cast on the sum would come too late. Both products need a wide
+    # operand when int is 16 bits and the requested object is oversized.
+    assert "__INT_MAX__ >= 2147483647L" in text
+    assert "#include <limits.h>" not in text
+    assert "(ROOT_MACHINE_ARENA_CAPACITY) * %dL" % per_arena in text
+    assert "(ROOT_MACHINE_TRAIL_CAPACITY) * %dL" % per_trail in text
 
 
 def test_rendered_kernel_declares_its_capacity_macros_and_entry_points(region_model):

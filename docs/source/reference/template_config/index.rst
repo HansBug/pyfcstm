@@ -679,6 +679,12 @@ File mapping, ignore, and clear semantics
    * - ``clear-other-warning``
      - Other file types produce a defensive warning path.
 
+``ignores`` selects which files appear in the output. Jinja can still load
+UTF-8 files through ``include`` and ``import`` using paths relative to the
+template root. For example, ``ignores: ['/components/']`` keeps components
+out of the output. Without this rule the directory follows the usual file
+mapping. See :ref:`sec-how-to-templates` for a complete example.
+
 ``.git`` input ignoring does not protect an output directory. If ``--clear`` is
 pointed at a working tree, the renderer follows output clearing rules for that
 directory.
@@ -709,10 +715,10 @@ of the four C-family configurations.
 The Python template uses only ``embed_dsl_source``. The template loads its
 planner with ``type: import`` from ``pyfcstm.render.emit``. The renderer does
 not define either option for unrelated templates. At the top level these names
-are unknown keys. Under ``globals``, a quoted ``"false"`` or the number ``1``
-causes a ``TypeError`` during rendering with ``compact_storage must be a YAML
-boolean`` or ``embed_dsl_source must be a YAML boolean``. Use unquoted ``true``
-or ``false`` and regenerate in a clean directory. See
+are unknown keys. Under ``globals``, using a quoted ``"false"`` or the number
+``1`` makes ``render()`` raise ``jinja2.TemplateRuntimeError``. The CLI reports
+``compact_storage must be a YAML boolean`` or ``embed_dsl_source must be a YAML
+boolean``. Use unquoted ``true`` or ``false`` and regenerate in a clean directory. See
 :ref:`sec-reference-template-storage` for target behavior and
 :ref:`sec-generation-compact` for a working copy.
 

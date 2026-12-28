@@ -625,6 +625,8 @@ Jinja 环境辅助对象
    * - ``clear-other-warning``
      - 其他文件类型走防御性警告路径。
 
+``ignores`` 决定哪些文件出现在输出目录里。Jinja 仍可通过 ``include`` 和 ``import`` 加载 UTF-8 文件，路径从模板根目录起算。例如，``ignores: ['/components/']`` 会排除组件的独立输出。没有这条规则时，同名目录按原规则输出。完整示例见 :ref:`sec-how-to-templates-zh`\ 。
+
 ``.git`` 输入忽略不会保护输出目录。如果 ``--clear`` 指向某个工作树，渲染器会按输出清理规则处理该目录。
 
 内置配置例子
@@ -644,7 +646,9 @@ Jinja 环境辅助对象
      compact_storage: false
      embed_dsl_source: true
 
-Python 模板只用 ``embed_dsl_source``\ 。模板用 ``type: import`` 从 ``pyfcstm.render.emit`` 导入规划器。渲染器不会给其他模板添加这两个开关。把它们放在顶层会触发未知键错误。放在 ``globals`` 下时，带引号的 ``"false"`` 或数字 ``1`` 会在渲染时引发 ``TypeError``\ ，消息为 ``compact_storage must be a YAML boolean`` 或 ``embed_dsl_source must be a YAML boolean``\ 。请改用不带引号的 ``true`` 或 ``false``\ ，在新目录重新生成。各目标的行为见 :ref:`sec-reference-template-storage-zh`\ ，完整操作见 :ref:`sec-generation-compact-zh`\ 。
+Python 模板只用 ``embed_dsl_source``\ 。模板用 ``type: import`` 从 ``pyfcstm.render.emit`` 导入规划器。渲染器不会给其他模板添加这两个开关。把它们放在顶层会触发未知键错误。
+
+在 ``globals`` 下使用带引号的 ``"false"`` 或数字 ``1`` 时，``render()`` 会抛出 ``jinja2.TemplateRuntimeError``\ 。命令行会提示 ``compact_storage must be a YAML boolean`` 或 ``embed_dsl_source must be a YAML boolean``\ 。请改用不带引号的 ``true`` 或 ``false``\ ，在新目录重新生成。各目标的行为见 :ref:`sec-reference-template-storage-zh`\ ，完整操作见 :ref:`sec-generation-compact-zh`\ 。
 
 合法与非法例子
 --------------

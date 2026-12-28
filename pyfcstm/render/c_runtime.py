@@ -37,6 +37,7 @@ from dataclasses import dataclass, field, replace
 from typing import (
     Any,
     Callable,
+    Container,
     Dict,
     FrozenSet,
     Iterable,
@@ -766,11 +767,7 @@ def _render_expr(
             )
         if expr.name in known_types:
             kind = known_types[expr.name]
-            text = (
-                "scope->%s" % to_c_identifier(expr.name)
-                if expr.name in state_name_set
-                else to_c_identifier(expr.name)
-            )
+            text = _action_reference(expr.name, state_name_set)
             if kind == "number":
                 return _ExprRenderResult(
                     "_%s_as_double(%s)" % (names.machine_class_name, text),
@@ -1381,10 +1378,14 @@ def _emit_expr_checks(
                 _line(lines, indent, level, "}")
 
 
-def _state_target(name: str, state_vars: Mapping[str, str]) -> str:
+def _action_reference(name: str, state_vars: Container[str]) -> str:
+    """Keep DSL temporaries distinct from parameters and generated loop variables."""
     if name in state_vars:
         return "scope->%s" % to_c_identifier(name)
-    return to_c_identifier(name)
+    # DSL identifiers already consist of ASCII identifier characters. Prefix
+    # the original spelling so even a C keyword and its escaped form (e.g.
+    # auto and auto_) remain distinct. Use the same rule for reads and writes.
+    return "pyfcstm_local_" + name
 
 
 def _c_type(value_type: Optional[str]) -> str:
@@ -1546,7 +1547,7 @@ def _render_statement_sequence(
     for statement in statements:
         known_types = {**state_types, **current_types}
         if isinstance(statement, dsl_nodes.OperationAssignment):
-            target = _state_target(statement.name, state_types)
+            target = _action_reference(statement.name, state_types)
             expr = _render_expr(statement.expr, known_types, names, state_types.keys())
             tagged = statement.name in names.number_locals
             selected = expr.selected is not None and (

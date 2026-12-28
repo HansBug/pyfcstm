@@ -490,3 +490,55 @@ def test_event_order_survives_rejected_channel_entry(tmp_path, target):
     snapshots = _compare(tmp_path, target, source, frames)
     assert [s["last"] for s in snapshots] == [-1, -1, -1, 3, 3, 0, 0, 17]
     assert snapshots[-1]["count"] == 3
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "c_poll", "python"])
+@pytest.mark.parametrize("local", ["i", "slot"])
+def test_repeated_channel_updates_keep_the_action_local(tmp_path, target, local):
+    # The voltage adjustment is the same for every channel. Its local name
+    # must still refer to the sampled value inside a generated store loop.
+    channels = range(16)
+    declarations = "\n".join(f"output int ch{k} = {k};" for k in channels)
+    updates = "\n".join(f"ch{k} = ch{k} + {local};" for k in channels)
+    source = f"""
+        input int voltage;
+        output int applied = 0;
+        {declarations}
+        state Panel {{
+            [*] -> Sample;
+            state Sample {{ during {{
+                {local} = voltage - 12;
+                {updates}
+                applied = {local};
+            }} }}
+        }}
+    """
+    frames = [([], {"voltage": value}) for value in (15, 5, 12)]
+    snapshots = _compare(tmp_path, target, source, frames)
+    assert [s["applied"] for s in snapshots] == [3, -7, 0]
+    assert [snapshots[-1][f"ch{k}"] for k in channels] == [k - 4 for k in channels]
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "c_poll", "python"])
+def test_action_locals_survive_generated_parameters_and_c_keywords(tmp_path, target):
+    # The C spelling of the keyword 'auto' would otherwise collide with
+    # 'auto_'. Both are legal local names, as are the two C parameters.
+    source = """
+        input int mode;
+        input float scale;
+        output int total = 0;
+        state Meter {
+            [*] -> Read;
+            state Read { during {
+                scope = mode + 1;
+                machine = scope + mode;
+                auto = machine + 2;
+                auto_ = (mode > 0) ? scale : 0;
+                if [auto_ > 3] { auto = auto + 1; }
+                total = auto + auto_;
+            } }
+        }
+    """
+    frames = [([], {"mode": mode, "scale": 4.0}) for mode in (-1, 1, 0)]
+    snapshots = _compare(tmp_path, target, source, frames)
+    assert [s["total"] for s in snapshots] == [1, 10, 3]

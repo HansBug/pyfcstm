@@ -10,7 +10,7 @@ Groups
 -----------------------------------------------------
 
 .. autoclass:: Groups
-    :members: __init__,operations,target,follow,emit,predicate,execute,choose,row,compile
+    :members: __init__,operations,target,follow,emit,predicate,execute,choose,row,compile,step_calls
 
 
 cycle\_wrapper

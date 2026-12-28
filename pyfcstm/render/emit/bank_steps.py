@@ -1,18 +1,23 @@
 """Direct structural steps for an ordered, flat, event-driven region bank."""
 
-import re
+from dataclasses import dataclass
+from string import Template
 
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import iter_action_items
+from pyfcstm.render.c_kernel_engine import (
+    _CANDIDATE_HEADING,
+    _ENTER_STATE,
+    _EXECUTION_STEPS,
+    _bounded_helpers,
+)
+
+from .encoded_edges import StepColumns
+from .speculative import NO_ASPECTS
 
 
-def eligible(machine_layout, note):
-    if (
-        not note.get("region_scan")
-        or not note.get("compact")
-        or machine_layout.plan.hooks
-        or machine_layout.aspects
-    ):
+def eligible(machine_layout):
+    if machine_layout.plan.hooks or machine_layout.aspects:
         return False
     if any(True for _ in iter_action_items(machine_layout.model)):
         return False
@@ -45,47 +50,64 @@ def eligible(machine_layout, note):
     )
 
 
-def structural(machine_layout, engine, note):
-    """A region row writes exactly one frame, including an intermediate pseudo.
+@dataclass(frozen=True)
+class BankSteps:
+    """Bind one complete guarded loop to the compact transition representation."""
 
-    Effects still operate on the selected destination. Only the root has a
-    composite target. No path can pop a frame or execute a state-stage action.
-    """
-    if not eligible(machine_layout, note):
-        return engine
-    p = machine_layout.values["P"]
-    functions = {}
-    for key in ("initial", "transition"):
-        name = p + "execute_" + key
-        match = re.search(
-            r"(?ms)^static (?:PYFCSTM_GENERATED_UNUSED )?int "
-            + name
-            + r"\([^\n]+?\)\n\{\n.*?^\}\n",
-            engine,
+    scan: str
+    body: str
+    columns: StepColumns
+    flat: bool
+
+    def emit(self, layout, effect_column, encoding):
+        if encoding is None:
+            parameter = "int tid"
+            lookup = ""
+            target = "@P@targets[tid]"
+            effect = "@P@run_action(m, c, " + effect_column.format("tid") + ")"
+        else:
+            parameter = "unsigned long edge"
+            mask = (1 << encoding.target_bits) - 1
+            lookup = f"    int target = (int)(edge & {mask}ul) - 2;\n"
+            target = "target"
+            effect = f"@P@combined_effects(m,c,edge >> {encoding.target_bits})"
+        steps = _FLAT if self.flat else _EXECUTION_STEPS
+        code = steps.substitute(
+            parameter=parameter, lookup=lookup, target=target, effect=effect, observe=""
         )
-        if not match:
-            return engine
-        effect = next(
-            (
-                line
-                for line in match[0].splitlines()
-                if p + "run_action(m, c," in line and p + "effects" in line
-            ),
-            "",
+        helpers = _bounded_helpers(NO_ASPECTS + "\n\n", False, _ENTER_STATE + code)
+        return layout.fill(
+            self.scan
+            + helpers
+            + _CANDIDATE_HEADING
+            + "\n"
+            + self.columns.bind(self.body, encoding)
         )
-        if not effect or "tid" not in match[0] or "t->" in match[0]:
-            return engine
-        functions[key] = (match[0], effect)
-    for key, (body, effect) in functions.items():
-        begin = body[: body.index("{") + 1]
-        setup = """
-    @T@RegionStack *slot;
-@EFFECT@
+
+
+# A flat bank has neither lifecycle actions nor exits. Effects still run on
+# the selected destination and only the root can enter a composite target.
+_SLOT = """    slot = &c->regions[stack];
+    slot->size = 1;
+    slot->region_mode = @MM@_K_ACTIVE;
+    slot->plain_before_pending = 0;
+    slot->frames[0].state = (short)${target};
+    slot->frames[0].plain_before_pending = 0;
+    slot->frames[0].mode = @MM@_K_AFTER_ENTRY;
+    return 0;
+}
+
+"""
+
+_FLAT = Template(
+    """/* The top is a waiting composite or a region frame. */
+static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, ${parameter})
+{
+${lookup}    @T@RegionStack *slot;
+    if (${effect} != 0) {
         return -1;
     }
-""".replace("@EFFECT@", effect)
-        if key == "initial":
-            setup += """    if (stack < 0) {
+    if (stack < 0) {
         int k;
         c->main.size = 2;
         c->main.frames[0].plain_before_pending = 0;
@@ -101,30 +123,14 @@ def structural(machine_layout, engine, note):
         return 0;
     }
 """
-        setup += """    slot = &c->regions[stack];
-    slot->size = 1;
-    slot->region_mode = @MM@_K_ACTIVE;
-    slot->plain_before_pending = 0;
-    slot->frames[0].state = (short)@P@targets[tid];
-    slot->frames[0].plain_before_pending = 0;
-    slot->frames[0].mode = @MM@_K_AFTER_ENTRY;
-    return 0;
-}
+    + _SLOT
+    + """/* 1 when the machine ended, 0 otherwise, -1 on error. */
+static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, ${parameter})
+{
+${lookup}    @T@RegionStack *slot;
+    if (${effect} != 0) {
+        return -1;
+    }
 """
-        engine = engine.replace(body, begin + machine_layout.fill(setup))
-    # No during stage or aspect can execute. Preserve the no-action helpers
-    # as translation-unit-private definitions for non-specialized callers.
-    engine = re.sub(
-        r"(?m)^ +if \("
-        + p
-        + r"run_leaf_during\(fcx,(?:destination|&fcx->ctx),[^;]+?\) < 0\) return 0;\n",
-        "",
-        engine,
-    )
-    engine = re.sub(
-        r"return " + p + r"flush_after\(fcx,(?:destination|&fcx->ctx),-1\) == 0;",
-        "return 1;",
-        engine,
-    )
-    note["flat_event_steps"] = True
-    return engine
+    + _SLOT
+)

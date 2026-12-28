@@ -520,7 +520,7 @@ static int @P@flush_after(@T@Priv *m, @T@Ctx *c, int prefix_scope)
 
 '''
 
-_STRUCTURAL_STEPS = r'''/* ---- structural steps (_enter_state, _execute_*_on_context) ---- */
+_ENTER_STATE = r'''/* ---- structural steps (_enter_state, _execute_*_on_context) ---- */
 
 static int @P@enter_state(@T@Priv *m, @T@Ctx *c, int stack, int state)
 {
@@ -575,19 +575,17 @@ static void @P@observe_transition(@T@Priv *m, const @T@Ctx *c, int tid, int even
 }
 #endif
 
-/* The top is a waiting composite or a region frame. */
-static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
+'''
+
+_EXECUTION_STEPS = Template(r'''/* The top is a waiting composite or a region frame. */
+static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, ${parameter})
 {
-    const @T@Transition *t = &@P@transitions[tid];
-    @T@Stack st = @P@stack_of(c, stack);
+${lookup}    @T@Stack st = @P@stack_of(c, stack);
     int index = *st.size - 1;
-#if defined(PYFCSTM_OBSERVE_TRANSITION)
-    @P@observe_transition(m, c, tid, t->event);
-#endif
-    if (@P@run_action(m, c, t->effect) != 0) {
+${observe}    if (${effect} != 0) {
         return -1;
     }
-    if (!@P@is_pseudo[t->to]) {
+    if (!@P@is_pseudo[${target}]) {
         if (index >= 0) {
             if (st.frames[index].plain_before_pending) {
                 if (@P@run_action(m, c, @P@plain_before[st.frames[index].state]) != 0) {
@@ -602,7 +600,7 @@ static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
             c->regions[stack].plain_before_pending = 0;
         }
     }
-    if (@P@enter_state(m, c, stack, t->to) != 0) {
+    if (@P@enter_state(m, c, stack, ${target}) != 0) {
         return -1;
     }
     if (index >= 0) {
@@ -614,22 +612,18 @@ static int @P@execute_initial(@T@Priv *m, @T@Ctx *c, int stack, int tid)
 }
 
 /* 1 when the machine ended, 0 otherwise, -1 on error. */
-static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
+static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, ${parameter})
 {
-    const @T@Transition *t = &@P@transitions[tid];
-    @T@Stack st = @P@stack_of(c, stack);
+${lookup}    @T@Stack st = @P@stack_of(c, stack);
     int source = st.frames[*st.size - 1].state;
-#if defined(PYFCSTM_OBSERVE_TRANSITION)
-    @P@observe_transition(m, c, tid, t->event);
-#endif
-    if (@P@run_action(m, c, @P@states[source].exit) != 0) {
+${observe}    if (@P@run_action(m, c, @P@states[source].exit) != 0) {
         return -1;
     }
-    if (@P@run_action(m, c, t->effect) != 0) {
+    if (${effect} != 0) {
         return -1;
     }
     --*st.size;
-    if (t->to == -2) {
+    if (${target} == -2) {
         int parent;
         if (@P@is_pseudo[source] && *st.size > 0 && st.frames[*st.size - 1].state == @P@scope_parent[source]
             && st.frames[*st.size - 1].plain_before_pending) {
@@ -658,7 +652,7 @@ static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
         st.frames[*st.size - 1].mode = @MM@_K_POST_CHILD_EXIT;
         return 0;
     }
-    if (@P@is_pseudo[source] && !@P@is_pseudo[t->to]) {
+    if (@P@is_pseudo[source] && !@P@is_pseudo[${target}]) {
         if (*st.size > 0) {
             @T@Frame *p = &st.frames[*st.size - 1];
             if (p->plain_before_pending) {
@@ -674,11 +668,13 @@ static int @P@execute_transition(@T@Priv *m, @T@Ctx *c, int stack, int tid)
             c->regions[stack].plain_before_pending = 0;
         }
     }
-    return @P@enter_state(m, c, stack, t->to) != 0 ? -1 : 0;
+    return @P@enter_state(m, c, stack, ${target}) != 0 ? -1 : 0;
 }
 
-/* The candidates of the top of a stack: its outgoing transitions or its initial transitions. */
-static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **ids, int *count)
+''')
+
+_CANDIDATE_HEADING = '/* The candidates of the top of a stack: its outgoing transitions or its initial transitions. */\n'
+_CANDIDATE_ROWS = _CANDIDATE_HEADING + r'''static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **ids, int *count)
 {
     const @T@Frame *f = stack < 0 ? c->main.frames : c->regions[stack].frames;
     int depth = stack < 0 ? c->main.size : c->regions[stack].size;
@@ -697,6 +693,21 @@ static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **i
 }
 
 '''
+
+_STRUCTURAL_STEPS = (
+    _ENTER_STATE
+    + _EXECUTION_STEPS.substitute(
+        parameter="int tid",
+        lookup="    const @T@Transition *t = &@P@transitions[tid];\n",
+        observe=r'''#if defined(PYFCSTM_OBSERVE_TRANSITION)
+    @P@observe_transition(m, c, tid, t->event);
+#endif
+''',
+        effect="@P@run_action(m, c, t->effect)",
+        target="t->to",
+    )
+    + _CANDIDATE_ROWS
+)
 
 _VALIDATORS = r'''static int @P@search(@T@Priv *m, const @T@Ctx *start, int stack, const @T@Outer *outer, const @T@Ctx *trail0);
 static int @P@init_group(@T@Priv *m, @T@Ctx *c, int stack, const @T@Outer *outer);
@@ -1412,11 +1423,11 @@ def _scoped_actions(flush=_FLUSH_SCOPES):
     return _ASPECT_HEADER + _SCOPED_ACTIONS + flush
 
 
-def _bounded_helpers(aspects, candidates):
+def _bounded_helpers(aspects, candidates, steps=_STRUCTURAL_STEPS):
     """Share the stack primitives, steps and predicate with a bounded traversal."""
     if aspects is None:
         return _PRIMITIVES
-    code = _PRIMITIVES + aspects + _STRUCTURAL_STEPS
+    code = _PRIMITIVES + aspects + steps
     if not candidates:
         return code
     return (

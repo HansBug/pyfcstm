@@ -6,7 +6,6 @@ import pytest
 
 from ._utils import build_c_runtime
 
-
 pytestmark = pytest.mark.unittest
 
 
@@ -166,7 +165,8 @@ def test_last_exit_requires_a_viable_continuation(compact):
         tick(1, 'Transfer.Done', 1007)
 
 
-def _guarded_channels(count, on_entry):
+def _guarded_channels(count, on_entry, local_reset_only=None):
+    reset = 'Active -> Idle : /Reset effect { latched = latched - 1; }'
     events = ' '.join(f'event Fault{i}; event Ack{i};' for i in range(count))
     active = 'state Active { enter { entries = entries + 1; } }' if on_entry else 'state Active;'
     channels = '\n'.join(f'''
@@ -179,7 +179,7 @@ def _guarded_channels(count, on_entry):
                 total = total * 3 + {i + 1};
             }}
             Active -> Idle : /Ack{i} effect {{ latched = latched - 1; }}
-            Active -> Idle : /Reset effect {{ latched = latched - 1; }}
+            {reset if i != local_reset_only else ""}
         }}
     ''' for i in range(count))
     return f'''
@@ -219,4 +219,21 @@ def test_wide_guarded_channels_keep_transition_targets_and_effect_rows(on_entry)
         assert runtime.configuration.count('Active') == 1
         assert runtime.vars == {'latched': 1, 'total': total * 3 + 81, 'entries': 4 if on_entry else 0}
         tick(1, 'Ack80')
+        assert runtime.configuration == initial
+
+
+def test_wide_guarded_channels_preserve_a_local_reset_policy():
+    # One alarm requires a local acknowledgement. The following zone still
+    # needs its original target and action even though the row lengths differ.
+    source = _guarded_channels(160, False, local_reset_only=63)
+    with closing(build_c_runtime(source, compact=True)) as runtime:
+        runtime.cycle(inputs={'signal': 0})
+        initial = runtime.configuration
+        runtime.cycle(['Panel.Fault64', 'Panel.Fault63'], inputs={'signal': 0})
+        assert runtime.configuration.count('Active') == 2
+        assert runtime.vars == {'latched': 2, 'total': 64 * 3 + 65, 'entries': 0}
+        runtime.cycle(['Panel.Reset'], inputs={'signal': 0})
+        assert runtime.configuration.count('Active') == 1
+        assert runtime.vars['latched'] == 1
+        runtime.cycle(['Panel.Ack63'], inputs={'signal': 0})
         assert runtime.configuration == initial

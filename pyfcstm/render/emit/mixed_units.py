@@ -19,6 +19,8 @@ from .uniform import RegionRows, factor
 
 
 class Groups:
+    step_calls = None
+
     def __init__(self, machine_layout, poll):
         self.l = machine_layout
         self.poll = poll
@@ -279,7 +281,10 @@ class Groups:
     def execute(self, d, i, t):
         tid = self.sids[id(t)]
         kind = "initial" if self.l.ordered[tid][1] else "transition"
-        self.emit(d, f"if (@P@execute_{kind}(fcx,&fcx->ctx,{i},{tid}) < 0) return 0;")
+        argument = tid if self.step_calls is None else self.step_calls.record(i, tid)
+        self.emit(
+            d, f"if (@P@execute_{kind}(fcx,&fcx->ctx,{i},{argument}) < 0) return 0;"
+        )
 
     def choose(self, i, r, s, d, seq):
         self.count += 1

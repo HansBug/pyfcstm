@@ -49,19 +49,30 @@ def classify(name, functions, machine_layout, integers):
     return "function:" + name, ()
 
 
-def shrink_actions(text, layout, note, columns, functions):
-    from .rom_tables import ATTR, stages
-
-    p, t = layout.values["P"], layout.values["T"]
+def action_shapes(layout, values, functions):
+    """Return simple actions in row order, or decline a heterogeneous column."""
+    if len(values) < 18 or sum(k != "NULL" for k in values) < 6:
+        return None
     integers = {
         to_c_identifier(n)
         for n, v in layout.model.persistent_variables.items()
         if v.type == "int"
     }
+    shapes = [classify(name, functions, layout, integers) for name in values]
+    if len({shape for shape, _ in shapes}) > min(12, len(values) // 3):
+        return None
+    return shapes
+
+
+def shrink_actions(text, layout, note, columns, functions):
+    from .rom_tables import ATTR, stages
+
+    p, t = layout.values["P"], layout.values["T"]
     # Dispatch is local to one column. Split only low-entropy columns with many
     # repeated actions, leave unique actions and indirect contexts unchanged.
     for symbol, values in columns:
-        if len(values) < 18 or sum(k != "NULL" for k in values) < 6:
+        shapes = action_shapes(layout, values, functions)
+        if shapes is None:
             continue
         original, expr = stages(symbol, values, t + "ActionFn")
         if text.count(original) != 1:
@@ -71,14 +82,11 @@ def shrink_actions(text, layout, note, columns, functions):
         selectors = []
         indices = []
         fallback = {}
-        for name in values:
-            shape, params = classify(name, functions, layout, integers)
+        for name, (shape, params) in zip(values, shapes):
             selectors.append(kinds.setdefault(shape, len(kinds)))
             indices.append(len(groups[shape]) if params else 0)
             groups[shape].append(params)
             fallback.setdefault(shape, name)
-        if len(groups) > min(12, len(values) // 3):
-            continue
         reads = re.escape(expr).replace(re.escape("{}"), r"(\w+)")
         regex = p + r"run_action\(m,\s*c,\s*" + reads + r"\)"
         new, count = re.subn(

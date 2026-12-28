@@ -6,19 +6,22 @@ pyfcstm.render.emit.encoded\_edges
 .. automodule:: pyfcstm.render.emit.encoded_edges
 
 
-values
+EncodedEdges
 -----------------------------------------------------
 
-.. autofunction:: values
+.. autoclass:: EncodedEdges
+    :members: target_bits,kind_bits,arguments
 
 
-literal
+StepColumns
 -----------------------------------------------------
 
-.. autofunction:: literal
+.. autoclass:: StepColumns
+    :members: bind,encode,rows,arguments
 
 
-fuse
+StepCalls
 -----------------------------------------------------
 
-.. autofunction:: fuse
+.. autoclass:: StepCalls
+    :members: __init__,record,columns

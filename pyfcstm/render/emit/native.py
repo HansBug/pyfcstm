@@ -191,7 +191,6 @@ class NativePlan:
         if self.diagnostics:
             self.diagnostics.include(bridge)
         self.table_types = machine_layout.fill(kernel._TABLE_TYPES)
-        engine = self.lower(engine)
         table = Catalog(machine_layout, self.lower, meta)
         use = meta["trimmed_tables"] = (
             self.compact and self.hot and use_columns(machine_layout, engine)
@@ -200,16 +199,18 @@ class NativePlan:
             try:
                 self.tables = table.generate(True)
                 new_bridge = table.accessors(bridge)
-                new_engine = table.dispatch(engine)
+                new_engine = table.dispatch(engine, self.selection.bank)
             except UnmappedColumn as error:
                 # UnmappedColumn marks a private table use outside the column schema.
                 # Rebuild the original rows on an untouched plan to preserve edge numbering.
                 meta["trimmed_tables"] = False
                 meta["full_table_reason"] = str(error)
+                engine = self.lower(engine)
                 self.tables = Catalog(Layout(model), self.lower, meta).generate(False)
             else:
                 engine, bridge = new_engine, new_bridge
         else:
+            engine = self.lower(engine)
             self.tables = table.generate(False)
         self.bridge = bridge
         self.engine = annotate(engine, machine_layout)

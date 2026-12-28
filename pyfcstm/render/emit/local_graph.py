@@ -13,9 +13,12 @@ from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
 
 from .action_fields import FIELD
+from .bank_steps import BankSteps, eligible
 from .bounded import helpers
 from .checkpoint_search import ledgers
 from .classify import can_raise
+from .encoded_edges import StepCalls
+from .event_regions import plan_scan
 from .indexed import guard_body, require
 from .mixed_units import Groups, cycle_wrapper
 from .ordered import shared_actions
@@ -30,6 +33,7 @@ class BranchGraph(Groups):
     # and construct their own graphs without calling this initializer.
     metered_bank = False
     broadcast_events = ()
+    flat_steps = False
 
     def __init__(self, machine_layout, poll):
         self.l = machine_layout
@@ -319,11 +323,12 @@ class BranchGraph(Groups):
                 ),
             )
             if not seq:
-                self.emit(
-                    2,
-                    "if (@P@run_leaf_during(fcx,&fcx->ctx,%d) < 0) return 0;"
-                    % self.l.ids[s.path],
-                )
+                if not self.flat_steps:
+                    self.emit(
+                        2,
+                        "if (@P@run_leaf_during(fcx,&fcx->ctx,%d) < 0) return 0;"
+                        % self.l.ids[s.path],
+                    )
                 self.finish_branch(2, i)
                 continue
             self.emit(2, "if (" + self.predicate(seq[0]) + ") {")
@@ -414,8 +419,16 @@ class BranchGraph(Groups):
         self.emit(1, "}")
         self.emit(0, f"finished_{i}:;")
 
-    def compile(self, events=None):
+    def compile(self, events=None, compact=False):
         machine_layout = self.l
+        scan = None
+        if self.wait and not self.conditional and not (self.join and self.join.finish):
+            scan = plan_scan(
+                machine_layout, events, guarded=True, metered=self.metered_bank
+            )
+        if compact and scan is not None:
+            self.step_calls = StepCalls(scan.count)
+            self.flat_steps = eligible(machine_layout)
         if self.conditional:
             self.entry_test()
         if self.join:
@@ -514,7 +527,12 @@ class BranchGraph(Groups):
         )
         if self.join:
             self.join.end()
-        self.emit(1, "return @P@flush_after(fcx,&fcx->ctx,-1) == 0;")
+        self.emit(
+            1,
+            "return 1;"
+            if self.flat_steps
+            else "return @P@flush_after(fcx,&fcx->ctx,-1) == 0;",
+        )
         if self.metered_bank:
             self.emit(0, "limit_reached:")
             self.emit(1, "@P@fail(fcx, @MM@_K_E_STEP,")
@@ -528,22 +546,19 @@ class BranchGraph(Groups):
             )
             self.emit(1, "return 0;")
         self.emit(0, "}")
+        columns = None
         if regions is None:
             # A fixed nested tree packs subtrees in its own visit order.
             body, count = "\n".join(self.out), self.packed
         else:
-            from .event_regions import plan_scan
-
-            scan = None
-            if (
-                self.wait
-                and not self.conditional
-                and not (self.join and self.join.finish)
-            ):
-                scan = plan_scan(
-                    machine_layout, events, guarded=True, metered=self.metered_bank
-                )
             body, count = factor(regions, machine_layout, scan=scan)
+            if self.step_calls is not None:
+                columns = self.step_calls.columns() if regions.scan else None
+                if columns is None:
+                    # A split loop or irregular edge column needs the full
+                    # lifecycle and each original id. Build its row plan once
+                    # with packing disabled, leaving the storage choice intact.
+                    return BranchGraph(machine_layout, self.poll).compile(events)
         require(len(body) <= 700000, "local output budget")
         aspects = None
         if machine_layout.aspects:
@@ -583,8 +598,16 @@ class BranchGraph(Groups):
         if regions is not None and regions.scan:
             base = regions.scan.helper() + base
             details["region_scan"] = regions.scan.metadata()
+            if columns is not None:
+                details["bank"] = BankSteps(
+                    regions.scan.helper(),
+                    body + "\n" + wrapper,
+                    columns,
+                    self.flat_steps,
+                )
+                body = columns.bind(body)
         return machine_layout.fill(base + body + "\n" + wrapper), details
 
 
-def lower(machine_layout, poll, events):
-    return BranchGraph(machine_layout, poll).compile(events)
+def lower(machine_layout, poll, events, compact):
+    return BranchGraph(machine_layout, poll).compile(events, compact)

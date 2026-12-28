@@ -6,8 +6,9 @@ must propagate to the caller, including when rendering just the header.
 """
 
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple
 
+from .bank_steps import BankSteps
 from .bounded import dynamic
 from .event_plan import ranked_source, tune_events
 from .layout import Unsupported
@@ -23,6 +24,7 @@ class Selection:
     events: str
     engine: str
     requirements: dict
+    bank: Optional[BankSteps] = None
 
     @property
     def checked(self):
@@ -56,7 +58,7 @@ def _regional_candidates(layout, compact, events):
         yield "fixed subtrees", lower_forest
     yield "fallible rows", checked_rows
     yield "local groups", local_groups
-    yield "branch graph", lambda model, poll: local_graph(model, poll, events)
+    yield "branch graph", lambda model, poll: local_graph(model, poll, events, compact)
     yield "nested groups", nested_groups
     yield "regional dispatch", lambda model, poll: regional(model, poll, compact)
 
@@ -136,4 +138,5 @@ def choose(layout, poll, compact):
                 track_region_stack=bool(plan.advance_window),
             )
     facts.update(events=events, compact=False)
-    return Selection(name, tuple(rejected), event_code, engine, facts)
+    bank = facts.pop("bank", None)
+    return Selection(name, tuple(rejected), event_code, engine, facts, bank)

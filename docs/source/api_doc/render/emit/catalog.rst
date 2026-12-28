@@ -16,7 +16,7 @@ Catalog
 -----------------------------------------------------
 
 .. autoclass:: Catalog
-    :members: __init__,write,generate,column_tables,scope_actions,add_columns,accessors,dispatch
+    :members: __init__,write,generate,column_tables,scope_actions,add_columns,accessors,bank_encoding,dispatch
 
 
 use\_columns

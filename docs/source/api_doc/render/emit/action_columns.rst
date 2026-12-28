@@ -12,6 +12,12 @@ classify
 .. autofunction:: classify
 
 
+action\_shapes
+-----------------------------------------------------
+
+.. autofunction:: action_shapes
+
+
 shrink\_actions
 -----------------------------------------------------
 

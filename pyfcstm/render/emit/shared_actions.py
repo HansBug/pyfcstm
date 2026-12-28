@@ -8,49 +8,14 @@ across adjacent C members.
 
 import re
 from collections import defaultdict
+from dataclasses import dataclass
+from typing import Tuple
 
 from pyfcstm.utils import to_c_identifier
 
 from .dense import offsets
 from .motif import periodic
-from .rom_tables import ATTR, SUBSCRIPT, stages
-
-
-def compact_stages(text, machine_layout, note):
-
-    p = machine_layout.values["P"]
-    ty = machine_layout.values["T"] + "ActionFn"
-    for key in ("aspect_before", "aspect_after", "plain_before", "plain_after"):
-        name = p + key
-        pattern = (
-            r"(?m)^static (?:PYFCSTM_GENERATED_UNUSED )?const "
-            + ty
-            + " "
-            + name
-            + r"\[(\d+)\] = \{([\w, ]+)\};\n"
-        )
-        m = re.search(pattern, text)
-        if not m:
-            continue
-        vals = m[2].split(", ")
-        keep = [(i, item) for i, item in enumerate(vals) if item != "NULL"]
-        if not (len(vals) == int(m[1]) and 0 < len(keep) <= min(8, len(vals) // 16)):
-            continue
-        if not all(fn.startswith(p + "stage_") for i, fn in keep):
-            continue
-        code = ATTR + ty + " " + name + "(int i)\n{\n    switch (i) {\n"
-        for i, fn in keep:
-            code += "    case %d: return %s;\n" % (i, fn)
-        code += "    default: return NULL;\n    }\n}\n"
-        test = text.replace(m[0], code)
-        test, count = re.subn(
-            name + r"\[" + SUBSCRIPT + r"\]", lambda x: name + "(" + x[1] + ")", test
-        )
-        if not count or name + "[" in test:
-            continue
-        note.setdefault("sparse_stages", {})[key] = len(keep)
-        text = test
-    return text
+from .rom_tables import ATTR, stages
 
 
 def inline_action(machine_layout, fn, defs, fields):
@@ -138,50 +103,150 @@ def inline_action(machine_layout, fn, defs, fields):
     return body, (names, constants, labels)
 
 
-def shared(text, machine_layout, note, items, targets, defs):
-    p = machine_layout.values["P"]
-    ty = machine_layout.values["T"]
-    text = compact_stages(text, machine_layout, note)
+@dataclass(frozen=True)
+class ActionGroups:
+    """The selected action and its parameter row for each original table entry."""
+
+    patterns: dict
+    kinds: Tuple[int, ...]
+    ranks: Tuple[int, ...]
+
+
+def group_actions(machine_layout, note, values, defs):
+    """Accept at most six equivalent, integral action shapes in one column."""
+    if (
+        len(values) < 40
+        or len(set(values)) < 10
+        or len(machine_layout.plan.var_names) > 6000
+    ):
+        return None
     fields = {
         to_c_identifier(k)
         for k, v in machine_layout.model.persistent_variables.items()
         if v.type == "int"
     }
-    if len(machine_layout.plan.var_names) > 6000:
-        return text
-    for symbol, values in items:
-        if len(values) < 40 or len(set(values)) < 10:
+    tests = {
+        fn: inline_action(machine_layout, fn, defs, fields)
+        for fn in set(values)
+        if fn != "NULL"
+    }
+    if any(x is None for x in tests.values()):
+        return None
+    if (
+        "PYFCSTM_EXPRESSION_ERROR" in "".join(x[0] for x in tests.values())
+        and "preflight" not in note
+    ):
+        return None
+    patterns = defaultdict(list)
+    index = {}
+    group = []
+    ordinal = []
+    for fn in values:
+        if fn == "NULL":
+            group.append(0)
+            ordinal.append(0)
             continue
+        body, data = tests[fn]
+        ident = index.setdefault(body, len(index) + 1)
+        group.append(ident)
+        ordinal.append(len(patterns[body]))
+        patterns[body].append(data)
+    if len(patterns) > 6:
+        return None
+    return ActionGroups(dict(patterns), tuple(group), tuple(ordinal))
+
+
+def emit_actions(machine_layout, fname, groups, encoding=None):
+    """Bind action parameters to a pair of columns or to a proven packed argument."""
+    p = machine_layout.values["P"]
+    ty = machine_layout.values["T"]
+    if encoding is None:
+        word = "int"
+        kind, k = periodic(groups.kinds, "kind", "index", True)
+        pos, r = periodic(groups.ranks, "rank", "index", True)
+    else:
+        word = "unsigned long"
+        kind = pos = ""
+        k = f"((int)(index & {(1 << encoding.kind_bits) - 1}ul))"
+        r = f"((int)(index >> {encoding.kind_bits}))"
+    common = [
+        ATTR
+        + "int "
+        + fname
+        + "("
+        + ty
+        + "Priv *m, "
+        + ty
+        + "Ctx *c, "
+        + word
+        + " index)",
+        "{",
+        kind,
+        pos,
+        "    " + machine_layout.cls + " *machine = " + p + "pub(m);",
+        "    " + machine_layout.cls + "Vars *scope = &c->vars;",
+        "    typedef char offsets_fit[(sizeof("
+        + machine_layout.cls
+        + "Vars) < 65536u) ? 1 : -1];",
+        "    int at = " + r + ";",
+        "    (void)sizeof(offsets_fit); (void)at; (void)index;",
+        "    switch (" + k + ") {",
+        "    case 0: return 0;",
+    ]
+    for kind_id, (body, items_raw) in enumerate(groups.patterns.items(), 1):
+        names, constants, labels = zip(*items_raw)
+        common.append("    case %d: {" % kind_id)
+        local = body
+        for i, col in enumerate(zip(*names)):
+            label = "offset_" + str(i)
+            if len(set(col)) == 1:
+                use = "scope->" + col[0]
+            else:
+                common.append(offsets(col, machine_layout.cls + "Vars", label))
+                use = (
+                    "(*("
+                    + machine_layout.cls
+                    + "Int *)(void *)((unsigned char *)scope + "
+                    + label
+                    + "[at]))"
+                )
+            local = local.replace("@FIELD" + str(i) + "@", use)
+        for i, col in enumerate(zip(*constants)):
+            definition, value = periodic(list(col), "integer_" + str(i), "at", True)
+            if definition:
+                common.append(definition)
+            local = local.replace("@INTEGER" + str(i) + "@", value)
+        seen = {}
+        for i, col in enumerate(zip(*labels)):
+            if col not in seen:
+                label = "label_" + str(i)
+                common.append(
+                    "        static const char *const "
+                    + label
+                    + "[] = {"
+                    + ", ".join('"' + x + '"' for x in col)
+                    + "};"
+                )
+                seen[col] = label + "[at]"
+            local = local.replace("@LABEL" + str(i) + "@", seen[col])
+        assert "@" not in local
+        local = local.replace(
+            "return " + machine_layout.macro + "_SUCCESS;", "return 0;"
+        ).replace("return " + machine_layout.macro + "_FAILURE;", "return -1;")
+        common.extend([local, "    }"])
+    common.extend(["    default: return -1;", "    }", "}"])
+    return "\n".join(common) + "\n"
+
+
+def shared(text, machine_layout, note, items, defs):
+    p = machine_layout.values["P"]
+    ty = machine_layout.values["T"]
+    for symbol, values in items:
         decl, expr = stages(symbol, values, ty + "ActionFn")
         if text.count(decl) != 1:
             continue
-        tests = {
-            fn: inline_action(machine_layout, fn, defs, fields)
-            for fn in set(values)
-            if fn != "NULL"
-        }
-        if any(x is None for x in tests.values()):
-            continue
-        if (
-            "PYFCSTM_EXPRESSION_ERROR" in "".join(x[0] for x in tests.values())
-            and "preflight" not in note
-        ):
-            continue
-        patterns = defaultdict(list)
-        index = {}
-        group = []
-        ordinal = []
-        for fn in values:
-            if fn == "NULL":
-                group.append(0)
-                ordinal.append(0)
-                continue
-            body, data = tests[fn]
-            ident = index.setdefault(body, len(index) + 1)
-            group.append(ident)
-            ordinal.append(len(patterns[body]))
-            patterns[body].append(data)
-        if len(patterns) > 6:
+        groups = group_actions(machine_layout, note, values, defs)
+        if groups is None:
             continue
         reads = re.escape(expr).replace(re.escape("{}"), r"(\w+)")
         fname = p + "combined_" + symbol[len(p) :]
@@ -192,65 +257,11 @@ def shared(text, machine_layout, note, items, targets, defs):
         )
         if not count or symbol in candidate:
             continue
-        kind, k = periodic(group, "kind", "index", True)
-        pos, r = periodic(ordinal, "rank", "index", True)
-        common = [
-            ATTR + "int " + fname + "(" + ty + "Priv *m, " + ty + "Ctx *c, int index)",
-            "{",
-            kind,
-            pos,
-            "    " + machine_layout.cls + " *machine = " + p + "pub(m);",
-            "    " + machine_layout.cls + "Vars *scope = &c->vars;",
-            "    typedef char offsets_fit[(sizeof("
-            + machine_layout.cls
-            + "Vars) < 65536u) ? 1 : -1];",
-            "    int at = " + r + ";",
-            "    (void)sizeof(offsets_fit); (void)at; (void)index;",
-            "    switch (" + k + ") {",
-            "    case 0: return 0;",
+        text = candidate.replace(
+            "@COMBINED@", emit_actions(machine_layout, fname, groups)
+        )
+        note.setdefault("shared_actions", {})[symbol] = [
+            len(values),
+            len(groups.patterns),
         ]
-        for body, items_raw in patterns.items():
-            names, constants, labels = zip(*items_raw)
-            common.append("    case %d: {" % index[body])
-            local = body
-            for i, col in enumerate(zip(*names)):
-                label = "offset_" + str(i)
-                if len(set(col)) == 1:
-                    use = "scope->" + col[0]
-                else:
-                    common.append(offsets(col, machine_layout.cls + "Vars", label))
-                    use = (
-                        "(*("
-                        + machine_layout.cls
-                        + "Int *)(void *)((unsigned char *)scope + "
-                        + label
-                        + "[at]))"
-                    )
-                local = local.replace("@FIELD" + str(i) + "@", use)
-            for i, col in enumerate(zip(*constants)):
-                definition, value = periodic(list(col), "integer_" + str(i), "at", True)
-                if definition:
-                    common.append(definition)
-                local = local.replace("@INTEGER" + str(i) + "@", value)
-            seen = {}
-            for i, col in enumerate(zip(*labels)):
-                if col not in seen:
-                    label = "label_" + str(i)
-                    common.append(
-                        "        static const char *const "
-                        + label
-                        + "[] = {"
-                        + ", ".join('"' + x + '"' for x in col)
-                        + "};"
-                    )
-                    seen[col] = label + "[at]"
-                local = local.replace("@LABEL" + str(i) + "@", seen[col])
-            assert "@" not in local
-            local = local.replace(
-                "return " + machine_layout.macro + "_SUCCESS;", "return 0;"
-            ).replace("return " + machine_layout.macro + "_FAILURE;", "return -1;")
-            common.extend([local, "    }"])
-        common.extend(["    default: return -1;", "    }", "}"])
-        text = candidate.replace("@COMBINED@", "\n".join(common) + "\n")
-        note.setdefault("shared_actions", {})[symbol] = [len(values), len(patterns)]
     return text

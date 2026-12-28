@@ -6,11 +6,9 @@ from typing import List, Tuple
 from pyfcstm.render import c_kernel as kernel
 from pyfcstm.render.c_kernel import Region, _identifier_list
 
-from .action_columns import shrink_actions
-from .bank_steps import structural
-from .encoded_edges import fuse
+from .action_columns import action_shapes, shrink_actions
 from .rom_tables import ATTR, SUBSCRIPT, emit_column, stages
-from .shared_actions import shared
+from .shared_actions import emit_actions, group_actions, shared
 
 
 class UnmappedColumn(ValueError):
@@ -27,8 +25,8 @@ class Catalog(kernel._Emitter):
         self.meta = meta
         self.actions = {}
         self.fields = {}
-        self.columns = []
-        self.action_rows = []
+        self.columns = {}
+        self.action_rows = {}
         self.targets = []
         self.scope_accessors = {}
 
@@ -254,11 +252,9 @@ class Catalog(kernel._Emitter):
                 range(indices[0], indices[0] + len(indices))
             ):
                 raise UnmappedColumn("discontinuous regional declaration")
-        self.columns.append(emit_column("unsigned char", p + "kinds", kinds))
-        self.columns.append(
-            emit_column(
-                "unsigned char", p + "has_outgoing", [int(bool(x)) for x in outgoing]
-            )
+        self.columns["kinds"] = emit_column("unsigned char", p + "kinds", kinds)
+        self.columns["has_outgoing"] = emit_column(
+            "unsigned char", p + "has_outgoing", [int(bool(x)) for x in outgoing]
         )
         self.fields = {
             "kind": p + "kinds[{}]",
@@ -278,7 +274,7 @@ class Catalog(kernel._Emitter):
             if max(self.targets) <= 32767
             else "int"
         )
-        self.columns.append(emit_column(dtype, p + "targets", self.targets))
+        self.columns["targets"] = emit_column(dtype, p + "targets", self.targets)
         for name, values in [
             ("effects", effects),
             ("enter", enter),
@@ -287,8 +283,8 @@ class Catalog(kernel._Emitter):
         ]:
             symbol = p + ("" if name == "effects" else "on_") + name
             declaration, self.fields[name] = stages(symbol, values, t + "ActionFn")
-            self.columns.append(declaration)
-            self.action_rows.append((symbol, values))
+            self.columns[name] = declaration
+            self.action_rows[name] = (symbol, values)
 
     def accessors(self, body):
         """Bind private state accesses in a runtime helper to its selected column layout."""
@@ -343,21 +339,55 @@ class Catalog(kernel._Emitter):
             raise UnmappedColumn(body[unknown.start() :].splitlines()[0][:96])
         return body
 
-    def dispatch(self, engine):
+    def bank_encoding(self, bank):
+        """Bind the effect, target and action row together only for a complete loop."""
+        if bank.flat:
+            self.meta["flat_event_steps"] = True
+        symbol, values = self.action_rows["effects"]
+        if action_shapes(self.layout, values, self.actions) is not None:
+            # Prefer the smaller direct dispatch for simple stores and hooks.
+            return None
+        groups = group_actions(self.layout, self.meta, values, self.actions)
+        if groups is None:
+            return None
+        encoding = bank.columns.encode(self.targets, groups.kinds, groups.ranks)
+        if encoding is None:
+            return None
+        self.columns["effects"] = emit_actions(
+            self.layout, self.layout.values["P"] + "combined_effects", groups, encoding
+        )
+        del self.columns["targets"]
+        del self.action_rows["effects"]
+        self.meta.setdefault("shared_actions", {})[symbol] = [
+            len(values),
+            len(groups.patterns),
+        ]
+        self.meta["encoded_edges"] = dict(
+            transitions=len(self.targets),
+            verified_calls=sum(map(len, bank.columns.rows)),
+            kind_bits=encoding.kind_bits,
+            target_bits=encoding.target_bits,
+        )
+        return encoding
+
+    def dispatch(self, engine, bank=None):
         p = self.layout.values["P"]
         candidates = (
             r"(?ms)^static (?:PYFCSTM_GENERATED_UNUSED )?void "
             + p
             + r"candidates\([^\n]*\n\{\n.*?^\}\n"
         )
-        engine = re.sub(candidates, "", engine)
+        if bank is not None:
+            engine = bank.emit(
+                self.layout, self.fields["effects"], self.bank_encoding(bank)
+            )
+        else:
+            engine = re.sub(candidates, "", engine)
         # Multiple call sites can share one literal column. No action body,
         # public API or file is re-parsed to discover the transition records.
-        block = "".join(self.columns) + structural(
-            self.layout, self.accessors(engine), self.meta
-        )
+        block = "".join(self.columns.values()) + self.accessors(self.lower(engine))
         block = shrink_actions(
-            block, self.layout, self.meta, self.action_rows, self.actions
+            block, self.layout, self.meta, self.action_rows.values(), self.actions
         )
         traits = self.meta.get("features", ())
         if any(x.startswith("regional_") for x in traits) or self.meta.get(
@@ -367,11 +397,9 @@ class Catalog(kernel._Emitter):
                 block,
                 self.layout,
                 self.meta,
-                self.action_rows,
-                self.targets,
+                self.action_rows.values(),
                 self.actions,
             )
-            block = fuse(block, self.layout, self.meta, self.targets)
         return block
 
 

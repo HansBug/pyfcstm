@@ -174,6 +174,7 @@ The generated top-level files are:
 
 .. list-table:: Generated file summary
    :header-rows: 1
+   :widths: 16 40 44
 
    * - Template
      - Files

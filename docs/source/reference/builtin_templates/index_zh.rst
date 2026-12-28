@@ -145,7 +145,7 @@ C 导出文本包含非 ASCII 字符时使用 UTF-8 编码。导出内容来自�
 
 .. list-table:: 独立的原生编译宏，默认均未定义
    :header-rows: 1
-   :widths: 43 57
+   :widths: 52 48
 
    * - 编译宏
      - 效果和使用边界

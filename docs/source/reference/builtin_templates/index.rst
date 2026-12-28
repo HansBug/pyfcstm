@@ -180,7 +180,7 @@ variables and parameters together.
 
 .. list-table:: Independent native build definitions, off unless defined
    :header-rows: 1
-   :widths: 43 57
+   :widths: 52 48
 
    * - Definition
      - Effect and remaining obligations

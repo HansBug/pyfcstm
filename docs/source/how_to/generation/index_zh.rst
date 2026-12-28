@@ -140,6 +140,7 @@ pyfcstm 当前打包五个内置模板：``python``、``c``、``c_poll``、``cpp
 
 .. list-table:: 生成文件摘要
    :header-rows: 1
+   :widths: 16 40 44
 
    * - 模板
      - 文件

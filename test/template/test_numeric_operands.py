@@ -1,10 +1,50 @@
 """Selected operand types and precision in generated native expressions."""
 
+import shutil
 import subprocess
+import sys
 
 import pytest
 
 from test.testings.template_options import build_consumer, render_machine
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_single_stack_domain_checks_compile_with_optimized_ubsan(
+    tmp_path, target, compact
+):
+    gcc = shutil.which("gcc")
+    if sys.platform != "linux" or gcc is None:
+        pytest.skip("This optimized instrumentation check requires GCC on Linux")
+    source = """
+        def float r = 0.0;
+        state Root {
+            state A { during { r = log(0); } }
+            [*] -> A;
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    # GCC performs the bounds analysis after inlining. A syntax-only check
+    # misses it. Compile an object without requiring a sanitizer runtime.
+    subprocess.run(
+        [
+            gcc,
+            "-std=c99",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-pedantic-errors",
+            "-fno-strict-aliasing",
+            "-fsanitize=undefined",
+            "-c",
+            "machine.c",
+        ],
+        cwd=str(output),
+        check=True,
+    )
 
 
 @pytest.mark.unittest

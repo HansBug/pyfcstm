@@ -193,7 +193,7 @@ class NativePlan:
         self.table_types = machine_layout.fill(kernel._TABLE_TYPES)
         table = Catalog(machine_layout, self.lower, meta)
         use = meta["trimmed_tables"] = (
-            self.compact and self.hot and use_columns(machine_layout, engine)
+            self.compact and self.hot and use_columns(machine_layout, meta)
         )
         if use:
             try:

@@ -240,6 +240,7 @@ def dynamic(f):
     return f.l.fill(code), dict(
         slots=int(f.trial),
         snapshot=False,
+        transition_rows=True,
         features=[
             "ordered_forest",
             "local_exit_probe" if f.trial else "immediate_commit",

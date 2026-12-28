@@ -371,18 +371,10 @@ class Catalog(kernel._Emitter):
         return encoding
 
     def dispatch(self, engine, bank=None):
-        p = self.layout.values["P"]
-        candidates = (
-            r"(?ms)^static (?:PYFCSTM_GENERATED_UNUSED )?void "
-            + p
-            + r"candidates\([^\n]*\n\{\n.*?^\}\n"
-        )
         if bank is not None:
             engine = bank.emit(
                 self.layout, self.fields["effects"], self.bank_encoding(bank)
             )
-        else:
-            engine = re.sub(candidates, "", engine)
         # Multiple call sites can share one literal column. No action body,
         # public API or file is re-parsed to discover the transition records.
         block = "".join(self.columns.values()) + self.accessors(self.lower(engine))
@@ -403,12 +395,10 @@ class Catalog(kernel._Emitter):
         return block
 
 
-def use_columns(machine_layout, engine):
-    p = machine_layout.values["P"]
+def use_columns(machine_layout, requirements):
+    """Keep complete transition rows for the shared event and guard predicate."""
     return (
         len(machine_layout.ordered) > 0
         and len(machine_layout.states) + len(machine_layout.plan.regions) <= 32760
-        and engine.count(p + "candidates(") <= 1
-        and "t->guard" not in engine
-        and "t->initial" not in engine
+        and not requirements.get("transition_rows")
     )

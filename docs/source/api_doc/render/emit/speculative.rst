@@ -18,6 +18,12 @@ DIRECT
 .. autodata:: DIRECT
 
 
+STATE\_CANDIDATES
+-----------------------------------------------------
+
+.. autodata:: STATE_CANDIDATES
+
+
 TRIAL
 -----------------------------------------------------
 

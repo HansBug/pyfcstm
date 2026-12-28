@@ -85,7 +85,10 @@ def transaction(modes):
         None, modes.done, gates=bool(modes.gates)
     )
     return machine_layout.fill(code), dict(
-        features=["active_group", "owner_probe"], slots=int(modes.done), snapshot=False
+        features=["active_group", "owner_probe"],
+        slots=int(modes.done),
+        snapshot=False,
+        transition_rows=True,
     )
 
 

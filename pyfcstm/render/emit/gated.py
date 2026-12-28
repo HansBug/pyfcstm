@@ -104,6 +104,7 @@ def trial(machine_layout, owner, done):
     return machine_layout.fill(code), dict(
         snapshot=True,
         slots=int(done),
+        transition_rows=True,
         features=["guarded_regions", "pending_checkpoint"],
     )
 

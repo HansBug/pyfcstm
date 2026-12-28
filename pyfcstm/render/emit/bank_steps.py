@@ -6,7 +6,6 @@ from string import Template
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import iter_action_items
 from pyfcstm.render.c_kernel_engine import (
-    _CANDIDATE_HEADING,
     _ENTER_STATE,
     _EXECUTION_STEPS,
     _bounded_helpers,
@@ -76,13 +75,7 @@ class BankSteps:
             parameter=parameter, lookup=lookup, target=target, effect=effect, observe=""
         )
         helpers = _bounded_helpers(NO_ASPECTS + "\n\n", False, _ENTER_STATE + code)
-        return layout.fill(
-            self.scan
-            + helpers
-            + _CANDIDATE_HEADING
-            + "\n"
-            + self.columns.bind(self.body, encoding)
-        )
+        return layout.fill(self.scan + helpers + self.columns.bind(self.body, encoding))
 
 
 # A flat bank has neither lifecycle actions nor exits. Effects still run on

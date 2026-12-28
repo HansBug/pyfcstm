@@ -673,8 +673,8 @@ ${observe}    if (@P@run_action(m, c, @P@states[source].exit) != 0) {
 
 ''')
 
-_CANDIDATE_HEADING = '/* The candidates of the top of a stack: its outgoing transitions or its initial transitions. */\n'
-_CANDIDATE_ROWS = _CANDIDATE_HEADING + r'''static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **ids, int *count)
+_CANDIDATE_ROWS = r'''/* The candidates of the top of a stack: its outgoing transitions or its initial transitions. */
+static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **ids, int *count)
 {
     const @T@Frame *f = stack < 0 ? c->main.frames : c->regions[stack].frames;
     int depth = stack < 0 ? c->main.size : c->regions[stack].size;
@@ -706,7 +706,6 @@ _STRUCTURAL_STEPS = (
         effect="@P@run_action(m, c, t->effect)",
         target="t->to",
     )
-    + _CANDIDATE_ROWS
 )
 
 _VALIDATORS = r'''static int @P@search(@T@Priv *m, const @T@Ctx *start, int stack, const @T@Outer *outer, const @T@Ctx *trail0);
@@ -1423,12 +1422,12 @@ def _scoped_actions(flush=_FLUSH_SCOPES):
     return _ASPECT_HEADER + _SCOPED_ACTIONS + flush
 
 
-def _bounded_helpers(aspects, candidates, steps=_STRUCTURAL_STEPS):
+def _bounded_helpers(aspects, predicate, steps=_STRUCTURAL_STEPS):
     """Share the stack primitives, steps and predicate with a bounded traversal."""
     if aspects is None:
         return _PRIMITIVES
     code = _PRIMITIVES + aspects + steps
-    if not candidates:
+    if not predicate:
         return code
     return (
         code.rstrip() + "\n"
@@ -1458,7 +1457,7 @@ class _EnginePlan:
     def emit(self):
         tracking = " run.recent = run.highest = -2; run.begin = run.base;" if self.advance_window else ""
         return "".join((
-            _PRIMITIVES, _SEARCH_STORAGE, _ASPECT_HEADER, self.aspects, _STRUCTURAL_STEPS,
+            _PRIMITIVES, _SEARCH_STORAGE, _ASPECT_HEADER, self.aspects, _STRUCTURAL_STEPS, _CANDIDATE_ROWS,
             _VALIDATORS, _PREDICATE.substitute(validator_local=", r"),
             _CHECKED_SEARCH.substitute(
                 direct=self.direct,

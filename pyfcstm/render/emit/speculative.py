@@ -23,11 +23,23 @@ DIRECT = r"""    /* The entered leaf ends the pass. Any error still aborts the t
 #endif
 """
 
+# A main-stack trial already has a frame and can never start at an empty
+# region. Select the row by state, without passing a negative region index
+# through the general stack lookup when the compiler inlines the trial.
+STATE_CANDIDATES = r"""static void @P@state_candidates(int state, int initial, const int **ids, int *count)
+{
+    const @T@StateInfo *row = &@P@states[state];
+    *ids = initial ? row->initial : row->outgoing;
+    *count = initial ? row->initial_count : row->outgoing_count;
+}
+
+"""
+
 # A search bounded by the model's acyclic graph still performs trial actions in arena
 # copies, including all sibling probes in reverse order. It owns exactly one worklist.
 TRIAL = r"""
 #if !defined(PYFCSTM_OBSERVE_TRANSITION) && @MM@_ARENA_CAPACITY >= @ARENA_CAP@ && @MM@_TRAIL_CAPACITY >= @TRAIL_CAP@
-static int @P@try_branch(@T@Priv *m, int tid)
+""" + STATE_CANDIDATES + r"""static int @P@try_branch(@T@Priv *m, int tid)
 {
     int root, answer = @MM@_K_B_FALSE;
     ++m->speculation;
@@ -58,7 +70,7 @@ static int @P@try_branch(@T@Priv *m, int tid)
             }
         }
         initial = top->mode == @MM@_K_INIT_WAIT;
-        @P@candidates(candidate, -1, initial, &ids, &n);
+        @P@state_candidates(s, initial, &ids, &n);
         for (i = n - 1; i >= 0; --i) {
             int child, result;
             int ok = @P@check_candidate(m, candidate, -1, ids[i], @MM@_K_V_NONE);

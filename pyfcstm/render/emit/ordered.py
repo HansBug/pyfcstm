@@ -318,6 +318,7 @@ def transactional_group(machine_layout, owner, done):
     return machine_layout.fill(code), dict(
         slots=int(done),
         snapshot=False,
+        transition_rows=True,
         features=["ordered_rows", "last_exit_probe" if done else "immediate_commit"],
         single_scope=True,
     )

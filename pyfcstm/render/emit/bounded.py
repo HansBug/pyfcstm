@@ -16,17 +16,17 @@ from .dense import table_integer
 from .entry_key import Index, find
 from .layout import Unsupported
 from .selective import REPLAY, plan_trial
-from .speculative import NO_ASPECTS
+from .speculative import NO_ASPECTS, STATE_CANDIDATES
 from .transaction import region_function, stable_function
 
 
-def helpers(machine_layout, stages, candidates, *, aspects=None):
+def helpers(machine_layout, stages, predicate, *, aspects=None):
     """Select only the helper functions required by a bounded traversal."""
     if not stages:
         return _bounded_helpers(None, False)
     if aspects is None:
         aspects = _scoped_actions() if machine_layout.aspects else NO_ASPECTS + "\n\n"
-    return _bounded_helpers(aspects, candidates)
+    return _bounded_helpers(aspects, predicate)
 
 
 def peak_slots(machine_layout, eager):
@@ -85,7 +85,7 @@ _TRIAL = Template(r"""static int @P@try_edge(@T@Priv *m, int tid, int first_init
             }
         }
         initial = top->mode == @MM@_K_INIT_WAIT;
-        @P@candidates(candidate, -1, initial, &ids, &n);
+        @P@state_candidates(state, initial, &ids, &n);
         $advance
     }
     return @MM@_K_B_FALSE;
@@ -236,7 +236,7 @@ START = r"""static int @P@resume_entry(@T@Priv *m)
         }
     }
     initial = top->mode == @MM@_K_INIT_WAIT;
-    @P@candidates(c, -1, initial, &ids, &count);
+    @P@state_candidates(top->state, initial, &ids, &count);
     for (i = 0; i < count; ++i) {
         int tid = ids[i];
         int dst = @P@transitions[tid].to;
@@ -281,7 +281,7 @@ def dynamic(machine_layout, poll, ranking, budget):
 }"""
         )
         return machine_layout.fill(code), dict(
-            slots=0, snapshot=False, features=["flat_region_pass"]
+            slots=0, snapshot=False, transition_rows=True, features=["flat_region_pass"]
         )
     polling = bool(poll and machine_layout.plan.events)
     eager = fallible or polling
@@ -295,7 +295,7 @@ def dynamic(machine_layout, poll, ranking, budget):
     if machine_layout.plan.hooks and (fallible or root_writes):
         raise Unsupported("hooks need silent pass")
     snapshot = fallible or root_writes
-    code = helpers(machine_layout, True, True)
+    code = helpers(machine_layout, True, True) + STATE_CANDIDATES
     features = ["lazy_checkpoint", "acyclic_search"]
     if slots:
         trial = plan_trial(machine_layout, slots, polling, features)
@@ -357,5 +357,9 @@ def dynamic(machine_layout, poll, ranking, budget):
         "}",
     ]
     return machine_layout.fill(code + "\n".join(lines)), dict(
-        slots=slots, snapshot=snapshot, features=features, fallible=fallible
+        slots=slots,
+        snapshot=snapshot,
+        features=features,
+        fallible=fallible,
+        transition_rows=True,
     )

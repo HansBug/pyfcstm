@@ -124,3 +124,33 @@ def test_fallible_later_region_does_not_publish_earlier_writes_or_hooks(tmp_path
     assert machine.vars == {"reads": 2, "result": 5}
     assert seen == [{"reads": 1, "result": 0}, {"reads": 2, "result": 1}]
     assert old == {"reads": 1, "result": 1}
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize(
+    "name", ["class", "lambda", "self", "_v", "_s", "math", "__debug__"]
+)
+def test_action_locals_do_not_shadow_python_names(tmp_path, name):
+    # Both names are distinct legal DSL locals, including when one spelling
+    # already looks like the generated name of the other.
+    source = f"""
+        input int sample;
+        output int total = 0;
+        state Counter {{
+            [*] -> Ready;
+            state Ready {{ during {{
+                {name} = sample + 2;
+                _local_{name} = sample + 3;
+                if [{name} > 0] {{
+                    total = {name} + _local_{name} + sign(sample) + floor(sqrt(4));
+                }} else {{
+                    total = _local_{name};
+                }}
+            }} }}
+        }}
+    """
+    output, _ = render_machine(tmp_path, "python", source)
+    machine = runpy.run_path(str(output / "machine.py"))["CounterMachine"]()
+    for sample, expected in [(1, 10), (-2, 1), (4, 16)]:
+        machine.cycle(inputs={"sample": sample})
+        assert machine.vars == {"total": expected}

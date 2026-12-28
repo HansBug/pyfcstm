@@ -423,3 +423,70 @@ def test_sparse_bank_preserves_shared_reset_and_row_offsets(tmp_path):
     snapshots = _compare(tmp_path, "compact", source, frames)
     assert [x["count"] for x in snapshots] == [0, 4, 4, 1, 0, 1]
     assert snapshots[-1]["total"] == 112 + 32 + 64 + 1 + 4 + 112
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "python"])
+def test_sparse_overlapping_intervals_keep_interleaved_override(tmp_path, target):
+    # A quality override is independent of the sample. It loses to a matching
+    # earlier band, but wins over any later band and also applies in the gaps.
+    bands = [
+        f"level >= {i * 150000} && level < {i * 150000 + 185000} && quality >= {i % 4}"
+        for i in range(21)
+    ]
+    bands.insert(2, "quality == 12")
+    rows = "\n".join(
+        f"Run -> Run : if [{test}] effect {{ selected = {i}; count = count + 1; }}"
+        for i, test in enumerate(bands)
+    )
+    source = (
+        """
+        input int level; input int quality;
+        output int selected = -1; def int count = 0;
+        state Sensor { [*] -> Run; state Run; %s }
+    """
+        % rows
+    )
+    samples = [(0, 0), (-1, 0), (300000, 12), (334999, 12), (335000, 12), (335000, 2)]
+    samples += [(600000, 0), (3184999, 1), (3185000, 1), (1 << 61, 12)]
+    frames = [([], {"level": x, "quality": y}) for x, y in samples]
+    snapshots = _compare(tmp_path, target, source, frames)
+    assert [s["selected"] for s in snapshots] == [-1, -1, 1, 1, 2, 3, 5, 21, 21, 2]
+    assert snapshots[-1]["count"] == 7
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "c_poll", "python"])
+def test_event_order_survives_rejected_channel_entry(tmp_path, target):
+    # Event declaration, transition priority and packet order all differ.
+    # A failed child entry must also undo the write to the channel number.
+    events = " ".join(f"event Port{i};" for i in range(36))
+    channels = "\n".join(
+        f"""
+        state Channel{i} {{
+            [*] -> Open : if [permit > {i % 3}]; state Open; Open -> [*];
+        }}
+        Wait -> Channel{i} : /Port{34 - 2 * i} + [permit >= 0]
+            effect {{ last = {i}; count = count + 1; }}
+        Channel{i} -> Wait;
+        """
+        for i in range(18)
+    )
+    source = """
+        input int permit; output int last = -1; def int count = 0;
+        state Panel { [*] -> Wait; state Wait; %s %s }
+    """ % (events, channels)
+    frames = [
+        ([f"Panel.Port{i}" for i in packet], {"permit": permit})
+        for permit, packet in [
+            (1, []),
+            (1, [35]),
+            (1, [32]),
+            (1, [28, 32, 30]),
+            (1, []),
+            (3, [0, 32, 34, 34]),
+            (3, []),
+            (3, [0]),
+        ]
+    ]
+    snapshots = _compare(tmp_path, target, source, frames)
+    assert [s["last"] for s in snapshots] == [-1, -1, -1, 3, 3, 0, 0, 17]
+    assert snapshots[-1]["count"] == 3

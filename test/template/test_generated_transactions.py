@@ -652,3 +652,90 @@ int main(void) {
         lines = subprocess.check_output([str(binary)], text=True).splitlines()
         actual = [tuple(map(int, line.split())) for line in lines]
     assert actual == expected
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_float_defaults_and_restart_checks_follow_declaration_order(
+    tmp_path, target, compact
+):
+    # Distinct calibrations and a repeated default flank a different field
+    # type. Presence flags and values have different offsets in their structs.
+    gains = "\n".join(f"def float gain{i} = {(i + 1) * 0.25};" for i in range(9))
+    zeros = "\n".join(f"def float zero{i} = 1.5;" for i in range(9))
+    source = f"""
+        {gains}
+        def int channel = 4;
+        {zeros}
+        state Sensor {{ [*] -> Run; state Run; }}
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+#include <math.h>
+#include <string.h>
+static SensorMachine m;
+int main(void) {
+    SensorMachineInitOptions options;
+    SensorMachineVars vars;
+    SensorMachineConfiguration saved;
+    memset(&options, 0, sizeof(options));
+    options.vars_present.gain5 = options.vars_present.zero7 = 1;
+    options.vars.gain5 = -87.5;
+    options.vars.zero7 = 6.5;
+    if (!SensorMachine_init_with_options(&m, &options)) return 1;
+    vars = *SensorMachine_vars(&m);
+    if (vars.gain5 != -87.5 || vars.gain8 != 2.25 || vars.channel != 4) return 2;
+    if (vars.zero7 != 6.5 || vars.zero8 != 1.5) return 3;
+    if (!SensorMachine_get_configuration(&m, &saved)) return 4;
+    vars.zero7 = INFINITY;
+    vars.gain5 = NAN;
+    if (SensorMachine_hot_start_at(&m, &saved, &vars)) return 5;
+    if (!strstr(SensorMachine_last_error(&m), "gain5")) return 6;
+    vars.gain5 = 42.0;
+    if (SensorMachine_hot_start(&m, saved.at, &vars)) return 7;
+    if (!strstr(SensorMachine_last_error(&m), "zero7")) return 8;
+    if (SensorMachine_vars(&m)->gain5 != -87.5) return 9;
+    vars.zero7 = 7.25;
+    if (!SensorMachine_hot_start_at(&m, &saved, &vars)) return 10;
+    return SensorMachine_vars(&m)->gain5 == 42.0 ? 0 : 11;
+}
+"""
+    subprocess.run([str(build_consumer(output, program))], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("ports", [16, 17])
+def test_wide_event_packet_validates_the_tail_before_committing(tmp_path, ports):
+    # A valid highest-priority event does not excuse an invalid trailing id.
+    # Cover both a power-of-two event count and the next larger count.
+    rows = "\n".join(
+        f"event Port{i:02}; Wait -> Wait : /Port{i:02} effect {{ selected = {i}; }}"
+        for i in range(ports)
+    )
+    source = f"""
+        output int selected = -1;
+        state Bus {{ [*] -> Wait; state Wait; {rows} }}
+    """
+    output, _ = render_machine(tmp_path, "c", source, compact_storage=True)
+    program = r"""
+#include "machine.h"
+#include <string.h>
+static BusMachine m;
+int main(void) {
+    BusMachineEventId packet[] = {8, 9, 7, 10, 6, 15, 4, 4, 0};
+    if (!BusMachine_init(&m) || !BusMachine_cycle(&m, NULL, 0)) return 1;
+    if (!BusMachine_cycle(&m, packet, 8) || BusMachine_vars(&m)->selected != 4) return 2;
+    packet[7] = BUS_MACHINE_EVENT_COUNT;
+    if (BusMachine_cycle(&m, packet, 9) || BusMachine_vars(&m)->selected != 4) return 3;
+    packet[7] = 0;
+    packet[8] = BUS_MACHINE_INVALID_EVENT_ID;
+    if (BusMachine_cycle(&m, packet, 9) || BusMachine_vars(&m)->selected != 4) return 4;
+    if (!strstr(BusMachine_last_error(&m), "Invalid event id: -1")) return 5;
+    packet[8] = 3;
+    if (!BusMachine_cycle(&m, packet, 9) || BusMachine_vars(&m)->selected != 0) return 6;
+    return 0;
+}
+"""
+    subprocess.run([str(build_consumer(output, program))], check=True)

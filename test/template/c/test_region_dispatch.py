@@ -237,3 +237,39 @@ def test_wide_guarded_channels_preserve_a_local_reset_policy():
         assert runtime.vars['latched'] == 1
         runtime.cycle(['Panel.Ack63'], inputs={'signal': 0})
         assert runtime.configuration == initial
+
+
+@pytest.mark.parametrize('compact', [False, True], ids=['ordinary', 'compact'])
+def test_parallel_hooks_see_entry_order_and_effects_before_the_next_region(compact):
+    lanes = '\n'.join(f'''
+        region Lane{i} {{
+            [*] -> Idle;
+            state Idle {{ enter abstract Arrive; exit abstract Leave; }}
+            state Live {{ enter abstract Start; during abstract Sample; }}
+            Idle -> Live : if [level > {i}] effect {{ count = count + {i + 1}; }}
+        }}
+    ''' for i in range(4))
+    source = f'''
+        input int level; def int count = 0;
+        state Panel {{ [*] -> Run; state Run {{ {lanes} }} }}
+    '''
+    calls = []
+
+    def capture(ctx):
+        calls.append((ctx.action_name, ctx.get_var('count'), ctx.configuration))
+
+    with closing(build_c_runtime(source, compact=compact)) as runtime:
+        runtime.install_hooks({field: capture for field in runtime.get_abstract_hook_map().values()})
+        runtime.cycle(inputs={'level': 0})
+        assert len(calls) == 4
+        assert [config.count('[init]') for _, _, config in calls] == [3, 2, 1, 0]
+        calls.clear()
+        runtime.cycle(inputs={'level': 2})
+        assert [(name, count, config.count('Live')) for name, count, config in calls] == [
+            ('Panel.Run.Lane0.Idle.Leave', 0, 0),
+            ('Panel.Run.Lane0.Live.Start', 1, 1),
+            ('Panel.Run.Lane0.Live.Sample', 1, 1),
+            ('Panel.Run.Lane1.Idle.Leave', 1, 1),
+            ('Panel.Run.Lane1.Live.Start', 3, 2),
+            ('Panel.Run.Lane1.Live.Sample', 3, 2),
+        ]

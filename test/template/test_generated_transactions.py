@@ -741,25 +741,29 @@ int main(void) {
     subprocess.run([str(build_consumer(output, program))], check=True)
 
 
-@pytest.mark.unittest
-@pytest.mark.parametrize("target", ["c", "c_poll"])
-@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
-def test_equal_channel_effects_can_update_a_field_named_local_row(
-    tmp_path, target, compact
-):
-    # The selection depends on the address, but the update uses no row index.
-    rows = "\n".join(
-        f"Wait -> Wait : if [address == {i}] effect {{ local_row = local_row + 1; }}"
-        for i in range(24)
-    )
+def _check_channel_counters(tmp_path, target, compact, effects):
+    totals = {"local_row": 0, "alarms": 0}
+    expected = ["0 0"]
+    rows = []
+    for address, (field, increment) in enumerate(effects):
+        rows.append(
+            f"Wait -> Wait : if [address == {address}] effect {{ "
+            f"{field} = {field} + {increment}; }}"
+        )
+        totals[field] += increment
+        expected.append(f"{totals['local_row']} {totals['alarms']}")
+    expected.append(expected[-1])
+    transitions = "\n".join(rows)
     source = f"""
         input int address;
         output int local_row = 0;
-        state Table {{ [*] -> Wait; state Wait; {rows} }}
+        output int alarms = 0;
+        state Table {{ [*] -> Wait; state Wait; {transitions} }}
     """
     output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
     program = r"""
 #include "machine.h"
+#include <stdio.h>
 static TableMachine m;
 int main(void) {
     TableMachineInputs input;
@@ -772,9 +776,37 @@ int main(void) {
 #else
         if (!TableMachine_cycle_with_inputs(&m, NULL, 0, &input)) return 2;
 #endif
+        printf("%d %d\n", (int)TableMachine_vars(&m)->local_row,
+               (int)TableMachine_vars(&m)->alarms);
     }
-    return TableMachine_vars(&m)->local_row == 24 ? 0 : 3;
+    return 0;
 }
 """
     binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
-    subprocess.run([str(binary)], check=True)
+    assert subprocess.check_output([str(binary)], text=True).splitlines() == expected
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_equal_channel_effects_can_update_a_field_named_local_row(
+    tmp_path, target, compact
+):
+    # The selection depends on the address, but the update uses no row index.
+    _check_channel_counters(tmp_path, target, compact, [("local_row", 1)] * 24)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+@pytest.mark.parametrize("varying", ["neither", "alarms", "local_row"])
+def test_interleaved_channel_groups_use_only_the_indexes_they_need(
+    tmp_path, target, compact, varying
+):
+    # Alarm channels have a fixed stride. Only the other channels need a
+    # rank lookup, and only when their increments depend on the address.
+    effects = []
+    for address in range(24):
+        field = "alarms" if address % 3 == 0 else "local_row"
+        effects.append((field, address + 1 if varying == field else 1))
+    _check_channel_counters(tmp_path, target, compact, effects)

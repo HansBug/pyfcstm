@@ -39,32 +39,25 @@ def grouped(tests, bodies, targets):
     kinds = [0] * len(tests)
     positions = [0] * len(tests)
     groups = []
-    affine = True
     for kind, rows in enumerate(families.values()):
         for i, k in enumerate(rows):
             kinds[k] = kind
             positions[k] = i
         step = rows[1] - rows[0] if len(rows) > 1 else 1
         regular = all(k == rows[0] + step * i for i, k in enumerate(rows))
-        affine = affine and regular
         groups.append((kind, rows, step, regular))
     declarations = []
     branches = []
+    rank = None
     if len(groups) > 1:
         decl, family = column(kinds, "action_type", "k")
         declarations.append(decl)
-        if not affine:
-            decl, rank = column(positions, "action_rank", "k")
-            declarations.append(decl)
         branches.append(f"switch ({family}) {{")
     for kind, rows, step, regular in groups:
         if len(groups) > 1:
             branches.append(f"case {kind}: {{")
         else:
             branches.append("{")
-        subscript = (
-            "k" if len(groups) == 1 else f"((k-{rows[0]})/{step})" if regular else rank
-        )
         columns = []
         needs_row = False
 
@@ -94,6 +87,17 @@ def grouped(tests, bodies, targets):
         dst = argument([targets[k] for k in rows], "destination")
         branches.extend(columns)
         if needs_row:
+            if len(groups) == 1:
+                subscript = "k"
+            elif regular:
+                subscript = f"((k-{rows[0]})/{step})"
+            else:
+                # Only irregular groups with varying columns read this table.
+                # Share it across those groups and omit it for constant effects.
+                if rank is None:
+                    decl, rank = column(positions, "action_rank", "k")
+                    declarations.append(decl)
+                subscript = rank
             branches.append(f"int local_row={subscript};")
         branches.append("int match = !!(" + test + ");\nif (match) {")
         branches.append(

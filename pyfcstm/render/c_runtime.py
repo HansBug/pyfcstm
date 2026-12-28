@@ -744,7 +744,9 @@ def _render_expr(
     if isinstance(expr, dsl_nodes.Integer):
         return _ExprRenderResult(repr(expr.value), "int")
     if isinstance(expr, dsl_nodes.HexInt):
-        return _ExprRenderResult(hex(expr.value), "int")
+        # Hexadecimal constants may acquire an unsigned type even within
+        # int64 (for example 0x8000 on AVR). Decimal constants stay signed.
+        return _ExprRenderResult(str(expr.value), "int")
     if isinstance(expr, dsl_nodes.Float):
         return _ExprRenderResult(repr(expr.value), "float")
     if isinstance(expr, dsl_nodes.Boolean):
@@ -785,8 +787,24 @@ def _render_expr(
         inner = _render_expr(expr.expr, known_types, names, state_name_set)
         return _ExprRenderResult("(%s)" % inner.text, inner.value_type, inner.selected)
     if isinstance(expr, dsl_nodes.UnaryOp):
+        if expr.op == "-" and _static_int_literal(expr) == _INT64_MIN:
+            # A minus sign is an operator. The positive token 2**63 is
+            # already too large before that operator can run in strict C99.
+            return _ExprRenderResult("(-9223372036854775807 - 1)", "int")
         inner = _render_expr(expr.expr, known_types, names, state_name_set)
         op = "!" if expr.op == "not" else expr.op
+        if (
+            op == "-"
+            and inner.value_type == "int"
+            and not isinstance(
+                expr.expr, (dsl_nodes.Integer, dsl_nodes.HexInt, dsl_nodes.Name)
+            )
+        ):
+            # A mask or a conditional can yield INT_MIN in the target's int.
+            # Widen before negating it, even if the consumer is already int64.
+            return _ExprRenderResult(
+                "(-(%s)(%s))" % (_c_type("int"), inner.text), "int"
+            )
         selected = inner.selected if op == "+" else None
         if op == "-" and inner.selected is not None:
             selected = "_%s_number_subtract(_%s_number_int(0), %s)" % (
@@ -924,6 +942,21 @@ def _render_expr(
             )
             lhs, rhs = (order, "0.0") if integer is left else ("0.0", order)
             text = "(%s %s %s)" % (lhs, expr.op, rhs)
+        elif (
+            value_type == "int"
+            and expr.op in {"+", "-", "*"}
+            and not isinstance(expr.expr1, dsl_nodes.Name)
+            and not isinstance(expr.expr2, dsl_nodes.Name)
+        ):
+            # An integer variable, input or local already promotes its peer.
+            # Two literals, conditionals or sign results can instead compute
+            # in 16- or 32-bit int before reaching a write or comparison.
+            text = "(((%s)(%s)) %s (%s))" % (
+                _c_type("int"),
+                left.text,
+                expr.op,
+                right.text,
+            )
         else:
             text = "((%s) %s (%s))" % (left.text, expr.op, right.text)
             if value_type == "float" and expr.op in {"+", "-", "*"}:
@@ -1401,8 +1434,7 @@ def _emit_integral_range_check(
         names,
         indent,
         level + 1,
-        "%s evaluation failed: integer result is outside signed 64-bit range"
-        % usage,
+        "%s evaluation failed: integer result is outside signed 64-bit range" % usage,
         "OVERFLOW_ERROR",
     )
     _line(lines, indent, level, "}")
@@ -1431,10 +1463,17 @@ def _emit_non_finite_writeback_check(
     )
     _line(lines, indent, level, "if (%s != %s) {" % (value, value))
     _emit_error(lines, names, indent, level + 1, detail % "nan", "WRITEBACK_NON_FINITE")
-    _line(lines, indent, level, "} else if (%s - %s != 0 && %s > 0) {" % (value, value, value))
+    _line(
+        lines,
+        indent,
+        level,
+        "} else if (%s - %s != 0 && %s > 0) {" % (value, value, value),
+    )
     _emit_error(lines, names, indent, level + 1, detail % "inf", "WRITEBACK_NON_FINITE")
     _line(lines, indent, level, "} else if (%s - %s != 0) {" % (value, value))
-    _emit_error(lines, names, indent, level + 1, detail % "-inf", "WRITEBACK_NON_FINITE")
+    _emit_error(
+        lines, names, indent, level + 1, detail % "-inf", "WRITEBACK_NON_FINITE"
+    )
     _line(lines, indent, level, "}")
 
 
@@ -1789,7 +1828,9 @@ def render_c_reset_vars_body(
                 continue
         elif readonly_role is not None:
             continue
-        member = readonly_value_identifier(name) if parameters else to_c_identifier(name)
+        member = (
+            readonly_value_identifier(name) if parameters else to_c_identifier(name)
+        )
         target = "scope->%s" % member
         level = 1
         if initial_options:

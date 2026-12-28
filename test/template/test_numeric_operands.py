@@ -426,3 +426,91 @@ int main(void) {
 """
     binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
     subprocess.run([str(binary)], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_integer_operands_are_wide_before_the_comparison(tmp_path, target, compact):
+    source = """
+        input int sample;
+        output int total = 50000 * 50000;
+        output int bits = 0;
+        state Gauge {
+            [*] -> On;
+            state On { during {
+                bits = 0;
+                if [((sample > 0) ? 50000 : 100000) * 50000 > 2499999999.5] { bits = bits + 1; }
+                if [2147483647 + 1 == 2147483648.0] { bits = bits + 2; }
+                if [sign(sample) * 2147483647 * 2 == 4294967294.0] { bits = bits + 4; }
+                if [-9223372036854775808 == -9223372036854775808.0] { bits = bits + 8; }
+                if [-0x80000000 < -2147483647.0] { bits = bits + 16; }
+                if [(0 - 2147483647) - 2 < -2147483648.0] { bits = bits + 32; }
+            } }
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+static GaugeMachine m;
+static int step(int sample) {
+    GaugeMachineInputs in;
+    in.sample = sample;
+#ifdef POLLING
+    return GaugeMachine_cycle_with_inputs(&m, &in);
+#else
+    return GaugeMachine_cycle_with_inputs(&m, NULL, 0, &in);
+#endif
+}
+int main(void) {
+    if (!GaugeMachine_init(&m)) return 1;
+    if (GaugeMachine_vars(&m)->total != (GaugeMachineInt)50000 * 50000) return 2;
+    if (!step(1) || GaugeMachine_vars(&m)->bits != 63) return 3;
+    if (!step(-1) || GaugeMachine_vars(&m)->bits != 59) return 4;
+    return 0;
+}
+"""
+    binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
+    subprocess.run([str(binary)], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_negating_a_mask_uses_the_machine_integer_width(tmp_path, target, compact):
+    source = """
+        input int sample;
+        output int magnitude = -(0x7fffffff ^ -1);
+        output int matched = 0;
+        state Sensor {
+            [*] -> On;
+            state On { during {
+                magnitude = -(((sample > 0) ? 0x7fffffff : 0x3fffffff) ^ -1);
+                if [-((-2147483647) & -8) > 2147483647.5] { matched = matched + 1; }
+            } }
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+static SensorMachine m;
+static int step(int sample) {
+    SensorMachineInputs in;
+    in.sample = sample;
+#ifdef POLLING
+    return SensorMachine_cycle_with_inputs(&m, &in);
+#else
+    return SensorMachine_cycle_with_inputs(&m, NULL, 0, &in);
+#endif
+}
+int main(void) {
+    const SensorMachineInt high = (SensorMachineInt)2147483647 + 1;
+    if (!SensorMachine_init(&m) || SensorMachine_vars(&m)->magnitude != high) return 1;
+    if (!step(1) || SensorMachine_vars(&m)->magnitude != high) return 2;
+    if (!step(-1) || SensorMachine_vars(&m)->magnitude != high / 2) return 3;
+    if (SensorMachine_vars(&m)->matched != 2) return 4;
+    return 0;
+}
+"""
+    binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
+    subprocess.run([str(binary)], check=True)

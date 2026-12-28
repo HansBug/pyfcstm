@@ -469,3 +469,11 @@ def test_float_intermediates_round_before_a_parent_operation(operator):
                         {"a": "float", "b": "float", "r": "float"})
     left = "((double)(scope->a))" if operator == "/" else "(scope->a)"
     assert "((double)(%s %s (scope->b)))" % (left, operator) in body
+
+
+@pytest.mark.unittest
+def test_negated_hex_literal_has_signed_decimal_semantics():
+    # AVR C gives the hexadecimal token 0x8000 type unsigned int. A decimal
+    # spelling ensures that negation produces -32768 on that target as well.
+    hex_body = _action_body("n = -0x8000;", {"n": "int"})
+    assert hex_body == _action_body("n = -32768;", {"n": "int"})

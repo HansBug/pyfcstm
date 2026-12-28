@@ -179,7 +179,7 @@ _WORDS = """    unsigned int word, shift;
     }
 """
 
-_TAIL = """#if (defined(__GNUC__) || defined(__clang__)) && !defined(PYFCSTM_PORTABLE_SCAN)
+_TAIL = """#if defined(__GNUC__) || defined(__clang__)
     shift = (unsigned int)__builtin_ctzl(mask);
 #else
     for (shift = 0u; (mask & 1ul) == 0ul; mask >>= 1) ++shift;

@@ -15,7 +15,7 @@ def first_event(count):
         return @MM@_FAILURE;
     }
     out->count = event_count;
-#if !defined(__OPTIMIZE_SIZE__) && !defined(__ARM_ARCH) && !defined(PYFCSTM_SMALL_PACKETS)
+#if !defined(__OPTIMIZE_SIZE__) && !defined(__ARM_ARCH)
     if (event_count >= 8u) {
         unsigned int largest = 0u;
         int even = best, odd = best;

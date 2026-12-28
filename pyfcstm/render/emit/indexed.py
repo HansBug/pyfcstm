@@ -322,7 +322,7 @@ def priority_plan(stable, n):
 
 LOWBIT = """static int @P@first_priority(unsigned long bits)
 {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(PYFCSTM_PORTABLE_SCAN)
+#if defined(__GNUC__) || defined(__clang__)
     return __builtin_ctzl(bits);
 #else
     int bit = 0;

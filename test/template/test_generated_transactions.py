@@ -739,3 +739,42 @@ int main(void) {
 }
 """
     subprocess.run([str(build_consumer(output, program))], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_equal_channel_effects_can_update_a_field_named_local_row(
+    tmp_path, target, compact
+):
+    # The selection depends on the address, but the update uses no row index.
+    rows = "\n".join(
+        f"Wait -> Wait : if [address == {i}] effect {{ local_row = local_row + 1; }}"
+        for i in range(24)
+    )
+    source = f"""
+        input int address;
+        output int local_row = 0;
+        state Table {{ [*] -> Wait; state Wait; {rows} }}
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+static TableMachine m;
+int main(void) {
+    TableMachineInputs input;
+    int address;
+    if (!TableMachine_init(&m)) return 1;
+    for (address = -1; address <= 24; ++address) {
+        input.address = address;
+#ifdef POLLING
+        if (!TableMachine_cycle_with_inputs(&m, &input)) return 2;
+#else
+        if (!TableMachine_cycle_with_inputs(&m, NULL, 0, &input)) return 2;
+#endif
+    }
+    return TableMachine_vars(&m)->local_row == 24 ? 0 : 3;
+}
+"""
+    binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
+    subprocess.run([str(binary)], check=True)

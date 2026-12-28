@@ -66,6 +66,19 @@ def grouped(tests, bodies, targets):
             "k" if len(groups) == 1 else f"((k-{rows[0]})/{step})" if regular else rank
         )
         columns = []
+        needs_row = False
+
+        def argument(values, label):
+            # A constant column is independent of the index. A user's field
+            # name may contain 'local_row', so inspecting the C text is unsafe.
+            nonlocal needs_row
+            if all(v == values[0] for v in values):
+                return str(values[0])
+            needs_row = True
+            decl, access = column(values, label, "local_row")
+            if decl:
+                columns.append(decl)
+            return access
 
         def codes(items, label):
             strings = [items[i] for i in rows]
@@ -73,17 +86,14 @@ def grouped(tests, bodies, targets):
             for j, values in enumerate(
                 zip(*(list(map(int, LITERAL.findall(s))) for s in strings))
             ):
-                decl, access = column(values, label + str(j), "local_row")
-                columns.append(decl)
-                shape = shape.replace("@VALUE@", access, 1)
+                shape = shape.replace("@VALUE@", argument(values, label + str(j)), 1)
             return shape
 
         test = codes(tests, "condition")
         effect = codes(bodies, "effect")
-        decl, dst = column([targets[k] for k in rows], "destination", "local_row")
-        columns.append(decl)
-        branches.extend(x for x in columns if x)
-        if any("local_row" in v for v in (test, effect, dst)):
+        dst = argument([targets[k] for k in rows], "destination")
+        branches.extend(columns)
+        if needs_row:
             branches.append(f"int local_row={subscript};")
         branches.append("int match = !!(" + test + ");\nif (match) {")
         branches.append(

@@ -112,7 +112,7 @@ def partition(chunks, machine_layout):
     if not fast or fast[0] == compact[0] or len(compact[0]) * 1.12 >= len(fast[0]):
         return compact
     body = (
-        "#if (defined(__OPTIMIZE_SIZE__) || defined(PYFCSTM_COMPACT_DISPATCH)) && !defined(PYFCSTM_TABLE_DISPATCH)\n"
+        "#if defined(__OPTIMIZE_SIZE__)\n"
         + compact[0]
         + "\n#else\n"
         + fast[0]

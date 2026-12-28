@@ -231,9 +231,7 @@ def factor(regions, machine_layout, *, share=True, scan=None):
         if not share:
             # Default to the shared loop on microcontrollers. Even a modest
             # expansion of a live branch can exceed the remaining flash.
-            condition = (
-                "#if defined(__OPTIMIZE_SIZE__) || defined(PYFCSTM_UNIFORM_REGIONS)"
-            )
+            condition = "#if defined(__OPTIMIZE_SIZE__)"
             if local:
                 condition += (
                     " || (defined(__ARM_ARCH_PROFILE) && __ARM_ARCH_PROFILE == 'M')"

@@ -101,7 +101,7 @@ def layout_stores(text, machine_layout, integers):
             or " % " in shape
         ):
             items += [
-                "#if defined(__OPTIMIZE_SIZE__) || defined(__ARM_ARCH) || defined(PYFCSTM_LOOP_STORES) || (defined(__AVX2__) && defined(__OPTIMIZE__))",
+                "#if defined(__OPTIMIZE_SIZE__) || defined(__ARM_ARCH) || (defined(__AVX2__) && defined(__OPTIMIZE__))",
                 machine_layout.fill(body),
                 "#else",
                 *lines,
@@ -162,22 +162,17 @@ def plan_modulo(block, machine_layout, constants):
 
 
 def modulo_functions(machine_layout, constants):
-    piece = """#if (defined(PYFCSTM_SMALL_READINGS) || defined(__ARM_ARCH)) && !defined(PYFCSTM_WIDE_MOD)
+    # Narrow the dividend only where the target has a full 32-bit unsigned
+    # int. A negative input must keep the signed floor-modulo correction.
+    piece = """#if (defined(__ARM_ARCH) || defined(__x86_64__) || defined(__aarch64__)) && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4
     if ((PYFCSTM_GENERATED_UINT64)value <= 4294967295ul) {
         return (unsigned)value % (unsigned)@D@;
     }
-#endif
-#if defined(PYFCSTM_POSITIVE_MOD)
-    if (value >= 0) return (@M@Int)((PYFCSTM_GENERATED_UINT64)value % @D@u);
 #endif
     {
         @M@Int remainder = value % @D@;
         return remainder < 0 ? remainder + @D@ : remainder;
     }"""
-    piece = piece.replace(
-        "(defined(PYFCSTM_SMALL_READINGS) || defined(__ARM_ARCH))",
-        "(defined(PYFCSTM_SMALL_READINGS) || defined(__ARM_ARCH) || defined(__x86_64__) || defined(__aarch64__)) && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4",
-    )
     functions = ""
     for digits in sorted(constants):
         functions += machine_layout.fill(

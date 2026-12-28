@@ -495,7 +495,7 @@ C 家族运行时
    * - ``<PREFIX>_STORAGE_BYTES``
      - 14272（``c`` 与 ``cpp`` 是 ``944 + 108 * 108 + 52 * 32``；``c_poll`` 与 ``cpp_poll`` 的常数项是 976）
      - ``c`` 与 ``cpp`` 是 ``848 + 8 * 68 + 4 * 32``；``c_poll`` 与 ``cpp_poll`` 的常数项是 880
-     - 由前两个宏推出；机器类型就是这么多字节的静态、不透明存储。
+     - 两项容量决定私有工作区的字节数。用 ``sizeof(machine)`` 计算完整实例的大小，其中还包括对齐成员和可能的填充字节。
 
 这些宏取代了运行时不再定义的 ``MAX_STACK_DEPTH`` 与 ``MAX_DFS_STEPS``。机器的大小取决于它们，所以改动后的值要对 ``machine.c`` 和每个包含 ``machine.h`` 的文件一致地定义，例如 ``-DCONTROLLER_MACHINE_ARENA_CAPACITY=480``。某个周期需要更多空间时会失败，``last_error()`` 以 ``Speculative search exceeded the capacity safety limit`` 开头并点出要调大的宏。由模型决定的深度和步数上限（``Speculative DFS exceeded the structural stack-depth safety limit``、``Group initialization nested deeper than the structural safety limit``、``Speculative DFS exceeded the step safety limit``）是固定的。永远停不下来的闭环报告 ``Cannot reach a stoppable state in the same cycle; suspected loop.``
 
@@ -519,7 +519,7 @@ C 家族运行时
    :language: cpp
    :caption: region_cpp_poll_runtime.cpp（``cpp_poll`` 模板的驱动程序）
 
-头文件里的事实不需要编译器。下面的命令为两个模型生成 ``c`` 运行时，并从 ``machine.h`` 读出容量宏、区域个数和 ``current_state_`` 函数：
+为两个模型生成 ``c`` 运行时后，无须编译器就能查看 ``machine.h`` 中的容量、区域个数和 ``current_state_`` 函数。示例打印每个 ``STORAGE_BYTES`` 公式的固定字节数和两个乘数。预处理器会选择其中一个公式。第二个公式使用 ``long`` 乘数，避免在编译器检查数组大小之前发生 16 位 ``int`` 溢出。若数组超过目标平台的上限，请先核对紧凑布局和可用 RAM，再决定是否调整容量。
 
 .. code-block:: console
 
@@ -529,27 +529,35 @@ C 家族运行时
 .. testcode::
 
    import re
+   from pathlib import Path
 
-   macro = re.compile(r"#define .*_(ARENA_CAPACITY|TRAIL_CAPACITY|STORAGE_BYTES|REGION_COUNT) ")
+   macro = re.compile(
+       r"^#define \w+_MACHINE_(ARENA_CAPACITY|TRAIL_CAPACITY|"
+       r"STORAGE_BYTES|REGION_COUNT) (.+)$", re.M
+   )
    for path in ("out_c/machine.h", "out_plain_c/machine.h"):
-       text = open(path).read()
-       for line in text.splitlines():
-           if macro.match(line):
-               print(path + ":" + line)
-       print(path, "declares current_state_ functions:", "current_state_" in text)
+       text = Path(path).read_text(encoding="utf-8")
+       print(path)
+       for name, formula in macro.findall(text):
+           print(name, *re.findall(r"\b[0-9]+L?\b", formula))
+       print("declares current_state_ functions:", "current_state_" in text)
 
 .. testoutput::
 
-   out_c/machine.h:#define CONTROLLER_MACHINE_ARENA_CAPACITY 108
-   out_c/machine.h:#define CONTROLLER_MACHINE_TRAIL_CAPACITY 52
-   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108 + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32)
-   out_c/machine.h:#define CONTROLLER_MACHINE_REGION_COUNT 2
-   out_c/machine.h declares current_state_ functions: False
-   out_plain_c/machine.h:#define PLAIN_MACHINE_ARENA_CAPACITY 8
-   out_plain_c/machine.h:#define PLAIN_MACHINE_TRAIL_CAPACITY 4
-   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68 + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32)
-   out_plain_c/machine.h:#define PLAIN_MACHINE_REGION_COUNT 0
-   out_plain_c/machine.h declares current_state_ functions: True
+   out_c/machine.h
+   ARENA_CAPACITY 108
+   TRAIL_CAPACITY 52
+   STORAGE_BYTES 944 108 32
+   STORAGE_BYTES 944 108L 32L
+   REGION_COUNT 2
+   declares current_state_ functions: False
+   out_plain_c/machine.h
+   ARENA_CAPACITY 8
+   TRAIL_CAPACITY 4
+   STORAGE_BYTES 848 68 32
+   STORAGE_BYTES 848 68L 32L
+   REGION_COUNT 0
+   declares current_state_ functions: True
 
 编译并运行驱动程序需要 C 和 C++ 编译器，所以下面的命令不在文档检查里运行。它们生成每个模板、编译上面为它列出的驱动程序并运行；命令之后的输出是这个版本的一次真实运行记录，而 C 家族运行时与仿真器是否一致，由模板测试检查。
 
@@ -661,7 +669,7 @@ C 家族运行时
    * - 含区域的模型上的 C ``<Prefix>_current_state_id``
      - 没有声明，调用无法通过编译；用 ``get_configuration``。
    * - 把 C 机器当作透明结构体
-     - 机器是 ``<PREFIX>_STORAGE_BYTES`` 字节的不透明存储；用 ``machine.h`` 里的函数。
+     - 用 ``machine.h`` 里的函数操作机器。按 ``sizeof(machine)`` 为完整实例预留空间。
 
 模板契约
 --------

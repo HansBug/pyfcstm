@@ -592,7 +592,7 @@ The following table and capacity overrides apply to ordinary storage only.
    * - ``<PREFIX>_STORAGE_BYTES``
      - 14272 (``944 + 108 * 108 + 52 * 32`` for ``c`` and ``cpp``; 976 as the constant term for ``c_poll`` and ``cpp_poll``)
      - ``848 + 8 * 68 + 4 * 32`` for ``c`` and ``cpp``; 880 as the constant term for ``c_poll`` and ``cpp_poll``
-     - Derived from both macros; the machine type is that many bytes of static, opaque storage.
+     - The two capacities determine the number of private workspace bytes. Use ``sizeof(machine)`` to include the alignment member and any padding.
 
 The macros replace ``MAX_STACK_DEPTH`` and ``MAX_DFS_STEPS``, which the runtime
 no longer defines. Define a changed value for ``machine.c`` and for every file
@@ -625,8 +625,12 @@ that can never stop reports ``Cannot reach a stoppable state in the same cycle; 
    :language: cpp
    :caption: region_cpp_poll_runtime.cpp (driver for the ``cpp_poll`` template)
 
-The header facts need no compiler. The next commands generate the ``c`` runtime for both models and read the capacity macros, the region count and the
-``current_state_`` functions from ``machine.h``:
+Generate the ``c`` runtime for both models and inspect ``machine.h`` without
+a compiler. The example prints the fixed size and the two multipliers in each
+``STORAGE_BYTES`` formula. The preprocessor selects one formula. The second
+uses ``long`` multipliers so a 16-bit ``int`` cannot overflow before the
+compiler checks the array bound. If the array is too large for the target,
+check the compact layout and the available RAM before changing capacities.
 
 .. code-block:: console
 
@@ -636,27 +640,35 @@ The header facts need no compiler. The next commands generate the ``c`` runtime 
 .. testcode::
 
    import re
+   from pathlib import Path
 
-   macro = re.compile(r"#define .*_(ARENA_CAPACITY|TRAIL_CAPACITY|STORAGE_BYTES|REGION_COUNT) ")
+   macro = re.compile(
+       r"^#define \w+_MACHINE_(ARENA_CAPACITY|TRAIL_CAPACITY|"
+       r"STORAGE_BYTES|REGION_COUNT) (.+)$", re.M
+   )
    for path in ("out_c/machine.h", "out_plain_c/machine.h"):
-       text = open(path).read()
-       for line in text.splitlines():
-           if macro.match(line):
-               print(path + ":" + line)
-       print(path, "declares current_state_ functions:", "current_state_" in text)
+       text = Path(path).read_text(encoding="utf-8")
+       print(path)
+       for name, formula in macro.findall(text):
+           print(name, *re.findall(r"\b[0-9]+L?\b", formula))
+       print("declares current_state_ functions:", "current_state_" in text)
 
 .. testoutput::
 
-   out_c/machine.h:#define CONTROLLER_MACHINE_ARENA_CAPACITY 108
-   out_c/machine.h:#define CONTROLLER_MACHINE_TRAIL_CAPACITY 52
-   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108 + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32)
-   out_c/machine.h:#define CONTROLLER_MACHINE_REGION_COUNT 2
-   out_c/machine.h declares current_state_ functions: False
-   out_plain_c/machine.h:#define PLAIN_MACHINE_ARENA_CAPACITY 8
-   out_plain_c/machine.h:#define PLAIN_MACHINE_TRAIL_CAPACITY 4
-   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68 + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32)
-   out_plain_c/machine.h:#define PLAIN_MACHINE_REGION_COUNT 0
-   out_plain_c/machine.h declares current_state_ functions: True
+   out_c/machine.h
+   ARENA_CAPACITY 108
+   TRAIL_CAPACITY 52
+   STORAGE_BYTES 944 108 32
+   STORAGE_BYTES 944 108L 32L
+   REGION_COUNT 2
+   declares current_state_ functions: False
+   out_plain_c/machine.h
+   ARENA_CAPACITY 8
+   TRAIL_CAPACITY 4
+   STORAGE_BYTES 848 68 32
+   STORAGE_BYTES 848 68L 32L
+   REGION_COUNT 0
+   declares current_state_ functions: True
 
 Compiling and running the drivers needs a C and a C++ compiler, so the commands
 below are not run by the documentation check. They generate each template, compile
@@ -789,7 +801,7 @@ Changed names for older integrations
    * - C ``<Prefix>_current_state_id`` on a model with regions
      - Not declared, so the call fails to compile; use ``get_configuration``.
    * - C machine as a transparent struct
-     - The machine is opaque storage of ``<PREFIX>_STORAGE_BYTES`` bytes; use the functions in ``machine.h``.
+     - Use the functions in ``machine.h``. Budget the complete instance with ``sizeof(machine)``.
 
 Template contracts
 ------------------

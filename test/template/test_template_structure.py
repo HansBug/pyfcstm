@@ -402,6 +402,18 @@ def test_template_configs_keep_renderer_contract_and_ignores():
 
 
 @pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll", "cpp", "cpp_poll"])
+def test_native_files_end_with_a_newline(rendered_templates, target):
+    # Strict C99 and C++98 consumers must be able to compile the files as emitted.
+    missing = [
+        Path(name).stem
+        for name in _RUNTIME_TEMPLATES[target]
+        if not (rendered_templates[target] / Path(name).stem).read_bytes().endswith(b"\n")
+    ]
+    assert not missing, missing
+
+
+@pytest.mark.unittest
 def test_generated_readmes_keep_generated_guidance(rendered_templates):
     for name in _CURRENT_TEMPLATE_NAMES:
         generated_readme = _read_text(rendered_templates[name] / "README.md")

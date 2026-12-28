@@ -6,6 +6,13 @@ pyfcstm.render.emit.layout
 .. automodule:: pyfcstm.render.emit.layout
 
 
+Requirements
+-----------------------------------------------------
+
+.. autoclass:: Requirements
+    :members: slots,snapshot,exit_workspace,single_scope,guard_restart,track_region_stack,preflight,transition_rows,share_actions,event_mode,event_words,unique_polls,poll_probe,runtime_steps,bank
+
+
 Unsupported
 -----------------------------------------------------
 

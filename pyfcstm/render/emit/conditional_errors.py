@@ -9,7 +9,7 @@ from pyfcstm.render.c_runtime import render_c_action_body, render_c_condition_bo
 
 from .bounded import helpers
 from .classify import FIELD, region_owner
-from .layout import require
+from .layout import Requirements, require
 from .uniform import VALID, RegionRows, factor
 
 
@@ -227,7 +227,7 @@ class Fallible:
         self.emit(1, "return 1;")
         self.emit(0, "}")
         require(self.calls and self.checks, "no runtime error checks")
-        body, folded = factor(regions, machine_layout)
+        body, _ = factor(regions, machine_layout)
         require(len(body) < 270000, "excessive check duplication")
         body = body.replace("fcx->ctx.", "target->").replace("&fcx->ctx+", "target+")
         valid = "1" not in self.checks and len(self.checks) <= 12
@@ -277,20 +277,7 @@ static int @P@run_cycle(@T@Priv *fcx)
 }"""
         return machine_layout.fill(
             helpers(machine_layout, False, False) + diagnostics + body + cycle
-        ), dict(
-            features=[
-                "checked_rows",
-                "guarded_snapshot",
-            ],
-            slots=0,
-            snapshot=True,
-            factored=folded,
-            paths=self.paths,
-            checks=len(self.calls),
-            unique_checks=len(self.checks),
-            preflight=valid,
-            direct_chars=len(body),
-        )
+        ), Requirements(snapshot=True, preflight=True)
 
 
 def lower(machine_layout, poll):

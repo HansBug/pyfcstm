@@ -29,6 +29,7 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Dict, Iterable, List, Optional, Tuple
+from unittest.mock import patch
 
 import yaml
 
@@ -447,6 +448,9 @@ def copy_templates_with_windows_symlink_text_stubs(
         >>> with TemporaryDirectory() as td:  # doctest: +SKIP
         ...     copy_templates_with_windows_symlink_text_stubs(repository_root() / 'templates', Path(td), ['c'])
     """
+    source_root.mkdir(parents=True, exist_ok=True)
+    manifest = "pyfcstm-links.json"
+    (source_root / manifest).write_bytes((templates_dir / manifest).read_bytes())
     for name in template_names:
         src_dir = templates_dir / name
         dst_dir = source_root / name
@@ -460,6 +464,32 @@ def copy_templates_with_windows_symlink_text_stubs(
                     dest.write_text(target + "\n", encoding="utf-8")
                 else:
                     dest.write_bytes(item.read_bytes())
+
+
+def _check_source_renders(source_root: Path, output_dir: Path) -> None:
+    """Render the same model from a checkout, its no-zip fallback and its archives."""
+    from pyfcstm.model import load_state_machine_from_text
+    from pyfcstm.render import StateMachineCodeRenderer
+    from pyfcstm.template import extract_template
+
+    model = load_state_machine_from_text("state Light { [*] -> On; state On; }")
+    work = source_root.parent
+    package = work / "pyfcstm" / "template"
+    package.mkdir(parents=True)
+    (package / "index.json").write_bytes((output_dir / "index.json").read_bytes())
+
+    def render(project, target):
+        StateMachineCodeRenderer(str(project)).render(model, str(target))
+        return {item.name: item.read_bytes() for item in target.iterdir()}
+
+    for name in ("c", "c_poll", "cpp", "cpp_poll"):
+        with patch("pyfcstm.template._module_dir", return_value=str(output_dir)):
+            zipped = extract_template(name, str(work / "zipped"))
+        with patch("pyfcstm.template._module_dir", return_value=str(package)):
+            copied = extract_template(name, str(work / "copied"))
+        expected = render(zipped, work / "reference" / name)
+        assert render(source_root / name, work / "direct" / name) == expected
+        assert render(copied, work / "source" / name) == expected
 
 
 def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
@@ -489,6 +519,8 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
 
         package_templates(str(source_root), str(output_dir), verbose=False)
 
+        _check_source_renders(source_root, output_dir)
+
         for component in (source_root / "c" / "components").glob("*.j2"):
             for target in ("c_poll", "cpp", "cpp_poll"):
                 _, payload = zip_payload(output_dir, target, "components/" + component.name)
@@ -506,6 +538,14 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
         assert (
             cpp_poll_h_payload == (source_root / "c_poll" / "machine.h.j2").read_bytes()
         )
+
+        # Older checkouts shipped the C++ links before there was a manifest.
+        (source_root / "pyfcstm-links.json").unlink()
+        package_templates(str(source_root), str(output_dir), verbose=False)
+        for wrapper, kernel in (("cpp", "c"), ("cpp_poll", "c_poll")):
+            for entry in ("machine.c.j2", "machine.h.j2"):
+                _, content = zip_payload(output_dir, wrapper, entry)
+                assert content == (source_root / kernel / entry).read_bytes()
 
 
 def assert_cpp_template_packaging_rejects_unexpected_windows_symlink_text_stub(

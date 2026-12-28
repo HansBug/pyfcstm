@@ -2,8 +2,10 @@
 
 import runpy
 from collections import Counter
+from pathlib import Path
 
 import pytest
+import yaml
 
 from pyfcstm.model import State, load_state_machine_from_text
 from pyfcstm.render import StateMachineCodeRenderer
@@ -189,3 +191,27 @@ def test_repeated_fragments_obey_the_roles_of_each_render(tmp_path):
         for n in range(5):
             meter.cycle(inputs=inputs)
             assert meter.vars["total"] == n * pulse
+
+
+def test_integer_tags_follow_the_configured_assignment_format(tmp_path):
+    template = configured_template("python", tmp_path / "template")
+    config = Path(template) / "config.yaml"
+    settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    for name in ("python_runtime", "python_integer"):
+        style = settings["stmt_styles"][name]
+        style.setdefault("expr_templates", {})["Integer"] = (
+            "int({{ node.value | repr }})"
+        )
+        style["state_var_target"] = "_v[str({{ name | tojson }})]"
+        style["assign"] = "# assign {{ name }}\n" + style["assign"]
+    config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+    output = tmp_path / "out"
+    StateMachineCodeRenderer(template).render(_sequence(3), str(output))
+    text = (output / "machine.py").read_text(encoding="utf-8")
+    assert text.count("# assign total") > 0
+    assert text.count("# assign tag") == text.count("# assign total")
+    assert '_v[str("tag")] = int(' in text
+    runtime = runpy.run_path(str(output / "machine.py"))["ConveyorMachine"]()
+    runtime.cycle(inputs={"pulse": 0})
+    runtime.cycle(inputs={"pulse": 2})
+    assert runtime.vars["tag"] == 2 and runtime.vars["total"] == 10

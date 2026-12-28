@@ -87,8 +87,14 @@ Keep one entry file per output, such as `machine.c.j2`. Group reusable macros an
 
 - Reference UTF-8 components from the template root with `{% include 'components/model.c.j2' %}`. Set shared variables in the entry. Assignments in an included template stay local.
 - For explicit inputs or repeated calls, use `{% import 'components/storage.j2' as storage %}` and call `storage.capacities(model, plan, polling)`. Keep model state out of the imported module's top level.
-- The four native targets share `c/components/`. For a new shared file, update the repository links and the reuse map in `tools/package_templates.py`, then run `make template_packaging_check`. Each archive must contain the file contents so it can be extracted and used independently.
+- The four native targets share `c/components/`. For a new shared file, update the repository links and the sibling names in `templates/pyfcstm-links.json`, then run `make template_packaging_check`. Each archive must contain the file contents so it can be extracted and used independently.
 - In Python, `components/cycle.py.j2` composes candidate tables and callbacks. `components/leaves.py.j2` handles stable branches. Test the actual output directory and runtime behavior.
+
+### Sharing files in the source checkout
+
+Each project is independently usable once packaged. Keep ordinary component imports within the project. For shared native files, `templates/pyfcstm-links.json` maps a project and a relative path to the sibling that owns the same path. For example, the entry `"machine.c.j2": "c"` under `cpp` corresponds to the Git link from `cpp/machine.c.j2` to `c/machine.c.j2`. The registry lives alongside the projects and stays out of their archives.
+
+The checkout reader resolves only registered Git link text, which lets a checkout with `core.symlinks=false` work with `-t`. Without the manifest even a matching path string remains literal. Package with `make tpl` before moving a project without its siblings.
 
 ## `config.yaml` contract
 

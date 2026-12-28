@@ -129,10 +129,6 @@ class RegionScan:
             _fill(_LOOP, {"READY": ready, "SELECT": selector, "CHECK": condition})
         )
 
-    def metadata(self):
-        """Describe the intervals actually used by the emitted loop."""
-        return dict(first=self.first, stride=self.stride, shared=list(self.shared))
-
 
 def plan_scan(machine_layout, events, *, guarded=False, metered=False):
     """Prove a stable event-to-region mapping for non-polling event sets."""

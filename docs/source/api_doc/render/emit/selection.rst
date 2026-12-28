@@ -10,7 +10,7 @@ Selection
 -----------------------------------------------------
 
 .. autoclass:: Selection
-    :members: checked,implementation,rejected,events,engine,requirements,bank
+    :members: checked,implementation,rejected,events,engine,requirements
 
 
 choose

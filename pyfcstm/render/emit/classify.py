@@ -10,6 +10,7 @@ from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body, render_c_condition_body
 
 from .event_plan import stable_target
+from .layout import require
 
 FIELD = re.compile(r"\bscope->([A-Za-z_0-9]+)")
 ASSIGN = re.compile(r"\bscope->([A-Za-z_0-9]+) = (?!=)")
@@ -29,6 +30,30 @@ def may_fail(body):
         body,
     )
     return "_FAILURE;" in body
+
+
+def touched(ops):
+    for op in ops:
+        if isinstance(op, IfBlock):
+            for branch in op.branches:
+                yield from touched(branch.statements)
+        else:
+            require(isinstance(op, Operation), "unrecognized exit action")
+            yield op.var_name
+
+
+def can_inline(layout):
+    """Keep actions with local bindings in their own C function scope."""
+    fields = layout.model.persistent_variables
+    for scope, stage, item in iter_action_items(layout.model):
+        action = _resolve(item)
+        if not action.is_abstract and any(
+            name not in fields for name in touched(action.operations)
+        ):
+            return False
+    return all(
+        name in fields for _, _, t in layout.ordered for name in touched(t.effects)
+    )
 
 
 def can_raise(machine_layout):

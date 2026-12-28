@@ -57,9 +57,9 @@ def offsets(names, typ, label):
 def reset_table(src, machine_layout, ints):
     matches = list(INIT.finditer(src))
     if len(matches) < 16 or any(m[1] not in ints for m in matches):
-        return src, 0
+        return src
     if any(a.end() != b.start() for a, b in zip(matches, matches[1:])):
-        return src, 0
+        return src
     fields = [m[1] for m in matches]
     constants, expr = data_column([int(m[2]) for m in matches], "initial")
     block = (
@@ -80,9 +80,11 @@ def reset_table(src, machine_layout, ints):
     }
 """.replace("@INITIAL@", expr)
     )
-    return src[: matches[0].start()] + machine_layout.fill(block) + src[
-        matches[-1].end() :
-    ], len(fields)
+    return (
+        src[: matches[0].start()]
+        + machine_layout.fill(block)
+        + src[matches[-1].end() :]
+    )
 
 
 def simple_store(line, ints):
@@ -182,7 +184,6 @@ def group_entries(text, pattern, emitter, fields):
             blocks.append([])
         blocks[-1].append(m)
         last = m.end()
-    count = 0
     for group in reversed(blocks):
         if len(group) < 8:
             continue
@@ -192,8 +193,7 @@ def group_entries(text, pattern, emitter, fields):
         text = (
             text[: group[0].start()] + emitter(group, names) + text[group[-1].end() :]
         )
-        count += len(group)
-    return text, count
+    return text
 
 
 def reset(rows, names):
@@ -259,7 +259,7 @@ def layout_stores(text, machine_layout, integers):
     # A loop must not shadow a temporary declared by the action. A field
     # named i or slot is qualified by scope and cannot collide with a local.
     if _STORE_LOCALS.search(FIELD.sub("", text)):
-        return text, 0
+        return text
     reals = {
         to_c_identifier(k)
         for k, v in machine_layout.model.persistent_variables.items()
@@ -278,7 +278,6 @@ def layout_stores(text, machine_layout, integers):
         return None
 
     items = []
-    folded = 0
     for template, block in groupby(text.splitlines(), key=shaped):
         lines = list(block)
         if not template or len(lines) < 12:
@@ -337,8 +336,7 @@ def layout_stores(text, machine_layout, integers):
             ]
         else:
             items.append(machine_layout.fill(body))
-        folded += len(fields)
-    return "\n".join(items) + "\n", folded
+    return "\n".join(items) + "\n"
 
 
 def plan_modulo(block, machine_layout, constants):

@@ -7,7 +7,7 @@ from pyfcstm.render.c_kernel import _STAGE_IDS, _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
 
 from .classify import may_fail
-from .layout import require
+from .layout import Requirements, require
 from .local_rows import BranchRows
 from .uniform import RegionRows, factor
 
@@ -198,7 +198,7 @@ static int @P@run_cycle(@T@Priv *m)
     return result;
 }""",
         )
-        compiled, count = factor(
+        compiled, _ = factor(
             regions,
             machine_layout,
             share=len(machine_layout.plan.regions) > 32,
@@ -206,13 +206,7 @@ static int @P@run_cycle(@T@Priv *m)
         require(len(compiled) < 900000, "large live row body")
         return machine_layout.fill(
             common(machine_layout, self.owner, False) + compiled
-        ), dict(
-            factored=count,
-            slots=0,
-            snapshot=False,
-            features=["live_transition_rows"],
-            single_scope=True,
-        )
+        ), Requirements(single_scope=True)
 
 
 class Commit(Stages):

@@ -10,7 +10,7 @@ RegionScan
 -----------------------------------------------------
 
 .. autoclass:: RegionScan
-    :members: helper,header,metadata,first,stride,shared,count,singleton,guarded,metered
+    :members: helper,header,first,stride,shared,count,singleton,guarded,metered
 
 
 ranges

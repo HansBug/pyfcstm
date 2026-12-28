@@ -6,7 +6,7 @@ from pyfcstm.render.c_kernel import _fill, iter_action_items
 
 from .bounded import helpers
 from .classify import can_raise
-from .layout import require
+from .layout import Requirements, require
 from .live_stages import extra_scopes, leaf_actions
 
 
@@ -330,12 +330,8 @@ def transactional_group(machine_layout, owner, done):
     code = common(machine_layout, owner, True) + flat_cycle(
         machine_layout.ids[owner.path], done
     )
-    return machine_layout.fill(code), dict(
-        slots=int(done),
-        snapshot=False,
-        transition_rows=True,
-        features=["ordered_rows", "last_exit_probe" if done else "immediate_commit"],
-        single_scope=True,
+    return machine_layout.fill(code), Requirements(
+        slots=int(done), transition_rows=True, single_scope=True
     )
 
 

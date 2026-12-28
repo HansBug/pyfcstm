@@ -6,11 +6,17 @@ from pathlib import Path
 
 import pytest
 import yaml
+from hbutils.testing import simulate_entry
+from jinja2 import TemplateRuntimeError
 
+from pyfcstm.entry.dispatch import pyfcstmcli
+from pyfcstm.model import load_state_machine_from_text
+from pyfcstm.render import StateMachineCodeRenderer
 from pyfcstm.template import extract_template
 from test.testings.template_options import (
     build_consumer,
     check_header,
+    configured_template,
     render_machine,
 )
 
@@ -143,14 +149,14 @@ def test_cyclic_search_keeps_observable_storage(tmp_path, target):
 @pytest.mark.unittest
 @pytest.mark.parametrize("target", ("python",) + _NATIVE)
 def test_source_export_rejects_quoted_boolean(tmp_path, target):
-    with pytest.raises(TypeError, match="embed_dsl_source"):
+    with pytest.raises(TemplateRuntimeError, match="embed_dsl_source"):
         render_machine(tmp_path, target, _COUNTER, embed_dsl_source="true")
 
 
 @pytest.mark.unittest
 @pytest.mark.parametrize("target", _NATIVE)
 def test_storage_rejects_quoted_boolean(tmp_path, target):
-    with pytest.raises(TypeError, match="compact_storage"):
+    with pytest.raises(TemplateRuntimeError, match="compact_storage"):
         render_machine(tmp_path, target, _COUNTER, compact_storage="false")
 
 
@@ -261,3 +267,53 @@ def test_generated_build_recipes_match_selected_storage(tmp_path, target, compac
         assert "PYFCSTM_GENERATED_STATIC_DIAGNOSTICS" in guide
         assert "PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT" in guide
         assert "PYFCSTM_GENERATED_NO_HEAP" in guide
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ("c", "c_poll"))
+@pytest.mark.parametrize("compact", [False, True])
+def test_custom_native_names_apply_to_the_whole_kernel(tmp_path, target, compact):
+    template = configured_template(target, tmp_path / "tpl", compact_storage=compact)
+    config = Path(template) / "config.yaml"
+    settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    settings["globals"]["machine_class_name"]["template"] = "BoardMachine"
+    settings["globals"]["machine_macro_name"]["template"] = "BOARD_FSM"
+    config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+    output = tmp_path / "out"
+    StateMachineCodeRenderer(template).render(
+        load_state_machine_from_text(_COUNTER), str(output)
+    )
+    program = r"""
+#include "machine.h"
+int main(void) {
+    BoardMachine m;
+    if (!BoardMachine_init(&m) || !BoardMachine_cycle(&m%s)) return 1;
+    return BoardMachine_vars(&m)->ticks == 1 ? 0 : 2;
+}
+""" % ("" if target.endswith("poll") else ", NULL, 0u")
+    subprocess.check_call([str(build_consumer(output, program))])
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "python"])
+def test_invalid_option_is_reported_as_a_template_error(tmp_path, target):
+    source = tmp_path / "input.fcstm"
+    source.write_text(_COUNTER, encoding="utf-8")
+    template = configured_template(target, tmp_path / "tpl", embed_dsl_source="true")
+    result = simulate_entry(
+        pyfcstmcli,
+        [
+            "pyfcstm",
+            "generate",
+            "-i",
+            str(source),
+            "-t",
+            template,
+            "-o",
+            str(tmp_path / "out"),
+        ],
+    )
+    assert result.exitcode != 0
+    message = result.stderr or result.stdout
+    assert "embed_dsl_source" in message
+    assert "Traceback" not in message

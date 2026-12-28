@@ -2,12 +2,16 @@
 
 from typing import NamedTuple
 
+from jinja2 import TemplateRuntimeError, pass_environment
+
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.model import Operation
 from pyfcstm.model.expr import BinaryOp, Integer, Variable
 from pyfcstm.model.model import IfBlock
 from pyfcstm.model.region import Region
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
+from pyfcstm.render.expr import create_expr_render_template
+from pyfcstm.render.statement import _indent_rendered_text
 
 from .classify import all_integer
 from .event_plan import ranked_source
@@ -126,7 +130,7 @@ class ModulePlan:
 
     def __init__(self, model, embed_source):
         if type(embed_source) is not bool:
-            raise TypeError("embed_dsl_source must be a YAML boolean")
+            raise TemplateRuntimeError("embed_dsl_source must be a YAML boolean")
         self.embed_source = embed_source
         layout = python_layout(model)
         self.states = layout.states
@@ -153,6 +157,7 @@ class ModulePlan:
         # a model or callables belonging to the renderer on a shared cache.
         self._guards = {}
         self._assignments = {}
+        self._formats = {}
         self.hooks = bool(layout.plan.hooks)
         self.use_labels = bool(self.hooks and layout.plan.regions)
         self.use_events = bool(layout.plan.events)
@@ -204,7 +209,33 @@ class ModulePlan:
             self._guards[key] = text
         return text
 
-    def statements(self, operations, style, stmts_render, literal_assignment):
+    def _literal_assignment(self, env, style, item):
+        # Wide dispatch tables often have a unique tag on every edge. Compile
+        # the configured integer, target and assignment templates once per style.
+        if style not in self._formats:
+            fmt = env._pyfcstm_stmt_styles[style]
+            expressions = create_expr_render_template(
+                fmt.get("expr_lang") or fmt["base_lang"], fmt.get("expr_templates")
+            )
+            self._formats[style] = (
+                env.from_string(expressions["Integer"]),
+                env.from_string(fmt["state_var_target"]),
+                env.from_string(fmt["assign"]),
+                {},
+            )
+        integer, target, assign, names = self._formats[style]
+        name = item.var_name
+        if name not in names:
+            names[name] = target.render(name=name)
+        text = assign.render(
+            target=names[name],
+            expr=integer.render(node=item.expr.to_ast_node()),
+            name=name,
+        )
+        return _indent_rendered_text(text, "    ", 2)
+
+    @pass_environment
+    def statements(self, env, operations, style, stmts_render):
         """Reuse individual assignments only when no statement introduces a local."""
         if not all(
             isinstance(item, Operation) and item.var_name in self._persistent
@@ -214,10 +245,7 @@ class ModulePlan:
         lines = []
         for item in operations:
             if type(item.expr) is Integer:
-                # Tags often differ on every edge. Reuse the configured Jinja
-                # assignment, without retaining a string for every tag.
-                value = item.expr.to_ast_node().value
-                lines.append(literal_assignment(style, item.var_name, value))
+                lines.append(self._literal_assignment(env, style, item))
                 continue
             expr = _expression_key(item.expr)
             key = style, item.var_name, expr

@@ -70,7 +70,9 @@ def prepare_live(machine_layout):
         for s, g, item in iter_action_items(machine_layout.model):
             if _resolve(item).is_abstract:
                 require(
-                    s.is_stoppable and g in ("enter", "during"),
+                    g in ("enter", "during")
+                    and s.path in machine_layout.ids
+                    and s.is_stoppable,
                     "observable candidate prefix",
                 )
         for src, init, t in machine_layout.ordered:
@@ -237,5 +239,4 @@ def accept_modes(layout):
         layout.full_local = True
         layout.py_join = any(s.transitions_from for s in graph.owners)
         layout.py_waiting = ()
-        layout.checked_modes = True
     return confirmed

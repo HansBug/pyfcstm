@@ -157,19 +157,18 @@ def transaction(machine_layout, poll, ranking, budget=192):
     if owner is not None:
         if can_raise(machine_layout) or (poll and machine_layout.plan.events):
             return specialize(machine_layout, stable_dispatch=True)
-        plan, note = specialize(machine_layout, stable_dispatch=False)
+        plan = specialize(machine_layout, stable_dispatch=False)
         function = region_function(machine_layout, owner)
         test = "1"
         call = "@P@flat_group(m)"
         trial = False
-        note.append("flat_region_pass")
     elif machine_layout.within_limits:
         function, trial = stable_function(machine_layout, ranking, budget)
         if not function:
-            plan, note = specialize(machine_layout, stable_dispatch=True)
+            plan = specialize(machine_layout, stable_dispatch=True)
             if (
                 not machine_layout.plan.hooks
-                and "stable_dispatch" in note
+                and plan.before_initial
                 and not can_raise(machine_layout)
             ):
                 # A single steady pass never mutates committed state before a
@@ -185,24 +184,19 @@ def transaction(machine_layout, poll, ranking, budget=192):
 """
                 )
                 plan = replace(plan, before_snapshot=fast)
-                note.append("lazy_checkpoint")
-            return plan, note
-        plan, note = specialize(machine_layout, stable_dispatch=False)
+            return plan
+        plan = specialize(machine_layout, stable_dispatch=False)
         test = "m->started && m->ctx.main.size > 0 && @P@is_stoppable(m->ctx.main.frames[m->ctx.main.size - 1].state)"
         call = "@P@stable_step(m, m->ctx.main.frames[m->ctx.main.size - 1].state)"
-        note.append("static_guard_references")
     else:
         return specialize(machine_layout, stable_dispatch=True)
     functions = (TRIAL if trial else "") + enabled() + "\n" + function + "\n#endif\n"
-    if trial:
-        note.append("trial_commit")
     plan = replace(plan, helpers=functions)
     if can_raise(machine_layout):
         plan = replace(
             plan,
             before_initial=enabled() + f"\n    if ({test}) return {call};\n#endif\n",
         )
-        note.append("rollback_snapshot")
     else:
         lines = [enabled(), f"    if ({test}) {{", "        int answer;"]
         if machine_layout.aspects:
@@ -224,8 +218,7 @@ def transaction(machine_layout, poll, ranking, budget=192):
             "",
         ]
         plan = replace(plan, before_snapshot="\n".join(lines))
-        note.append("lazy_checkpoint")
-    return plan, note
+    return plan
 
 
 def _ledger_flush(machine_layout):
@@ -309,20 +302,18 @@ _SAVE_REGION = """    if (stack >= 0 && m->arena_top < @MM@_ARENA_CAPACITY) {
 """
 
 
-def plan_search(plan, machine_layout, features):
+def plan_search(plan, machine_layout):
     """Choose the search window and signature before assembling any C code."""
     if not machine_layout.plan.regions:
         return plan
     if machine_layout.aspects:
         flush = _ledger_flush(machine_layout)
         if flush is not None:
-            features.append("indexed_pending_scopes")
             plan = replace(plan, aspects=_SCOPED_ACTIONS + flush)
     # A stack higher than all previous stacks cannot have a matching entry.
     # A return to a lower stack still examines the entire run. The logical
     # count of arena slots and the lifetime of a nested run are unchanged.
     plan = replace(plan, advance_window=_ADVANCE_WINDOW)
-    features.append("monotonic_stack_filter")
     if all(
         not any(
             s.regions and s.path[: len(r.path)] == r.path for s in machine_layout.states
@@ -332,5 +323,4 @@ def plan_search(plan, machine_layout, features):
         # A branch without child regions compares only variables and its own
         # stack. Main and DFS arena allocations still copy the full context.
         plan = replace(plan, save_signature=_SAVE_REGION)
-        features.append("regional_run_signature")
     return plan

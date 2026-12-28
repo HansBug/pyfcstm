@@ -113,11 +113,12 @@
             before = self._copy_ledger(self._ledger) if self._ledger else {}
             self._TAKE[tid](self, stack, values, False)
             if kind == 2:
-                previous_mode = parent[-1].mode
-                parent[-1].mode = _POST_CHILD_EXIT
-                if self._try_rows(parent, values, events):
+                # A rejected continuation must leave the current branch attached.
+                outer = _clone_stack(parent)
+                outer[-1].mode = _POST_CHILD_EXIT
+                if self._try_rows(outer, values, events):
+                    parent[:] = outer
                     return 3
-                parent[-1].mode = previous_mode
             elif self._try_rows(stack, values, events, left, parent):
                 return 1
             stack[:] = prior
@@ -164,15 +165,15 @@
             for branch in self._stack[-1].branches:
                 if branch.stack and branch.stack[-1].state in {{ rows.waiting }}:
                     return self._checked_cycle(events)
-{% endif %}{% if rows.checked_modes %}        if self._entered_root and self._stack:
+{% endif %}{% if rows.check_pseudo %}        if self._entered_root and self._stack:
             current = self._stack[-1]
             if _IS_PSEUDO[current.state]:
                 return self._checked_cycle(events)
-            if current.branches:
+{% if plan.regions %}            if current.branches:
                 for branch in current.branches:
                     if branch.stack and _IS_PSEUDO[branch.stack[-1].state]:
                         return self._checked_cycle(events)
-{% endif %}        self._last_cycle_was_delta = False
+{% endif %}{% endif %}        self._last_cycle_was_delta = False
         active = set(events) if events else ()
         values = self._vars.copy()
         stack = _clone_stack(self._stack)

@@ -593,7 +593,7 @@ ${observe}    if (${effect} != 0) {
                 }
                 st.frames[index].plain_before_pending = 0;
             }
-        } else if (c->regions[stack].plain_before_pending) {
+        } else if (${region_test}c->regions[stack].plain_before_pending) {
             if (@P@run_action(m, c, @P@plain_before[@P@regions_info[stack].owner]) != 0) {
                 return -1;
             }
@@ -605,7 +605,7 @@ ${observe}    if (${effect} != 0) {
     }
     if (index >= 0) {
         st.frames[index].mode = @MM@_K_ACTIVE;
-    } else {
+    } else${region_case} {
         c->regions[stack].region_mode = @MM@_K_ACTIVE;
     }
     return 0;
@@ -661,7 +661,7 @@ ${observe}    if (@P@run_action(m, c, @P@states[source].exit) != 0) {
                 }
                 p->plain_before_pending = 0;
             }
-        } else if (c->regions[stack].plain_before_pending) {
+        } else if (${region_test}c->regions[stack].plain_before_pending) {
             if (@P@run_action(m, c, @P@plain_before[@P@regions_info[stack].owner]) != 0) {
                 return -1;
             }
@@ -694,9 +694,15 @@ static void @P@candidates(const @T@Ctx *c, int stack, int initial, const int **i
 
 '''
 
-_STRUCTURAL_STEPS = (
-    _ENTER_STATE
-    + _EXECUTION_STEPS.substitute(
+# In a specialized path the compiler can inline a call with stack == -1.
+# An empty branch may use the region frame. An empty main stack may not.
+_REGION_GUARDS = dict(region_test="stack >= 0 && ", region_case=" if (stack >= 0)")
+
+
+def _structural_steps(region_test="", region_case=""):
+    return _ENTER_STATE + _EXECUTION_STEPS.substitute(
+        region_test=region_test,
+        region_case=region_case,
         parameter="int tid",
         lookup="    const @T@Transition *t = &@P@transitions[tid];\n",
         observe=r'''#if defined(PYFCSTM_OBSERVE_TRANSITION)
@@ -706,7 +712,9 @@ _STRUCTURAL_STEPS = (
         effect="@P@run_action(m, c, t->effect)",
         target="t->to",
     )
-)
+
+
+_STRUCTURAL_STEPS = _structural_steps()
 
 _VALIDATORS = r'''static int @P@search(@T@Priv *m, const @T@Ctx *start, int stack, const @T@Outer *outer, const @T@Ctx *trail0);
 static int @P@init_group(@T@Priv *m, @T@Ctx *c, int stack, const @T@Outer *outer);
@@ -1422,10 +1430,12 @@ def _scoped_actions(flush=_FLUSH_SCOPES):
     return _ASPECT_HEADER + _SCOPED_ACTIONS + flush
 
 
-def _bounded_helpers(aspects, predicate, steps=_STRUCTURAL_STEPS):
+def _bounded_helpers(aspects, predicate, steps=None):
     """Share the stack primitives, steps and predicate with a bounded traversal."""
     if aspects is None:
         return _PRIMITIVES
+    if steps is None:
+        steps = _structural_steps(**_REGION_GUARDS)
     code = _PRIMITIVES + aspects + steps
     if not predicate:
         return code

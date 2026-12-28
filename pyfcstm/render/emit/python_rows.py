@@ -251,7 +251,7 @@ class Rows:
         self.observers = machine_layout.row_observers
         self.join = getattr(machine_layout, "py_join", False)
         self.waiting = getattr(machine_layout, "py_waiting", ())
-        self.checked_modes = getattr(machine_layout, "checked_modes", False)
+        self.check_pseudo = any(s.is_pseudo for s in machine_layout.states)
         self.guard_entry = getattr(machine_layout, "guard_entry", False)
         self.guards = []
         self._build_tables()

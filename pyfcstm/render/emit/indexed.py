@@ -20,7 +20,7 @@ from pyfcstm.render.c_runtime import (
 
 from .arrays import data_column, table_integer
 from .event_plan import dispatch_body, normalize, unique
-from .layout import Unsupported, require
+from .layout import Requirements, Unsupported, require
 
 
 @dataclass
@@ -501,7 +501,6 @@ def lower(machine_layout, poll):
     except Unsupported:
         # Non-rectangular event/guard sequences use ordinary ordered candidates.
         grid = None
-    shortlist = False
     if grid is None:
         from .event_dispatch import range_lower
 
@@ -509,7 +508,6 @@ def lower(machine_layout, poll):
             events_block, events, grid, grid_lines = range_lower(
                 machine_layout, stable, poll
             )
-            shortlist = True
         except Unsupported:
             # This index needs repeated event ids and narrow interval candidates.
             grid = None
@@ -604,20 +602,9 @@ static int @P@@DISPATCH@(@T@Priv *m)
     return (
         events_block,
         machine_layout.fill(code),
-        dict(
-            slots=0,
-            snapshot=False,
-            events="poll-once" if poll_once else events,
+        Requirements(
+            event_mode="poll-once" if poll_once else events,
             unique_polls=poll_once,
-            features=[
-                "integer_key" if not plans else "event_priority",
-                "table_candidates",
-            ],
-            event_intervals=shortlist,
-            paths=sum(len(v) + 1 + len(prefix[k]) for k, v in stable.items()),
-            indexed_sources=len(stable),
-            compound=len(pseudo),
             event_words=(max((len(stable[s]) for s in plans), default=0) + 31) // 32,
-            direct_chars=len(code),
         ),
     )

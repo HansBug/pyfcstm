@@ -42,7 +42,7 @@ stmt_styles:
       UFunc(sign): "_s({{ node.expr | expr_render }})"
       UFunc(cbrt): "_c({{ node.expr | expr_render }})"
       BinaryOp(**): "_p({{ node.expr1 | expr_render }}, {{ node.expr2 | expr_render }})"
-    assign: &checked_assignment |-
+    assign: |-
       {{ target }} = self._evaluate_runtime_expr(
           lambda: {{ expr }},
           {{ ("operation assignment to '" ~ name ~ "'") | tojson }},
@@ -63,7 +63,7 @@ stmt_styles:
     expr_lang: python
     state_var_target: *state_target
     temp_var_target: "{{ name }}"
-    assign: &integer_assignment |-
+    assign: |-
       {% if (target | length) + (expr | length) <= 73 %}{{ target }} = {{ expr }}{% else %}{{ target }} = (
           {{ expr }}
       ){% endif %}
@@ -76,20 +76,6 @@ globals:
   plan_python:
     type: import
     from: pyfcstm.render.emit.python_plan.ModulePlan
-  # Use the same formats for the general statement renderer and for
-  # integer tags that differ on each edge of a transition table.
-  state_target:
-    type: template
-    params: [name]
-    template: *state_target
-  checked_assignment:
-    type: template
-    params: [target, expr, name]
-    template: *checked_assignment
-  integer_assignment:
-    type: template
-    params: [target, expr, name]
-    template: *integer_assignment
   machine_class_name:
     type: template
     params:

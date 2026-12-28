@@ -1,11 +1,41 @@
 """Index states and ordered transitions and bound the work of a cycle."""
 
 from collections import defaultdict
+from dataclasses import dataclass
 from functools import lru_cache
+from typing import Optional
 
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render import c_kernel as kernel
 from pyfcstm.utils import to_c_public_identifier, to_c_public_macro_identifier
+
+from .bank_steps import BankSteps
+
+
+@dataclass(frozen=True)
+class Requirements:
+    """Workspace and dispatch constraints proved by one native emitter.
+
+    Each bounded emitter declares its scratch space. Full search keeps the
+    ordinary capacity macros. Table and callback choices must be made before
+    either translation unit is emitted.
+    """
+
+    slots: int = 0
+    snapshot: bool = False
+    exit_workspace: bool = False
+    single_scope: bool = False
+    guard_restart: bool = False
+    track_region_stack: bool = False
+    preflight: bool = False
+    transition_rows: bool = False
+    share_actions: bool = False
+    event_mode: str = ""
+    event_words: int = 0
+    unique_polls: bool = False
+    poll_probe: str = ""
+    runtime_steps: bool = False
+    bank: Optional[BankSteps] = None
 
 
 class Unsupported(ValueError):
@@ -20,14 +50,18 @@ def require(test, explanation):
 class Layout:
     """Number scopes and transitions in template order for a single model."""
 
-    def __init__(self, model, *, walk_regions=False):
+    def __init__(self, model, *, walk_regions=False, class_name=None, macro_name=None):
         # A data table can trade flash for a faster lookup. The Python
         # selector uses the narrower topology proof for its hook paths.
         self.plain_columns = False
         self.native_proof = True
         self.model = model
-        self.cls = to_c_public_identifier(model.root_state.name, "Machine")
-        self.macro = to_c_public_macro_identifier(model.root_state.name, "_MACHINE")
+        self.cls = class_name or to_c_public_identifier(
+            model.root_state.name, "Machine"
+        )
+        self.macro = macro_name or to_c_public_macro_identifier(
+            model.root_state.name, "_MACHINE"
+        )
         self.plan = kernel._Plan(model)
         if walk_regions and self.plan.regions:
             # Python follows the region walk. Native tables place all
@@ -67,6 +101,10 @@ class Layout:
     def bound_transient_search(self):
         """Conservative upper bound. Stop at a stable leaf, distinguish enter and exit."""
         if self.plan.regions or len(self.states) > 4096:
+            return False, 1001
+        # A restored pseudo state can run its own during action and retry
+        # without taking an edge. The graph alone cannot bound such a cycle.
+        if any(s.is_pseudo and s.on_durings for s in self.states):
             return False, 1001
         edges = {}
         for s, init, t in self.ordered:

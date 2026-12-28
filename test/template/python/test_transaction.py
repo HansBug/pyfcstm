@@ -124,3 +124,87 @@ def test_fallible_later_region_does_not_publish_earlier_writes_or_hooks(tmp_path
     assert machine.vars == {"reads": 2, "result": 5}
     assert seen == [{"reads": 1, "result": 0}, {"reads": 2, "result": 1}]
     assert old == {"reads": 1, "result": 1}
+
+
+@pytest.mark.unittest
+def test_rejected_last_exit_keeps_the_live_branch_for_the_next_cycle(tmp_path):
+    source = """
+        input int permit;
+        state Root {
+            [*] -> Run;
+            state Run {
+                region R { [*] -> X; state X; X -> [*]; }
+            }
+            pseudo state Gate;
+            state Ready;
+            Run -> Gate;
+            Gate -> Ready : if [permit > 0];
+        }
+    """
+    output, _ = render_machine(tmp_path, "python", source)
+    machine = runpy.run_path(str(output / "machine.py"))["RootMachine"]()
+    for permit, expected in [
+        (0, "Root.Run{R: X}"),
+        (0, "Root.Run{R: X}"),
+        (1, "Root.Ready"),
+    ]:
+        machine.cycle(inputs={"permit": permit})
+        assert machine.configuration == expected
+
+
+@pytest.mark.unittest
+def test_region_aspect_runs_at_the_scope_of_each_live_branch(tmp_path):
+    source = """
+        state Root {
+            [*] -> Run;
+            state Run {
+                region R {
+                    >> during before abstract Tick;
+                    [*] -> A;
+                    state A;
+                }
+            }
+        }
+    """
+    output, _ = render_machine(tmp_path, "python", source)
+    base = runpy.run_path(str(output / "machine.py"))["RootMachine"]
+    seen = []
+    (hook,) = base.get_abstract_hook_map().values()
+    traced = type(
+        "Traced", (base,), {hook: lambda self, ctx: seen.append(ctx.state_path)}
+    )
+    machine = traced()
+    for _ in range(2):
+        machine.cycle()
+    assert seen == [("Root", "Run", "R", "A")] * 2
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("guard", ["x > 0", "x < 0"])
+def test_hot_pseudo_retries_during_in_the_same_cycle(tmp_path, guard):
+    source = (
+        """
+        def int x = 0;
+        state Root {
+            [*] -> Ready;
+            pseudo state Gate { during { x = x + 1; } }
+            state Ready;
+            Gate -> Ready : if [%s];
+        }
+    """
+        % guard
+    )
+    output, _ = render_machine(tmp_path, "python", source)
+    module = runpy.run_path(str(output / "machine.py"))
+    machine = module["RootMachine"](initial_state="Root.Gate", initial_vars={"x": 0})
+    if guard == "x > 0":
+        machine.cycle()
+        assert machine.configuration == "Root.Ready"
+        assert machine.vars["x"] == 1
+    else:
+        with pytest.raises(
+            module["SimulationRuntimeDfsError"], match="step safety limit"
+        ):
+            machine.cycle()
+        assert machine.configuration == "Root.Gate"
+        assert machine.vars["x"] == 0

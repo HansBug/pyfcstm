@@ -10,7 +10,7 @@ from .bounded import helpers
 from .event_plan import dispatch_body, normalize, tune_events
 from .indexed import code_test, group_access, key_range
 from .intervals import bounds, column, locate
-from .layout import require
+from .layout import Requirements, require
 from .row_pack import column as data
 
 
@@ -141,15 +141,8 @@ static int @P@run_cycle(@T@Priv *m)
     return (
         events_block,
         machine_layout.fill(code),
-        dict(
-            slots=0,
-            snapshot=False,
-            events="poll-once" if poll else "rank-ranges",
-            unique_polls=poll,
-            features=["sparse_event_rows"],
-            ranges=len(runs),
-            paths=size + len(stable),
-            direct_chars=len(code),
+        Requirements(
+            event_mode="poll-once" if poll else "rank-ranges", unique_polls=poll
         ),
     )
 

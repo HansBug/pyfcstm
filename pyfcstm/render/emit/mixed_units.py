@@ -14,7 +14,7 @@ from pyfcstm.render.c_runtime import render_c_action_body
 from .bounded import helpers
 from .classify import FIELD, may_fail
 from .indexed import guard_body
-from .layout import require
+from .layout import Requirements, require
 from .ordered import shared_actions
 from .uniform import RegionRows, factor
 
@@ -26,7 +26,6 @@ class Groups:
         self.l = machine_layout
         self.poll = poll
         self.out = []
-        self.count = 0
         self.keys = set()
         self.fallible = False
         owners = [s for s in machine_layout.states if s.regions]
@@ -98,7 +97,6 @@ class Groups:
             self.stages[s.path, stage].append(item)
             if not a.is_abstract and a.operations:
                 self.operations(a.operations, s.is_stoppable and stage == "during")
-        self.mutable = 0
         self.needs_value = False
         self.gates = False
         self.nested = False
@@ -288,7 +286,6 @@ class Groups:
         )
 
     def choose(self, i, r, s, d, seq):
-        self.count += 1
         if self.join and seq and seq[0].to_state is EXIT_STATE:
             require(len(seq) == 1, "unexpected completion suffix")
             self.join.exit(i, r, s, d, seq[0])
@@ -399,7 +396,7 @@ class Groups:
             self.join.end()
         self.emit(1, "return @P@flush_after(fcx,&fcx->ctx,-1) == 0;")
         self.emit(0, "}")
-        body, count = factor(regions, machine_layout)
+        body, _ = factor(regions, machine_layout)
         require(len(body) < 500000, "mixed unit source budget")
         aspects = None
         if machine_layout.aspects:
@@ -423,28 +420,13 @@ class Groups:
         if self.replay:
             prep = "fcx->hooks != NULL || (" + prep + ")"
         wrapper = cycle_wrapper(machine_layout, prep, self.safety, self.wait)
-        detail = dict(
-            paths=self.count,
-            slots=0,
+        return machine_layout.fill(base + body + "\n" + wrapper), Requirements(
             snapshot=self.safety,
             single_scope=True,
-            features=["ordered_local_rows"],
             poll_probe="projected" if self.join and self.join.calls else "",
-            factored=count,
-            poll_barrier=self.replay,
-            restored_wait=self.wait,
-            fallible_during=self.fallible,
-            direct_chars=len(body),
+            guard_restart=bool(self.wait),
+            preflight=bool(self.fallible),
         )
-        if self.wait:
-            detail["guard_restart"] = True
-        if self.join:
-            detail["ordered_join"] = len(self.join.finish)
-        if self.mutable:
-            detail["projected_guards"] = self.mutable
-        if self.fallible:
-            detail["preflight"] = sorted(self.keys)
-        return machine_layout.fill(base + body + "\n" + wrapper), detail
 
 
 _DIRECT = """static int @P@run_cycle(@T@Priv *fcx)

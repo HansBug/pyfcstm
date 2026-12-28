@@ -43,6 +43,7 @@ import json
 import os
 import shutil
 import zipfile
+from pathlib import Path
 from typing import Dict, List
 
 __all__ = [
@@ -51,6 +52,41 @@ __all__ = [
     'get_template_info',
     'extract_template',
 ]
+
+
+def _source_links(directory):
+    """Read the optional checkout manifest. Only peers may share like-named files."""
+    root = Path(directory)
+    manifest = root.parent / 'pyfcstm-links.json'
+    if not (root / 'template.json').is_file() or not manifest.is_file():
+        return {}
+    entries = json.loads(manifest.read_text(encoding='utf-8')).get(root.name, {})
+    links = {}
+    for name, peer in entries.items():
+        path = Path(name)
+        if (
+            path.anchor or '..' in path.parts or path.suffix != '.j2'
+            or path.as_posix() != name or not isinstance(peer, str)
+            or not peer.isidentifier() or peer == root.name
+        ):
+            raise ValueError('Invalid template link {!r} to {!r}'.format(name, peer))
+        links[name] = root.parent / peer / path
+    return links
+
+
+def _checkout_links(directory):
+    """Resolve Git text stubs, leaving symlinks and local copies untouched."""
+    links = {}
+    for name, target in _source_links(directory).items():
+        path = Path(directory) / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        stub = Path(os.path.relpath(target, path.parent)).as_posix().encode('utf-8')
+        if path.stat().st_size > len(stub) + 2:
+            continue
+        if path.read_bytes().rstrip(b'\r\n').replace(b'\\', b'/') == stub:
+            links[name] = target
+    return links
 
 
 def _module_dir() -> str:
@@ -227,7 +263,13 @@ def extract_template(name: str, output_dir: str) -> str:
                     name=name,
                 )
             )
-        shutil.copytree(source_template_dir, template_dir)
+        links = _checkout_links(source_template_dir)
+
+        def copy_source(source, dest):
+            relative = Path(source).relative_to(source_template_dir).as_posix()
+            return shutil.copy2(links.get(relative, source), dest)
+
+        shutil.copytree(source_template_dir, template_dir, copy_function=copy_source)
 
     if not os.path.isdir(template_dir):
         raise FileNotFoundError(

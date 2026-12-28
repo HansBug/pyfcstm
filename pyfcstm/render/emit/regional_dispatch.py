@@ -16,7 +16,7 @@ from pyfcstm.render.c_runtime import render_c_action_body
 from .bounded import helpers
 from .classify import FIELD, may_fail
 from .indexed import LITERAL, guard_body
-from .layout import require
+from .layout import Requirements, require
 from .local_graph import BranchGraph
 from .mixed_units import cycle_wrapper
 from .ordered import shared_actions
@@ -33,7 +33,7 @@ class ModeGraph(BranchGraph):
         self.l, self.poll = machine_layout, poll
         self.out = []
         self.projected_probe = False
-        self.count = self.projection = self.packed = 0
+        self.count = 0
         self.wait = self.fallible = self.needs_view = False
         # Multiple owners use static bounds and never the single-bank step counter.
         self.stages = defaultdict(list)
@@ -41,7 +41,7 @@ class ModeGraph(BranchGraph):
         self.indices = {r.path: i for i, r in enumerate(machine_layout.plan.regions)}
         self.sids = {id(t): i for i, (_, _, t) in enumerate(machine_layout.ordered)}
         self.units, self.links, self.paths = {}, {}, {}
-        self.max_steps = self.scalar_exits = 0
+        self.max_steps = 0
         require(
             not machine_layout.root.regions
             and 1 <= len(self.owners) <= 16
@@ -336,7 +336,6 @@ class ModeGraph(BranchGraph):
                 ]
                 packed = interleave(groups, self.l)
             if packed:
-                self.packed += len(parts)
                 return packed
         return "\n".join(parts)
 
@@ -443,29 +442,16 @@ class ModeGraph(BranchGraph):
         wrapper = cycle_wrapper(
             machine_layout, plan, safe, self.wait, checked_resume=bool(start_test)
         )
-        note = dict(
+        return machine_layout.fill(base + body + "\n" + wrapper), Requirements(
             single_scope=True,
             slots=int(self.needs_view),
             snapshot=safe,
-            features=["regional_row_dispatch"],
+            share_actions=True,
             poll_probe="projected" if self.projected_probe else "",
-            owner_count=len(self.owners),
-            nested_count=len(self.links),
-            direct_chars=len(body),
             guard_restart=self.wait,
-            steps_bound=self.max_steps,
-            paths=self.count,
-            factored=self.packed,
-            poll_barrier=self.replay,
-        )
-        note.update(
-            scalar_exits=self.scalar_exits,
-            checked_resume=bool(start_test),
             exit_workspace=self.needs_view,
+            preflight=bool(self.fallible),
         )
-        if self.fallible:
-            note["preflight"] = [plan]
-        return machine_layout.fill(base + body + "\n" + wrapper), note
 
 
 def lower(machine_layout, poll, compact):

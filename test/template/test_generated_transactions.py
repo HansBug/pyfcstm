@@ -810,3 +810,49 @@ def test_interleaved_channel_groups_use_only_the_indexes_they_need(
         field = "alarms" if address % 3 == 0 else "local_row"
         effects.append((field, address + 1 if varying == field else 1))
     _check_channel_counters(tmp_path, target, compact, effects)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_hot_pseudo_runs_during_and_rechecks_before_publishing(
+    tmp_path, target, compact
+):
+    source = """
+        param int limit = 4;
+        def int x = 0;
+        state Root {
+            [*] -> Ready;
+            pseudo state Gate { during { x = x + 1; } }
+            state Ready;
+            Gate -> Ready : if [x >= limit];
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+
+static RootMachine m;
+int main(void) {
+    RootMachineVars vars = {0};
+    RootMachineParameters params = {1};
+    RootMachineConfiguration start, after;
+    int complete;
+    if (!RootMachine_init(&m)) return 1;
+    for (complete = 0; complete < 2; ++complete) {
+        if (!complete) {
+            if (!RootMachine_hot_start_with_parameters(&m, ROOT_MACHINE_STATE_ROOT_GATE,
+                                                        &vars, &params)) return 2;
+            if (!RootMachine_get_configuration(&m, &start)) return 3;
+        } else if (!RootMachine_hot_start_at_with_parameters(&m, &start, &vars, &params)) {
+            return 4;
+        }
+        if (!RootMachine_cycle(&m%s) || RootMachine_last_cycle_was_delta(&m)) return 5;
+        if (RootMachine_vars(&m)->x != 1) return 6;
+        if (!RootMachine_get_configuration(&m, &after)) return 7;
+        if (after.at != ROOT_MACHINE_STATE_ROOT_READY) return 8;
+    }
+    return 0;
+}
+""" % ("" if target.endswith("poll") else ", NULL, 0u")
+    subprocess.check_call([str(build_consumer(output, program))])

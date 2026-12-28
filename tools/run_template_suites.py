@@ -95,11 +95,13 @@ _SUITE_TARGETS = {
     "python": ("test/template/python",),
     "c": (
         "test/template/c/test_runtime.py",
+        "test/template/c/test_region_dispatch.py",
         "test/template/c/test_semantic_fixture_alignment.py",
         "test/template/c/test_variable_roles.py",
     ),
     "c_poll": (
         "test/template/c_poll/test_runtime.py",
+        "test/template/c_poll/test_ordered_probes.py",
         "test/template/c_poll/test_semantic_fixture_alignment.py",
         "test/template/c_poll/test_variable_roles.py",
     ),
@@ -637,6 +639,13 @@ def _run_self_check_cases() -> None:
                 raise TemplateSuiteRunnerError(
                     "pytest target path does not exist: {0}".format(path)
                 )
+    for target in (
+        "test/template/c/test_region_dispatch.py",
+        "test/template/c_poll/test_ordered_probes.py",
+    ):
+        suite = target.split("/")[2]
+        if target not in expand_template_suite_targets((suite,)):
+            raise TemplateSuiteRunnerError("missing dispatch tests: " + target)
     for case_id in _REPRESENTATIVE_CASE_IDS:
         case_path = os.path.join(
             repo_root,

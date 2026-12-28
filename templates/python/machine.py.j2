@@ -2539,14 +2539,6 @@ def {{ abstract_hook_method_name(item) }}(self, ctx):
     """
     return None
 {%- endmacro %}
-{%- set targets = {} -%}
-{%- macro literal_assignment(style, name, value) -%}
-{%- if name not in targets -%}
-{%- set _ = targets.update({name: state_target(name)}) -%}
-{%- endif -%}
-{%- set assign = integer_assignment if style == 'python_integer' else checked_assignment -%}
-{{ assign(targets[name], value | repr, name) | indent(8, true) }}
-{%- endmacro %}
 {%- macro render_action_method(state, method_kind, idx, item) -%}
 def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
     """
@@ -2563,7 +2555,7 @@ def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ plan.statements(item.operations, 'python_integer', stmts_render, literal_assignment) }}
+{{ plan.statements(item.operations, 'python_integer', stmts_render) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2571,7 +2563,7 @@ def {{ action_method_name(state, method_kind, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ plan.statements(item.operations, 'python_runtime', stmts_render, literal_assignment) }}
+{{ plan.statements(item.operations, 'python_runtime', stmts_render) }}
 
 {{ plan.writeback(item.operations) }}
 {% else %}    pass
@@ -2607,7 +2599,7 @@ def {{ init_effect_method_name(state, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ plan.statements(transition.effects, 'python_integer', stmts_render, literal_assignment) }}
+{{ plan.statements(transition.effects, 'python_integer', stmts_render) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2615,7 +2607,7 @@ def {{ init_effect_method_name(state, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ plan.statements(transition.effects, 'python_runtime', stmts_render, literal_assignment) }}
+{{ plan.statements(transition.effects, 'python_runtime', stmts_render) }}
 
 {{ plan.writeback(transition.effects) }}
 {%- endmacro %}
@@ -2649,7 +2641,7 @@ def {{ transition_effect_method_name(state, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ plan.statements(transition.effects, 'python_integer', stmts_render, literal_assignment) }}
+{{ plan.statements(transition.effects, 'python_integer', stmts_render) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2657,7 +2649,7 @@ def {{ transition_effect_method_name(state, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ plan.statements(transition.effects, 'python_runtime', stmts_render, literal_assignment) }}
+{{ plan.statements(transition.effects, 'python_runtime', stmts_render) }}
 
 {{ plan.writeback(transition.effects) }}
 {%- endmacro %}
@@ -2677,7 +2669,7 @@ def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ plan.statements(item.operations, 'python_integer', stmts_render, literal_assignment) }}
+{{ plan.statements(item.operations, 'python_integer', stmts_render) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2685,7 +2677,7 @@ def {{ region_action_method_name(region, method_kind, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ plan.statements(item.operations, 'python_runtime', stmts_render, literal_assignment) }}
+{{ plan.statements(item.operations, 'python_runtime', stmts_render) }}
 
 {{ plan.writeback(item.operations) }}
 {% else %}    pass
@@ -2721,7 +2713,7 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
 
 {% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
         _v = scope
-{{ plan.statements(transition.effects, 'python_integer', stmts_render, literal_assignment) }}
+{{ plan.statements(transition.effects, 'python_integer', stmts_render) }}
         return
 
 {% endif %}    def operations(local_scope):
@@ -2729,7 +2721,7 @@ def {{ region_init_effect_method_name(region, idx) }}(self, vars_=None):
         _s = self._sign
         _p = self._power
         _c = self._cbrt
-{{ plan.statements(transition.effects, 'python_runtime', stmts_render, literal_assignment) }}
+{{ plan.statements(transition.effects, 'python_runtime', stmts_render) }}
 
 {{ plan.writeback(transition.effects) }}
 {%- endmacro %}

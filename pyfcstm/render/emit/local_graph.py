@@ -17,7 +17,7 @@ from .bounded import helpers
 from .classify import FIELD, can_raise
 from .event_regions import plan_scan
 from .indexed import guard_body
-from .layout import require
+from .layout import Requirements, require
 from .mixed_units import Groups, cycle_wrapper
 from .ordered import shared_actions
 from .region_exit import Join
@@ -45,7 +45,6 @@ class BranchGraph(Groups):
         self.nested = False
         self.fallible = False
         self.max_steps = 8
-        self.projection = 0
         owners = [s for s in machine_layout.states if s.regions]
         if len(machine_layout.plan.regions) > 144:
             from .event_regions import ranges
@@ -339,7 +338,6 @@ class BranchGraph(Groups):
             project = bool((fields and any(blocks[:-1])) or done)
             d = 3
             if project:
-                self.projection += 1
                 self.emit(d, "@M@Vars view = fcx->ctx.vars;")
             for j, t in enumerate(seq):
                 if j:
@@ -548,9 +546,9 @@ class BranchGraph(Groups):
         columns = None
         if regions is None:
             # A fixed nested tree packs subtrees in its own visit order.
-            body, count = "\n".join(self.out), self.packed
+            body = "\n".join(self.out)
         else:
-            body, count = factor(regions, machine_layout, scan=scan)
+            body, _ = factor(regions, machine_layout, scan=scan)
             if self.step_calls is not None:
                 columns = self.step_calls.columns() if regions.scan else None
                 if columns is None:
@@ -575,37 +573,32 @@ class BranchGraph(Groups):
             plan = "fcx->events.count > %du" % ((999 - len(self.units)) // 2)
             for event_id in self.broadcast_events:
                 plan += " || @P@event_active(fcx, &fcx->ctx, %d)" % event_id
+        if self.conditional:
+            # An initial edge above the group can already have written fields
+            # when a guarded region refuses entry on the first cycle.
+            plan = "!fcx->started || " + plan
         safe = bool(self.wait or self.replay)
         wrapper = cycle_wrapper(machine_layout, plan, safe, self.wait)
-        details = dict(
-            slots=0,
-            snapshot=safe,
-            guard_restart=bool(self.wait),
-            single_scope=self.flat_stages or not machine_layout.aspects,
-            paths=self.count,
-            projected=self.projection,
-            factored=count,
-            features=["bounded_branch_rows"],
-            poll_probe="projected" if self.join and self.join.calls else "",
-            guard_entry=self.conditional,
-            ordered_join=0 if not self.join else len(self.join.finish),
-            direct_chars=len(body),
-            poll_barrier=self.replay,
-            steps_bound=self.max_steps,
-            runtime_steps=bool(self.metered_bank),
-        )
+        bank = None
         if regions is not None and regions.scan:
             base = regions.scan.helper() + base
-            details["region_scan"] = regions.scan.metadata()
             if columns is not None:
-                details["bank"] = BankSteps(
+                bank = BankSteps(
                     regions.scan.helper(),
                     body + "\n" + wrapper,
                     columns,
                     self.flat_steps,
                 )
                 body = columns.bind(body)
-        return machine_layout.fill(base + body + "\n" + wrapper), details
+        return machine_layout.fill(base + body + "\n" + wrapper), Requirements(
+            snapshot=safe,
+            guard_restart=bool(self.wait),
+            single_scope=self.flat_stages or not machine_layout.aspects,
+            poll_probe="projected" if self.join and self.join.calls else "",
+            runtime_steps=bool(self.metered_bank),
+            share_actions=bool(regions is not None and regions.scan),
+            bank=bank,
+        )
 
 
 def lower(machine_layout, poll, events, compact):

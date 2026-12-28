@@ -5,10 +5,8 @@ import re
 
 def masks(src, machine_layout):
     call = machine_layout.fill("@P@floormod_i64(")
-    count = 0
 
     def line(text):
-        nonlocal count
         # We inspect only whole argument lists in code, never diagnostic strings or comments.
         if (
             call not in text
@@ -46,11 +44,9 @@ def masks(src, machine_layout):
             dividend = text[argument:comma]
             item = f"((PYFCSTM_GENERATED_INT64)((PYFCSTM_GENERATED_UINT64)({dividend}) & {value - 1}ul))"
             text = text[:begin] + item + text[pos + 1 :]
-            count += 1
         return text
 
-    text = "".join(line(text) for text in src.splitlines(keepends=True))
-    return text, count
+    return "".join(line(text) for text in src.splitlines(keepends=True))
 
 
 CONDITION = re.compile(

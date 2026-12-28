@@ -58,7 +58,6 @@ def projected(c, src, t, u, d):
         len(written) <= 8 and len(lines) <= 20 and all(k in types for k in written),
         "prefix size or type",
     )
-    c.mutable += 1
 
     def local(key):
         return "projected_" + str(written.index(key))
@@ -148,7 +147,6 @@ def emit_last(em, d, t):
             for op in block
         }
         args = "".join("," + assigned.get(k, "fcx->ctx.vars." + k) for k in em.fields)
-        em.scalar_exits += 1
     em.emit(d, f"handoff = @P@continuation_{em.oid}(fcx{args});")
 
 

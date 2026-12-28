@@ -27,10 +27,14 @@ def _compare(tmp_path, target, source, frames, parameters=None):
             cls = module[model.root_state.name + "Machine"]
             machine = cls(parameters=parameters)
         else:
-            build = build_poll_runtime if target == "c_poll" else build_c_runtime
+            build = build_poll_runtime if target.endswith("_poll") else build_c_runtime
             machine = stack.enter_context(
                 closing(
-                    build(source, parameters=parameters, compact=target == "compact")
+                    build(
+                        source,
+                        parameters=parameters,
+                        compact=target.startswith("compact"),
+                    )
                 )
             )
         snapshots = []
@@ -517,3 +521,60 @@ def test_repeated_channel_updates_keep_the_action_local(tmp_path, target, local)
     snapshots = _compare(tmp_path, target, source, frames)
     assert [s["applied"] for s in snapshots] == [3, -7, 0]
     assert [snapshots[-1][f"ch{k}"] for k in channels] == [k - 4 for k in channels]
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "c_poll", "compact_poll", "python"])
+def test_blocked_nested_cold_start_does_not_publish_ancestor_writes(tmp_path, target):
+    regions = ["region Lane%d { [*] -> A; state A; }" % index for index in range(7)]
+    source = """
+        input int ready;
+        def int x = 0;
+        state Root {
+            [*] -> Control effect { x = x + 1; }
+            state Control {
+                [*] -> Run;
+                state Run {
+                    %s
+                    region Last { [*] -> A : if [ready > 0]; state A; }
+                }
+            }
+        }
+    """ % "\n".join(regions)
+    frames = [([], {"ready": x}) for x in (0, 0, 1, 0)]
+    _compare(tmp_path, target, source, frames)
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "c_poll", "compact_poll", "python"])
+def test_region_leaf_does_not_inherit_the_guard_of_a_sibling_gate(tmp_path, target):
+    regions = [
+        "region Lane%d { [*] -> Gate; state Gate; Gate -> [*]; }" % index
+        for index in range(4)
+    ]
+    source = """
+        input int permit;
+        state Root {
+            [*] -> Run;
+            state Run { %s }
+            pseudo state Gate;
+            state Done;
+            Run -> Gate;
+            Gate -> Done : if [permit > 0];
+        }
+    """ % "\n".join(regions)
+    frames = [([], {"permit": x}) for x in (0, 0, 1)]
+    _compare(tmp_path, target, source, frames)
+
+
+@pytest.mark.parametrize("target", ["c", "compact", "c_poll", "compact_poll"])
+def test_inlined_action_temporary_cannot_shadow_the_machine(tmp_path, target):
+    source = """
+        def int x = 0;
+        state Root {
+            [*] -> A;
+            state A { during { fcx = x + 1; x = fcx; } }
+            state B;
+            A -> B;
+            B -> A;
+        }
+    """
+    _compare(tmp_path, target, source, [([], {})] * 4)

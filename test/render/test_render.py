@@ -318,6 +318,21 @@ class TestRenderRender:
         assert (output / "components" / "message").read_text(encoding="utf-8") == "TrafficLight"
         assert (output / "components" / "asset.txt").read_bytes() == b"static"
 
+    def test_old_template_can_emit_literal_paths_matching_repository_links(self, tmp_path, sample_model):
+        root = tmp_path / "templates"
+        template = root / "cpp"
+        template.mkdir(parents=True)
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (root / "c").mkdir()
+        (root / "c" / "machine.c.j2").write_text("unrelated", encoding="utf-8")
+        literal = "../c/machine.c.j2"
+        (template / "machine.c.j2").write_text(literal, encoding="utf-8")
+
+        output = tmp_path / "out"
+        StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
+        assert (output / "machine.c").read_text(encoding="utf-8") == literal
+
     @pytest.mark.parametrize("path", ["components/missing.j2", "../outside.j2"])
     def test_component_lookup_reports_missing_or_parent_path(self, tmp_path, sample_model, path):
         template = tmp_path / "template"

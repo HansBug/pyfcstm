@@ -87,8 +87,14 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 - 用相对模板根目录的路径引用 UTF-8 组件，例如 `{% include 'components/model.c.j2' %}`。入口准备多个组件共用的变量。组件内部的赋值只在本组件可见。
 - 需要显式参数或多次调用时，用 `{% import 'components/storage.j2' as storage %}` 导入宏，再调用 `storage.capacities(model, plan, polling)`。避免把当前模型保存在导入模块的顶层。
-- 四套原生模板共用 `c/components/`。新增共享文件时同步仓库链接及 `tools/package_templates.py` 的复用表，运行 `make template_packaging_check`。每份压缩包都应带有实际文件，解压后可以独立生成。
+- 四套原生模板共用 `c/components/`。新增共享文件时同步仓库链接及 `templates/pyfcstm-links.json` 中登记的同级模板名，运行 `make template_packaging_check`。每份压缩包都应带有实际文件，解压后可以独立生成。
 - Python 模板的 `components/cycle.py.j2` 组合候选表和回调，`components/leaves.py.j2` 负责稳定分支。测试应检查真实输出目录和执行行为。
+
+### 源码仓库里的文件复用
+
+每个模板打包后都能独立使用。普通组件只引用工程内的文件。需要跨原生模板共享文件时，`templates/pyfcstm-links.json` 按工程名和相对路径登记拥有同名文件的同级模板。例如 `cpp` 下的 `"machine.c.j2": "c"` 对应从 `cpp/machine.c.j2` 到 `c/machine.c.j2` 的 Git 链接。清单与各工程同级，不进入单个模板压缩包。
+
+当 Git 使用 `core.symlinks=false` 检出源码时，`-t` 只解析清单登记且内容匹配的链接文本。没有清单时，完全相同的路径字符串仍按普通文本输出。若需把单个工程带出仓库，先用 `make tpl` 打包。
 
 ## `config.yaml` contract
 

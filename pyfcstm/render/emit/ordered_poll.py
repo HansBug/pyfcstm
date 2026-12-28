@@ -6,6 +6,8 @@ before visiting the preferred continuation. Only a first probe invokes a
 provider. Restrict projections to non-failing, non-reentrant lifecycle rows.
 """
 
+from dataclasses import replace
+
 from pyfcstm.dsl import EXIT_STATE
 from pyfcstm.render.c_kernel import iter_action_items
 
@@ -184,13 +186,9 @@ class ProjectedRows(Rows):
         self.path = []
         self.ids = {id(t): i for i, (_, _, t) in enumerate(self.l.ordered)}
         self.known = set()
-        text, note = super().compile()
+        text, requirements = super().compile()
         require(not self.deferred, "additional observer staging")
-        note["live_winner"] = self.replay
-        note["poll_probe"] = "state" if self.probes else ""
-        note["projected_probes"] = self.probes
-        note["features"].append("projected_parent_checks")
-        return text, note
+        return text, replace(requirements, poll_probe="state" if self.probes else "")
 
 
 def lower(machine_layout):

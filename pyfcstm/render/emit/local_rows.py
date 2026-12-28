@@ -3,26 +3,15 @@
 from collections import defaultdict
 
 from pyfcstm.dsl import EXIT_STATE
-from pyfcstm.model.model import IfBlock, Operation
 from pyfcstm.render.c_kernel import _resolve, iter_action_items
 from pyfcstm.render.c_runtime import render_c_action_body
 from pyfcstm.utils import to_c_identifier
 
 from .bounded import helpers
-from .classify import FIELD
+from .classify import FIELD, touched
 from .indexed import guard_body
-from .layout import Unsupported, require
+from .layout import Requirements, Unsupported, require
 from .uniform import RegionRows, factor
-
-
-def touched(ops):
-    for op in ops:
-        if isinstance(op, IfBlock):
-            for branch in op.branches:
-                yield from touched(branch.statements)
-        else:
-            require(isinstance(op, Operation), "unrecognized exit action")
-            yield op.var_name
 
 
 def undo(rows, s, t):
@@ -37,7 +26,6 @@ def undo(rows, s, t):
     require(len(fields) <= 16, "local exit record")
     load = []
     restore = []
-    rows.peak_undo = max(rows.peak_undo, len(fields))
     for i, field in enumerate(fields):
         kind = "@M@Int" if persistent[field].type == "int" else "double"
         dest = "fcx->ctx.vars." + to_c_identifier(field)
@@ -58,7 +46,6 @@ class BranchRows:
         self.guarded = False
         self.gates = {}
         self.modes = None
-        self.peak_undo = 0
         require(
             4
             <= len(machine_layout.plan.regions)
@@ -141,7 +128,7 @@ class BranchRows:
         self.run(d, s, "during")
         self.run(d, parent, "aspect_after")
 
-    def test(self, t):
+    def test(self, t, *, handoff=False):
         tests = []
         if t.event is not None:
             tests.append(
@@ -149,7 +136,7 @@ class BranchRows:
             )
         if t.guard is not None:
             tests.append(self.vars(guard_body(self.l, t.guard)))
-        if t.to_state in self.gates:
+        if handoff and t.to_state in self.gates:
             tests.append(self.vars(self.gates[t.to_state][0]))
         return " && ".join("(" + expr + ")" for expr in tests) or "1"
 
@@ -186,7 +173,7 @@ class BranchRows:
         self.run(d + 1, s, "exit")
         self.block(d + 1, t.effects)
         for more in self.owner.transitions_from:
-            self.put(d + 1, "if (" + self.test(more) + ") {")
+            self.put(d + 1, "if (" + self.test(more, handoff=True) + ") {")
             self.main_move(d + 2, self.owner, more)
             self.put(d + 1, "}")
         for line in restore:
@@ -337,23 +324,13 @@ class BranchRows:
         share = len(machine_layout.plan.regions) > 16 or scan is not None
         body, count = factor(regions, machine_layout, share=share, scan=scan)
         require(len(body) < 350000 and count, "no useful repeated branches")
-        features = ["specialized_transition_rows"]
-        if self.done:
-            features.append("last_exit_undo")
-        if self.guarded:
-            features.append("entry_undo")
         code = helpers(machine_layout, False, False) + body
-        details = dict(
-            features=features,
+        requirements = Requirements(
             poll_probe="parent" if self.parent_probe else "",
             snapshot=self.guarded,
-            slots=0,
             single_scope=True,
-            factored=count,
-            undo_fields=self.peak_undo,
-            direct_chars=len(body),
+            share_actions=bool(regions.scan),
         )
         if regions.scan:
             code = regions.scan.helper() + code
-            details["region_scan"] = regions.scan.metadata()
-        return machine_layout.fill(code), details
+        return machine_layout.fill(code), requirements

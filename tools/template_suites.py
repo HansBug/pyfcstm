@@ -57,7 +57,7 @@ PathRule = Tuple[Tuple[str, ...], Tuple[str, ...], str]
 
 _PATH_RULES = (  # type: Tuple[PathRule, ...]
     (("templates/python/**",), ("python",), "path:{path}"),
-    (("templates/c/components/**",), ("c", "c_poll", "cpp", "cpp_poll"), "path:{path}"),
+    (("templates/c/components/**", "templates/pyfcstm-links.json"), ("c", "c_poll", "cpp", "cpp_poll"), "path:{path}"),
     (("templates/c/**",), ("c", "cpp"), "path:{path}"),
     (("templates/c_poll/**",), ("c_poll", "cpp_poll"), "path:{path}"),
     (("templates/cpp/**",), ("cpp",), "path:{path}"),
@@ -861,6 +861,7 @@ def _run_self_check_cases() -> None:
         ("pyfcstm/render/emit/layout.py", dynamic),
         ("pyfcstm/render/emit/python_plan.py", dynamic),
         ("templates/c/components/storage.j2", c_family),
+        ("templates/pyfcstm-links.json", c_family),
         ("pyfcstm/render/c_runtime.py", c_family),
         ("pyfcstm/render/c_kernel_engine.py", c_family),
         ("test/simulate/compiled/test_cycle.py", ["c"]),

@@ -5,13 +5,13 @@ Only ``Unsupported`` declines a candidate. A programming error in an emitter
 must propagate to the caller, including when rendering just the header.
 """
 
-from dataclasses import dataclass
-from typing import Optional, Tuple
+from dataclasses import dataclass, replace
+from typing import Tuple
 
-from .bank_steps import BankSteps
 from .bounded import dynamic
+from .classify import can_inline
 from .event_plan import ranked_source, tune_events
-from .layout import Unsupported
+from .layout import Requirements, Unsupported
 from .transaction import transaction
 
 
@@ -23,8 +23,7 @@ class Selection:
     rejected: Tuple[Tuple[str, str], ...]
     events: str
     engine: str
-    requirements: dict
-    bank: Optional[BankSteps] = None
+    requirements: Requirements
 
     @property
     def checked(self):
@@ -93,13 +92,15 @@ def choose(layout, poll, compact):
     from .transaction import plan_search
 
     rejected = []
+    inline = can_inline(layout)
     try:
+        if not inline:
+            raise Unsupported("block-local action binding")
         event_code, engine, facts = lower(layout, poll)
     except Unsupported as error:
         # The indexed emitter needs one bounded input or event domain.
         rejected.append(("indexed rows", str(error)))
     else:
-        facts["indexed"] = True
         return Selection("indexed rows", (), event_code, engine, facts)
 
     ranking = ranked_source(layout)
@@ -109,10 +110,10 @@ def choose(layout, poll, compact):
         if layout.plan.regions
         else _sequential_candidates(layout, poll, ranking)
     )
-    for name, emit in candidates:
+    for name, emit in candidates if inline else ():
         try:
             engine, facts = emit(layout, poll)
-            if facts.get("runtime_steps") and events != "singleton-or-bitset":
+            if facts.runtime_steps and events != "singleton-or-bitset":
                 raise Unsupported("counted packet required for step metering")
         except Unsupported as error:
             # A failed topology, effect, callback or size proof needs another engine.
@@ -129,14 +130,8 @@ def choose(layout, poll, compact):
             # Cyclic, deep or observably fallible continuations require checks.
             rejected.append((name, str(error)))
             name = "checked"
-            plan, features = transaction(layout, poll, priority)
-            plan = plan_search(plan, layout, features)
+            plan = plan_search(transaction(layout, poll, priority), layout)
             engine = layout.fill(plan.emit())
-            facts = dict(
-                features=features,
-                checked_reason=str(error),
-                track_region_stack=bool(plan.advance_window),
-            )
-    facts.update(events=events, compact=False)
-    bank = facts.pop("bank", None)
-    return Selection(name, tuple(rejected), event_code, engine, facts, bank)
+            facts = Requirements(track_region_stack=bool(plan.advance_window))
+    facts = replace(facts, event_mode=events)
+    return Selection(name, tuple(rejected), event_code, engine, facts)

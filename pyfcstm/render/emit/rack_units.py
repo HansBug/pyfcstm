@@ -18,7 +18,7 @@ class OrderedSubtrees(BranchGraph):
         self.l = machine_layout
         self.poll = poll
         self.out = []
-        self.count = self.projection = 0
+        self.count = 0
         self.wait = self.conditional = False
         self.join = None
         self.max_steps = 8
@@ -164,12 +164,8 @@ class OrderedSubtrees(BranchGraph):
                 )
                 groups.append((i, row, row, key))
             packed = interleave(groups, self.l)
-        self.packed = len(rows) if packed else 0
         self.emit(0, packed or "\n".join(rows))
 
 
 def lower(machine_layout, poll):
-    graph = OrderedSubtrees(machine_layout, poll)
-    result, stats = graph.compile()
-    stats["fixed_owners"] = len(graph.links)
-    return result, stats
+    return OrderedSubtrees(machine_layout, poll).compile()

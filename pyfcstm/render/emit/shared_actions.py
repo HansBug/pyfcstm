@@ -67,12 +67,13 @@ def action_shapes(layout, values, functions):
     return shapes
 
 
-def shrink_actions(text, layout, note, columns, functions):
+def shrink_actions(text, layout, columns, functions):
     from .rom_tables import ATTR, stages
 
     p, t = layout.values["P"], layout.values["T"]
     # Dispatch is local to one column. Split only low-entropy columns with many
     # repeated actions, leave unique actions and indirect contexts unchanged.
+    changed = False
     for symbol, values in columns:
         shapes = action_shapes(layout, values, functions)
         if shapes is None:
@@ -159,8 +160,8 @@ def shrink_actions(text, layout, note, columns, functions):
             code.append("    }")
         code.extend(["    default: return -1;", "    }", "}"])
         text = new.replace("@ACTION_COLUMN@", "\n".join(code) + "\n")
-        note.setdefault("action_columns", {})[symbol] = [len(values), len(groups)]
-    if "action_columns" in note:
+        changed = True
+    if changed:
         text = re.sub(
             r"(?m)^static int (" + p + r"effect_\d+\()", ATTR + r"int \1", text
         )
@@ -261,7 +262,7 @@ class ActionGroups:
     ranks: Tuple[int, ...]
 
 
-def group_actions(machine_layout, note, values, defs):
+def group_actions(machine_layout, preflight, values, defs):
     """Accept at most six equivalent, integral action shapes in one column."""
     if (
         len(values) < 40
@@ -283,7 +284,7 @@ def group_actions(machine_layout, note, values, defs):
         return None
     if (
         "PYFCSTM_EXPRESSION_ERROR" in "".join(x[0] for x in tests.values())
-        and "preflight" not in note
+        and not preflight
     ):
         return None
     patterns = defaultdict(list)
@@ -387,14 +388,14 @@ def emit_actions(machine_layout, fname, groups, encoding=None):
     return "\n".join(common) + "\n"
 
 
-def shared(text, machine_layout, note, items, defs):
+def shared(text, machine_layout, preflight, items, defs):
     p = machine_layout.values["P"]
     ty = machine_layout.values["T"]
     for symbol, values in items:
         decl, expr = stages(symbol, values, ty + "ActionFn")
         if text.count(decl) != 1:
             continue
-        groups = group_actions(machine_layout, note, values, defs)
+        groups = group_actions(machine_layout, preflight, values, defs)
         if groups is None:
             continue
         reads = re.escape(expr).replace(re.escape("{}"), r"(\w+)")
@@ -409,8 +410,4 @@ def shared(text, machine_layout, note, items, defs):
         text = candidate.replace(
             "@COMBINED@", emit_actions(machine_layout, fname, groups)
         )
-        note.setdefault("shared_actions", {})[symbol] = [
-            len(values),
-            len(groups.patterns),
-        ]
     return text

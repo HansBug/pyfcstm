@@ -13,12 +13,6 @@ BranchRows
     :members: __init__,accept,put,vars,block,run,during,test,main_move,trial,row,compile,emit
 
 
-touched
------------------------------------------------------
-
-.. autofunction:: touched
-
-
 undo
 -----------------------------------------------------
 

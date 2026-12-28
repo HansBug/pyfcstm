@@ -23,11 +23,11 @@ class UnmappedColumn(ValueError):
 class Catalog(kernel._Emitter):
     """Produce declarations from typed rows. Actions stay separate from dispatch and public methods."""
 
-    def __init__(self, layout, lower, meta):
+    def __init__(self, layout, lower, requirements):
         super().__init__(layout.plan, layout.cls, layout.macro)
         self.layout = layout
         self.lower = lower
-        self.meta = meta
+        self.requirements = requirements
         self.actions = {}
         self.fields = {}
         self.columns = {}
@@ -46,6 +46,13 @@ class Catalog(kernel._Emitter):
             )
             block = ATTR + self.lower(block[7:])
             if match:
+                # A static expression error can remove the only read of a
+                # local. Its earlier assignment must still be evaluated.
+                block = re.sub(
+                    r"(?m)^( +)((?:double|PYFCSTM_GENERATED_INT64) \w+;)$",
+                    r"\1PYFCSTM_GENERATED_UNUSED \2",
+                    block,
+                )
                 self.actions[match[1]] = block[block.index("{\n") + 2 : -2]
         if block.startswith("static const "):
             block = ATTR + block[7:]
@@ -346,13 +353,13 @@ class Catalog(kernel._Emitter):
 
     def bank_encoding(self, bank):
         """Bind the effect, target and action row together only for a complete loop."""
-        if bank.flat:
-            self.meta["flat_event_steps"] = True
-        symbol, values = self.action_rows["effects"]
+        _, values = self.action_rows["effects"]
         if action_shapes(self.layout, values, self.actions) is not None:
             # Prefer the smaller direct dispatch for simple stores and hooks.
             return None
-        groups = group_actions(self.layout, self.meta, values, self.actions)
+        groups = group_actions(
+            self.layout, self.requirements.preflight, values, self.actions
+        )
         if groups is None:
             return None
         encoding = bank.columns.encode(self.targets, groups.kinds, groups.ranks)
@@ -363,19 +370,10 @@ class Catalog(kernel._Emitter):
         )
         del self.columns["targets"]
         del self.action_rows["effects"]
-        self.meta.setdefault("shared_actions", {})[symbol] = [
-            len(values),
-            len(groups.patterns),
-        ]
-        self.meta["encoded_edges"] = dict(
-            transitions=len(self.targets),
-            verified_calls=sum(map(len, bank.columns.rows)),
-            kind_bits=encoding.kind_bits,
-            target_bits=encoding.target_bits,
-        )
         return encoding
 
-    def dispatch(self, engine, bank=None):
+    def dispatch(self, engine):
+        bank = self.requirements.bank
         if bank is not None:
             engine = bank.emit(
                 self.layout, self.fields["effects"], self.bank_encoding(bank)
@@ -384,16 +382,13 @@ class Catalog(kernel._Emitter):
         # public API or file is re-parsed to discover the transition records.
         block = "".join(self.columns.values()) + self.accessors(self.lower(engine))
         block = shrink_actions(
-            block, self.layout, self.meta, self.action_rows.values(), self.actions
+            block, self.layout, self.action_rows.values(), self.actions
         )
-        traits = self.meta.get("features", ())
-        if any(x.startswith("regional_") for x in traits) or self.meta.get(
-            "region_scan"
-        ):
+        if self.requirements.share_actions:
             block = shared(
                 block,
                 self.layout,
-                self.meta,
+                self.requirements.preflight,
                 self.action_rows.values(),
                 self.actions,
             )
@@ -405,5 +400,5 @@ def use_columns(machine_layout, requirements):
     return (
         len(machine_layout.ordered) > 0
         and len(machine_layout.states) + len(machine_layout.plan.regions) <= 32760
-        and not requirements.get("transition_rows")
+        and not requirements.transition_rows
     )

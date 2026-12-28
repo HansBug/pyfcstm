@@ -113,16 +113,16 @@ class StoragePlan:
     private_bytes: Optional[int] = None
 
 
-def plan_storage(machine_layout, note, poll, active, words, buffer):
+def plan_storage(machine_layout, requirements, poll, active, words, buffer, *, compact):
     """Keep the complete search state when a bound cannot be proved."""
     plan = machine_layout.plan
-    slots = note.get("slots", 0)
-    if not note["compact"]:
+    slots = requirements.slots
+    if not compact:
         return StoragePlan(slots)
     flags = tuple(key for key in _FLAGS if key not in _SEARCH_FLAGS)
-    snapshot = bool(note.get("snapshot"))
-    exit_workspace = bool(note.get("exit_workspace"))
-    short = note.get("single_scope", False) or not machine_layout.aspects
+    snapshot = requirements.snapshot
+    exit_workspace = requirements.exit_workspace
+    short = requirements.single_scope or not machine_layout.aspects
     scopes = 1 if short else len(plan.states) + len(plan.regions)
     if short and any(
         x in active for x in ("c->before_done[scope]", "c->after_pending[scope]")

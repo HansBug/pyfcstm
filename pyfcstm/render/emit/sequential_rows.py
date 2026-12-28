@@ -18,7 +18,7 @@ from .bounded import helpers
 from .classify import ASSIGN, FIELD, can_raise
 from .entry_key import Index, Partition, find, iterator
 from .indexed import guard_body
-from .layout import require
+from .layout import Requirements, require
 from .row_pack import column, normalize, packed_body, partition
 from .uniform import VALID
 
@@ -95,8 +95,6 @@ class Rows:
         self.attempts = 0
         self.folded = 0
         self.current = None
-        self.undo_max = 0
-        self.undo_count = 0
         for s, stage, fn in iter_action_items(machine_layout.model):
             require(
                 stage in ("enter", "exit", "during")
@@ -221,16 +219,13 @@ class Rows:
             if fields and commits(target, entering and not target.is_pseudo):
                 fields = []
             self.live += len(fields)
-            self.undo_count += 1
             if self.live > 12 and entering and hasattr(self, "batches"):
                 from .deferred_rows import attempt
 
                 self.live -= len(fields)
-                self.undo_count -= 1
                 attempt(self, d + 1, target, blocks)
                 self.emit(d, "}")
                 return
-            self.undo_max = max(self.live, self.undo_max)
             require(self.live <= 12, "undo budget")
             for j, name in enumerate(fields):
                 self.emit(
@@ -377,28 +372,9 @@ class Rows:
     (void)machine;
 """ % (original, len(machine_layout.states))
         code = header + body + "\n}\n"
-        features = ["ordered_transition_rows"]
-        if self.undo_count:
-            features.append("field_undo")
-        if self.arms:
-            features.append("candidate_columns")
-        if self.index:
-            features.append("entry_precondition")
         from .deferred_rows import functions
 
         code = functions(self) + code
-        if self.deferred:
-            features.append("deferred_undo")
         return machine_layout.fill(
             helpers(machine_layout, self.replay, False) + code
-        ), dict(
-            deferred=self.deferred,
-            features=features,
-            snapshot=False,
-            slots=0,
-            undo_fields=self.undo_max,
-            transactions=self.undo_count,
-            packed_sources=self.folded,
-            packed_edges=self.arms,
-            direct_chars=len(code),
-        )
+        ), Requirements()

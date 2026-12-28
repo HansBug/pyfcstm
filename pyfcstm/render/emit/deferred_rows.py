@@ -71,8 +71,6 @@ def attempt(row, d, target, blocks):
         "entry guard depends on a large record",
     )
     undo = []
-    row.undo_count += 1
-    row.undo_max = max(row.undo_max, row.live + len(fields))
     for j, name in enumerate(fields):
         row.emit(d, f"{row.types[name]} keep_{d}_{j} = fcx->ctx.vars.{name};")
         undo.append(f"fcx->ctx.vars.{name} = keep_{d}_{j};")

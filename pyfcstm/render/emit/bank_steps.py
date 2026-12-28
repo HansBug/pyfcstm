@@ -9,6 +9,7 @@ from pyfcstm.render.c_kernel import _fill, iter_action_items
 from pyfcstm.render.c_kernel_engine import (
     _ENTER_STATE,
     _EXECUTION_STEPS,
+    _REGION_GUARDS,
     _bounded_helpers,
 )
 
@@ -155,7 +156,12 @@ class BankSteps:
             effect = f"@P@combined_effects(m,c,edge >> {encoding.target_bits})"
         steps = _FLAT if self.flat else _EXECUTION_STEPS
         code = steps.substitute(
-            parameter=parameter, lookup=lookup, target=target, effect=effect, observe=""
+            parameter=parameter,
+            lookup=lookup,
+            target=target,
+            effect=effect,
+            observe="",
+            **_REGION_GUARDS,
         )
         helpers = _bounded_helpers(NO_ASPECTS + "\n\n", False, _ENTER_STATE + code)
         return layout.fill(self.scan + helpers + self.columns.bind(self.body, encoding))

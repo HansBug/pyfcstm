@@ -24,6 +24,18 @@ may\_fail
 .. autofunction:: may_fail
 
 
+touched
+-----------------------------------------------------
+
+.. autofunction:: touched
+
+
+can\_inline
+-----------------------------------------------------
+
+.. autofunction:: can_inline
+
+
 can\_raise
 -----------------------------------------------------
 

@@ -11,7 +11,7 @@ from pyfcstm.utils import to_c_identifier
 from .bounded import helpers
 from .classify import can_raise
 from .indexed import LITERAL
-from .layout import Unsupported, require
+from .layout import Requirements, Unsupported, require
 from .ordered import CANDIDATES
 from .sequential_rows import Rows
 from .uniform import MEMBER, normal, portable
@@ -240,16 +240,7 @@ def dynamic(f):
         .replace("@SELECT@", select)
         .replace("@WAIT@", WAIT if f.nonflat else "")
     )
-    return f.l.fill(code), dict(
-        slots=int(f.trial),
-        snapshot=False,
-        transition_rows=True,
-        features=[
-            "ordered_forest",
-            "local_exit_probe" if f.trial else "immediate_commit",
-        ],
-        shared_work=f.work,
-    )
+    return f.l.fill(code), Requirements(slots=int(f.trial), transition_rows=True)
 
 
 class RegionTraversal:
@@ -266,7 +257,6 @@ class RegionTraversal:
             if not folded:
                 self.emit(0, "\n".join(x[1] for x in rows))
             else:
-                self.folded += len(rows)
                 self.emit(0, folded)
         self.chunks = []
 
@@ -329,12 +319,9 @@ class Local(Rows):
         self.l = machine_layout = f.l
         self.out = []
         self.chunks = []
-        self.folded = 0
         self.arms = 0
         self.index = None
         self.live = 0
-        self.undo_max = 0
-        self.undo_count = 0
         self.attempts = 0
         self.cache = {}
         self.ops = defaultdict(list)
@@ -415,15 +402,4 @@ class Local(Rows):
         self.emit(0, "}")
         body = "\n".join(self.out)
         require(len(body) < 360000, "forest row size")
-        features = ["ordered_forest", "specialized_transition_rows"]
-        if self.undo_count:
-            features.append("local_undo")
-        return self.l.fill(helpers(self.l, False, False) + body), dict(
-            slots=0,
-            snapshot=False,
-            features=features,
-            factored=self.folded,
-            direct_chars=len(body),
-            shared_work=self.f.work,
-            undo_fields=self.undo_max,
-        )
+        return self.l.fill(helpers(self.l, False, False) + body), Requirements()

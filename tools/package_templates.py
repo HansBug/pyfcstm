@@ -11,23 +11,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import zipfile
 
 
-# These files intentionally reuse another repository template by symlink;
-# packaging must archive the target payload so built-in template zips stay
-# self-contained and renderers never need to understand repository symlinks.
-_REUSED_TEMPLATE_TARGETS = {
-    **{
-        (target, "components/" + file): "../../c/components/" + file
-        for target in ("c_poll", "cpp", "cpp_poll")
-        for file in ("diagnostics.c.j2", "model.c.j2", "storage.j2")
-    },
-    ("cpp", "machine.c.j2"): "../c/machine.c.j2",
-    ("cpp", "machine.h.j2"): "../c/machine.h.j2",
-    ("cpp_poll", "machine.c.j2"): "../c_poll/machine.c.j2",
-    ("cpp_poll", "machine.h.j2"): "../c_poll/machine.h.j2",
-}
+if not __package__:  # Direct invocation as python tools/package_templates.py
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from pyfcstm.template import _source_links  # noqa: E402
 
 
 def _iter_template_dirs(source_dir):
@@ -58,23 +49,19 @@ def _load_template_metadata(template_dir, name):
     return metadata
 
 
-def _normalized_archive_path(path):
-    return path.replace(os.sep, "/")
-
-
-def _reused_template_target(source_dir, root_name, rel_file):
-    target = _REUSED_TEMPLATE_TARGETS.get(
-        (root_name, _normalized_archive_path(rel_file))
-    )
+def _resolve_archive_source(source_dir, src_file, root_name, rel_file, links=None):
+    if links is None:
+        links = _source_links(source_dir)
+    target = links.get(rel_file.replace(os.sep, "/"))
+    # Keep the original packaging contract for pre-manifest C++ checkouts.
+    # The renderer itself must leave arbitrary path-like text alone.
+    if not links and rel_file in ("machine.c.j2", "machine.h.j2"):
+        peer = {"cpp": "c", "cpp_poll": "c_poll"}.get(root_name)
+        if peer:
+            target = os.path.join(source_dir, "..", peer, rel_file)
     if target is None:
-        return None
-    return os.path.abspath(os.path.join(source_dir, os.path.dirname(rel_file), target))
-
-
-def _resolve_archive_source(source_dir, src_file, root_name, rel_file):
-    target_file = _reused_template_target(source_dir, root_name, rel_file)
-    if target_file is None:
         return src_file
+    target_file = os.path.abspath(target)
 
     if not os.path.isfile(target_file):
         raise FileNotFoundError(
@@ -85,9 +72,11 @@ def _resolve_archive_source(source_dir, src_file, root_name, rel_file):
             )
         )
 
-    expected_stub = _REUSED_TEMPLATE_TARGETS[
-        (root_name, _normalized_archive_path(rel_file))
-    ].encode("utf-8")
+    expected_stub = (
+        os.path.relpath(target_file, os.path.dirname(src_file))
+        .replace(os.sep, "/")
+        .encode("utf-8")
+    )
 
     if os.path.islink(src_file):
         # os.path.realpath does not resolve repository symlinks reliably on all
@@ -132,6 +121,7 @@ def _resolve_archive_source(source_dir, src_file, root_name, rel_file):
 
 def _package_one_template(source_dir, output_file, root_name):
     archived_files = []
+    links = _source_links(source_dir)
     with zipfile.ZipFile(output_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for root, dirs, files in os.walk(source_dir):
             dirs[:] = [item for item in dirs if item != "__pycache__"]
@@ -144,6 +134,7 @@ def _package_one_template(source_dir, output_file, root_name):
                     src_file,
                     root_name,
                     rel_file,
+                    links,
                 )
                 zf.write(archive_src_file, arcname)
                 archived_files.append((archive_src_file, arcname))

@@ -144,18 +144,14 @@ _UNMOUNTED = """#if !defined(PYFCSTM_OBSERVE_TRANSITION)
 
 def specialize(layout, *, stable_dispatch):
     plan = _EnginePlan()
-    note = []
     if not layout.aspects:
         plan = replace(plan, aspects=NO_ASPECTS + "\n\n", clear_ledger="")
-        note.append("empty_aspects")
     if max(layout.plan.main_depth, layout.plan.region_depth + 1) <= 64:
         plan = replace(plan, direct=DIRECT)
-        note.append("direct")
     if layout.plan.hooks:
         plan = replace(plan, unmounted=_UNMOUNTED)
-        note.append("unmounted_hooks")
     if not stable_dispatch:
-        return plan, note
+        return plan
     simple = all(s.is_stoppable or s is layout.root for s in layout.states)
     # With abstract handlers, no trial context can be committed silently if callbacks
     # might run during a continuation. Flat direct edges need no such commit.
@@ -166,13 +162,11 @@ def specialize(layout, *, stable_dispatch):
         ):
             call = "return @MM@_K_O_ERR; /* unreachable: no continuation target */"
         elif layout.plan.hooks:
-            return plan, note
+            return plan
         else:
             call = """ok = @P@try_branch(m, tid);
                     if (ok == @MM@_K_B_ERR) return @MM@_K_O_ERR;
                     if (ok == @MM@_K_B_FALSE) continue;"""
             plan = replace(plan, helpers=TRIAL)
-            note.append("trial_commit")
         plan = replace(plan, before_initial=LEAF.replace("@TRIAL_CALL@", call))
-        note.append("stable_dispatch")
-    return plan, note
+    return plan

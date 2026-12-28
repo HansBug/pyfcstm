@@ -1,7 +1,7 @@
 {%- set polling = false -%}
-{%- set plan = plan_native(model, compact_storage, polling, embed_dsl_source) -%}
 {%- set M = machine_class_name(model) -%}
 {%- set MM = machine_macro_name(model) -%}
+{%- set plan = plan_native(model, compact_storage, polling, embed_dsl_source, M, MM) -%}
 {%- set event_list = event_paths(model) -%}
 
 /*

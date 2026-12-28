@@ -89,6 +89,7 @@ from .statement import (
 from .func import process_item_to_object
 from ..dsl import node as dsl_nodes
 from ..model import StateMachine
+from ..template import _checkout_links
 from ..utils import auto_decode
 
 
@@ -210,7 +211,16 @@ class StateMachineCodeRenderer:
         self.config_file = os.path.join(self.template_dir, config_file)
 
         self.env = create_env()
+        # Ignore rules select outputs. Includes and imports use the whole project.
         self.env.loader = jinja2.FileSystemLoader(self.template_dir)
+        self._links = _checkout_links(self.template_dir)
+        if self._links:
+            aliases = {
+                name: auto_decode(path.read_bytes()) for name, path in self._links.items()
+            }
+            self.env.loader = jinja2.ChoiceLoader(
+                [jinja2.DictLoader(aliases), self.env.loader]
+            )
         self._ignore_patterns = [".git"]
         self._prepare_for_configs()
 
@@ -445,6 +455,8 @@ class StateMachineCodeRenderer:
                 sep=sep,
             )
 
+        # Let environment-aware helpers compile the same statement formats.
+        self.env.extend(_pyfcstm_stmt_styles=d_stmt_templates)
         self.env.globals["stmt_render"] = _fn_stmt_render
         self.env.filters["stmt_render"] = _fn_stmt_render
         self.env.globals["stmts_render"] = _fn_stmts_render
@@ -685,6 +697,7 @@ class StateMachineCodeRenderer:
                 if self._path_spec.match_file(rel_file):
                     continue
                 if ext == ".j2":
+                    current_file = self._links.get(rel_file.replace(os.sep, "/"), current_file)
                     rel_file = os.path.splitext(rel_file)[0]
                     self._file_mappings[rel_file] = partial(
                         self.render_one_file,

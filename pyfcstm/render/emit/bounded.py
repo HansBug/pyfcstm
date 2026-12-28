@@ -13,7 +13,7 @@ from pyfcstm.utils import to_c_identifier
 from .arrays import table_integer
 from .classify import can_raise, region_owner
 from .entry_key import Index, find
-from .layout import Unsupported
+from .layout import Requirements, Unsupported
 from .speculative import NO_ASPECTS, STATE_CANDIDATES
 from .transaction import region_function, stable_function
 
@@ -109,7 +109,7 @@ class TrialPlan:
         return assignment + "\n" + " " * indent + "return @MM@_K_B_TRUE;"
 
 
-def plan_trial(machine_layout, slots, polling, features):
+def plan_trial(machine_layout, slots, polling):
     """Only a single silent continuation permits selective checkpointing."""
     if slots != 1 or polling:
         if machine_layout.plan.hooks:
@@ -120,12 +120,10 @@ def plan_trial(machine_layout, slots, polling, features):
         history = machine_layout.max_work + 2
         if history > 32:
             raise Unsupported("large hook history")
-        features.append("replay_accepted_hooks")
     count = len(machine_layout.plan.var_names)
     if count >= 16 and not machine_layout.aspects:
         copied, stored = access_sets(machine_layout)
         if len(copied) <= 32 and len(copied) * 3 <= count:
-            features.append("selective_checkpoint")
             common = ("main", "ended")
             return TrialPlan(
                 common + tuple("vars." + key for key in copied),
@@ -395,9 +393,7 @@ def dynamic(machine_layout, poll, ranking, budget):
     return 1;
 }"""
         )
-        return machine_layout.fill(code), dict(
-            slots=0, snapshot=False, transition_rows=True, features=["flat_region_pass"]
-        )
+        return machine_layout.fill(code), Requirements(transition_rows=True)
     polling = bool(poll and machine_layout.plan.events)
     eager = fallible or polling
     slots = peak_slots(machine_layout, eager)
@@ -411,11 +407,9 @@ def dynamic(machine_layout, poll, ranking, budget):
         raise Unsupported("hooks need silent pass")
     snapshot = fallible or root_writes
     code = helpers(machine_layout, True, True) + STATE_CANDIDATES
-    features = ["lazy_checkpoint", "acyclic_search"]
     if slots:
-        trial = plan_trial(machine_layout, slots, polling, features)
+        trial = plan_trial(machine_layout, slots, polling)
         code += _trial_body(trial, slots, eager)
-        features.append("eager_probes" if eager else "ordered_trials")
 
     def on_attempt(init):
         return (
@@ -430,11 +424,7 @@ def dynamic(machine_layout, poll, ranking, budget):
     )
     if stable is None:
         stable = _STABLE.substitute(loop=_stable_loop(key, on_attempt("0")))
-        features.append("table")
-        if key:
-            features.append("entry_precondition")
     else:
-        features.append("static_guard_references")
         assert not trial or slots
     code += stable + "\n" + START.replace("@TRIAL_CALL@", on_attempt("initial")) + "\n"
     lines = [
@@ -471,10 +461,8 @@ def dynamic(machine_layout, poll, ranking, budget):
         "    return 1;",
         "}",
     ]
-    return machine_layout.fill(code + "\n".join(lines)), dict(
+    return machine_layout.fill(code + "\n".join(lines)), Requirements(
         slots=slots,
         snapshot=snapshot,
-        features=features,
-        fallible=fallible,
         transition_rows=True,
     )

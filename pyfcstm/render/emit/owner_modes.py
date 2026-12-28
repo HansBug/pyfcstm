@@ -8,7 +8,7 @@ from .bounded import helpers
 from .classify import FIELD, can_raise
 from .forest import RegionTraversal, unconditional
 from .indexed import LITERAL, guard_body
-from .layout import require
+from .layout import Requirements, require
 from .ordered import flat_cycle
 from .uniform import MEMBER, normal
 
@@ -104,11 +104,8 @@ def trial(machine_layout, owner, done):
     code = helpers(machine_layout, True, True) + flat_cycle(
         machine_layout.ids[owner.path], done, guarded_entry=(ENTRY, DYNAMIC)
     )
-    return machine_layout.fill(code), dict(
-        snapshot=True,
-        slots=int(done),
-        transition_rows=True,
-        features=["guarded_regions", "pending_checkpoint"],
+    return machine_layout.fill(code), Requirements(
+        snapshot=True, slots=int(done), transition_rows=True
     )
 
 
@@ -190,11 +187,8 @@ def transaction(modes):
     code = helpers(machine_layout, True, True) + flat_cycle(
         None, modes.done, gates=bool(modes.gates)
     )
-    return machine_layout.fill(code), dict(
-        features=["active_group", "owner_probe"],
-        slots=int(modes.done),
-        snapshot=False,
-        transition_rows=True,
+    return machine_layout.fill(code), Requirements(
+        slots=int(modes.done), transition_rows=True
     )
 
 
@@ -287,7 +281,6 @@ def compile_modes(rows):
     modes = rows.modes
     put = rows.put
     rows.chunks = []
-    rows.folded = 0
     put(
         0,
         """static int @P@run_cycle(@T@Priv *fcx)
@@ -369,15 +362,8 @@ def compile_modes(rows):
     put(0, "}")
     body = "\n".join(rows.output)
     require(len(body) < 360000, "multi-owner code budget")
-    features = ["active_group", "specialized_transition_rows"]
-    if modes.done:
-        features.append("last_exit_undo")
-    return machine_layout.fill(helpers(machine_layout, False, False) + body), dict(
-        features=features,
+    return machine_layout.fill(
+        helpers(machine_layout, False, False) + body
+    ), Requirements(
         poll_probe="parent" if rows.parent_probe else "",
-        slots=0,
-        snapshot=False,
-        factored=rows.folded,
-        undo_fields=rows.peak_undo,
-        direct_chars=len(body),
     )

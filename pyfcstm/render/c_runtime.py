@@ -822,7 +822,7 @@ def _render_expr(
             text = (
                 "fabs(%s)" % inner.text
                 if inner.value_type == "float"
-                else "llabs(%s)" % inner.text
+                else "_%s_abs_i64(%s)" % (names.machine_class_name, inner.text)
             )
         elif expr.func == "cbrt":
             # libm cbrt is not correctly rounded everywhere; the helper is the

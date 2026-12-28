@@ -90,12 +90,21 @@ static PYFCSTM_GENERATED_UNUSED @T@Number @P@number_power(@T@Number x, @T@Number
 }
 """
 
+_INTEGER_ABSOLUTE = """
+/* No-heap builds omit <stdlib.h>. Keep the argument at machine width and
+   negate in unsigned arithmetic to avoid signed overflow at INT64_MIN. */
+static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 @P@abs_i64(PYFCSTM_GENERATED_INT64 x)
+{
+    if (x >= 0) return x;
+    return (PYFCSTM_GENERATED_INT64)(0u - (PYFCSTM_GENERATED_UINT64)x);
+}
+"""
+
 _ABSOLUTE = """
 static PYFCSTM_GENERATED_UNUSED @T@Number @P@number_abs(@T@Number x)
 {
     if (!x.integral) return @P@number_float(fabs(x.real));
-    if (x.integer >= 0) return x;
-    return @P@number_int((PYFCSTM_GENERATED_INT64)(0u - (PYFCSTM_GENERATED_UINT64)x.integer));
+    return @P@number_int(@P@abs_i64(x.integer));
 }
 """
 
@@ -132,6 +141,8 @@ def numeric_helpers(layout, sections):
         return any(symbol in text for text in sections)
 
     parts = []
+    if called("abs_i64") or called("number_abs"):
+        parts.append(_INTEGER_ABSOLUTE)
     if called("shift_left"):
         parts.append(_SHIFT_LEFT)
     if called("shift_right"):

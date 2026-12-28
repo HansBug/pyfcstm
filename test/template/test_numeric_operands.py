@@ -554,3 +554,46 @@ int main(void) {
 """
     binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
     subprocess.run([str(binary)], check=True)
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "c_poll"])
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
+def test_no_heap_integer_absolute_value_stays_exact(tmp_path, target, compact):
+    source = """
+        input int sample;
+        output int magnitude = abs(-7);
+        output int above = 0;
+        state Meter {
+            [*] -> On;
+            state On { during {
+                magnitude = abs(sample);
+                if [abs(sample) > 9007199254740992.0] { above = above + 1; }
+            } }
+        }
+    """
+    output, _ = render_machine(tmp_path, target, source, compact_storage=compact)
+    program = r"""
+#include "machine.h"
+static MeterMachine m;
+static int step(MeterMachineInt sample) {
+    MeterMachineInputs in;
+    in.sample = sample;
+#ifdef POLLING
+    return MeterMachine_cycle_with_inputs(&m, &in);
+#else
+    return MeterMachine_cycle_with_inputs(&m, NULL, 0, &in);
+#endif
+}
+int main(void) {
+    const MeterMachineInt threshold = (MeterMachineInt)1 << 53;
+    if (!MeterMachine_init(&m) || MeterMachine_vars(&m)->magnitude != 7) return 1;
+    if (!step(-threshold - 1) || MeterMachine_vars(&m)->magnitude != threshold + 1) return 2;
+    if (!step(threshold) || MeterMachine_vars(&m)->magnitude != threshold) return 3;
+    if (!step(0) || MeterMachine_vars(&m)->magnitude != 0) return 4;
+    if (MeterMachine_vars(&m)->above != 1) return 5;
+    return 0;
+}
+"""
+    binary = build_consumer(output, program, ("POLLING",) if target == "c_poll" else ())
+    subprocess.run([str(binary)], check=True)

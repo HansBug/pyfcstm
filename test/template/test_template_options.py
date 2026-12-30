@@ -1,8 +1,10 @@
 """Exercise the storage and source-export options through complete public renders."""
 
 import runpy
+import shutil
 import subprocess
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 import yaml
@@ -48,6 +50,45 @@ def test_builtin_configuration_defaults(tmp_path, target):
     assert config["globals"]["embed_dsl_source"] is True
     if target != "python":
         assert config["globals"]["compact_storage"] is False
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ["c", "python"])
+@pytest.mark.parametrize("current_copy", ["checkout", "archive"])
+def test_legacy_project_loads_matching_components(tmp_path, monkeypatch, target, current_copy):
+    """Either a branch switch or a mounted directory can leave one old copy."""
+    sources = tmp_path / "templates"
+    current = Path(extract_template(target, str(sources)))
+    (sources / "pyfcstm-links.json").write_text("{}", encoding="utf-8")
+    package = tmp_path / "pyfcstm" / "template"
+    package.mkdir(parents=True)
+    if current_copy == "checkout":
+        with ZipFile(str(package / (target + ".zip")), "w") as archive:
+            archive.writestr(target + "/config.yaml", "{}")
+    else:
+        shutil.make_archive(str(package / target), "zip", str(sources), target)
+        (current / "components").rename(tmp_path / "unmounted")
+    monkeypatch.setattr("pyfcstm.template.__file__", str(package / "__init__.py"))
+
+    project = tmp_path / "external"
+    project.mkdir()
+    if target == "c":
+        helper = "pyfcstm.render.emit.native.NativePlan"
+        entry = """{% set p = plan(model, false, false, true, machine_class_name(model),
+                      machine_macro_name(model), render_c_reset_vars_body) %}
+{{ p.engine }}"""
+        expected = "run_cycle"
+    else:
+        helper = "pyfcstm.render.emit.python_plan.ModulePlan"
+        entry = "{{ plan(model, true).writeback([]) }}"
+        expected = "_execute_operation_block"
+    config = yaml.safe_load((current / "config.yaml").read_text(encoding="utf-8"))
+    config["globals"]["plan"] = {"type": "import", "from": helper}
+    (project / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    (project / "snippet.j2").write_text(entry, encoding="utf-8")
+    output = tmp_path / "out"
+    StateMachineCodeRenderer(str(project)).render(load_state_machine_from_text(_COUNTER), str(output))
+    assert expected in (output / "snippet").read_text(encoding="utf-8")
 
 
 @pytest.mark.unittest

@@ -1,0 +1,201 @@
+{% macro first_priority(M) -%}
+static int _{{ M }}_first_priority(unsigned long bits)
+{
+#if defined(__GNUC__) || defined(__clang__)
+    return __builtin_ctzl(bits);
+#else
+    int bit = 0;
+    while (!(bits & 1ul)) { bits >>= 1; ++bit; }
+    return bit;
+#endif
+}
+{% endmacro %}
+
+{% macro first_event(p, M, MM) -%}
+{% set check = 'largest |= id;' if p.power_of_two else 'if (id > largest) largest = id;' -%}
+static int _{{ M }}_normalize_events(
+    {{ M }} *machine, const {{ M }}EventId *event_ids, size_t event_count, _{{ M }}EventSet *out)
+{
+    size_t i;
+    int best = {{ MM }}_EVENT_COUNT;
+    if (event_ids == NULL && event_count != 0u) {
+        _{{ M }}_set_error(machine, "event_ids must be NULL when event_count is zero only.");
+        return {{ MM }}_FAILURE;
+    }
+    out->count = event_count;
+#if !defined(__OPTIMIZE_SIZE__) && !defined(__ARM_ARCH)
+    if (event_count >= 8u) {
+        unsigned int largest = 0u;
+        int even = best, odd = best;
+        size_t limit = event_count - event_count % 2u;
+        for (i = 0; i < limit; i += 2u) {
+            int a = event_ids[i], b = event_ids[i+1u];
+            unsigned int id = (unsigned int)a;
+            {{ check }}
+            id = (unsigned int)b;
+            {{ check }}
+            if (a < even) even = a;
+            if (b < odd) odd = b;
+        }
+        best = even < odd ? even : odd;
+        if (i < event_count) {
+            int value = event_ids[i];
+            unsigned int id = (unsigned int)value;
+            {{ check }}
+            if (value < best) best = value;
+        }
+        if (largest < (unsigned int){{ MM }}_EVENT_COUNT) {
+            out->ids[0] = best;
+            return {{ MM }}_SUCCESS;
+        }
+    }
+#endif
+    for (i = 0u; i < event_count; ++i) {
+        int id = event_ids[i];
+        if (!_{{ M }}_event_id_is_valid(id)) {
+            _{{ M }}_set_error(machine, "Invalid event id: %d", id);
+            return {{ MM }}_FAILURE;
+        }
+        if (id < best) best = id;
+    }
+    out->ids[0] = event_count ? best : -1;
+    return {{ MM }}_SUCCESS;
+}
+{% endmacro %}
+
+{# An event packet is always validated in input order. Select a lookup at generation time. #}
+{% macro priority(p, M) -%}
+{% if p.mode == 'rank-table' -%}
+static const int _{{ M }}_priority[] = { {{- p.ranks | join(', ') -}} };
+{% elif p.mode == 'rank-ranges' -%}
+static const unsigned short _{{ M }}_bounds[] = { {{- p.bounds | join(', ') -}} };
+static const unsigned short _{{ M }}_range[][3] = {
+{% for row in p.runs %}    { {{- row | join(',') -}} }{{ ',' if not loop.last }}
+{% endfor %}};
+{% elif p.mode in ('rank-index', 'priority-mask') and not p.linear -%}
+{% for row in p.ranks -%}
+static const short _{{ M }}_priority_{{ loop.index0 }}[] = { {{- row | join(', ') -}} };
+{% endfor -%}
+{% endif -%}
+{%- endmacro %}
+
+{% macro setup(p, M, MM) -%}
+{% if p.mode == 'word' -%}
+unsigned long bits = 0ul;
+{%- elif p.mode == 'singleton-or-bitset' -%}
+out->count = event_count;
+    if (event_count <= 1u) {
+        int id = event_count ? event_ids[0] : -1;
+        if (event_count && !_{{ M }}_event_id_is_valid(id)) {
+            _{{ M }}_set_error(machine, "Invalid event id: %d", id);
+            return {{ MM }}_FAILURE;
+        }
+        out->ids[0] = id;
+        return {{ MM }}_SUCCESS;
+    }
+    memset(out->bitset, 0, sizeof(out->bitset));
+{%- elif p.mode in ('rank-linear', 'rank-table') -%}
+int best = -1, selected = -1;
+{%- elif p.mode == 'rank-ranges' -%}
+int best = -1;
+    const _{{ M }}Priv *p = _{{ M }}_priv(machine);
+    int source = p->ctx.main.frames[p->ctx.main.size-1].state;
+{%- elif p.mode in ('rank-index', 'priority-mask') -%}
+int best = -1;
+    {% if p.sources %}_{{ M }}Priv *m = _{{ M }}_priv(machine);
+    const short *rank;
+    switch (m->ctx.main.frames[m->ctx.main.size - 1].state) {
+{% for sid, index in p.sources %}    case {{ sid }}: rank = _{{ M }}_priority_{{ index }}; break;
+{% endfor %}    default: rank = _{{ M }}_priority_0; break;
+    }
+{% endif %}{% if p.mode == 'priority-mask' %}    if (event_count > 1u) memset(out->bitset, 0, sizeof(out->bitset));{% endif %}
+{%- elif p.mode == 'validate-only' -%}
+(void)out;
+{%- endif %}
+{%- endmacro %}
+
+{% macro add(p, M, MM) -%}
+{% if p.mode == 'word' -%}
+bits |= 1ul << id;
+{%- elif p.mode == 'singleton-or-bitset' -%}
+out->bitset[(unsigned)id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL] |= 1ul << ((unsigned)id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
+{%- elif p.mode in ('rank-linear', 'rank-table') -%}
+{
+            int rank = {% if p.mode == 'rank-linear' %}id + {{ p.base }}{% else %}_{{ M }}_priority[id]{% endif %};
+            if (rank >= 0 && (best < 0 || rank < best)) { best = rank; selected = id; }
+        }
+{%- elif p.mode in ('rank-index', 'priority-mask') -%}
+{
+            int k = {% if p.linear %}id{% elif p.sources %}rank[id]{% else %}_{{ M }}_priority_0[id]{% endif %};
+            if (k < 0) continue;
+            if (best < 0 || k < best) best = k;
+{% if p.mode == 'priority-mask' %}            if (event_count > 1u) out->bitset[(unsigned)k / 32u] |= 1ul << ((unsigned)k % 32u);
+{% endif %}        }
+{%- elif p.mode == 'rank-ranges' -%}
+{
+            int lo = _{{ M }}_bounds[source], hi = _{{ M }}_bounds[source+1];
+            while (lo < hi) {
+                int mid = lo+(hi-lo)/2;
+                const unsigned short *r = _{{ M }}_range[mid];
+                if (id < r[0]) hi=mid;
+                else if (id > r[1]) lo=mid+1;
+                else {
+                    int k = r[2] + id - r[0];
+                    if (best<0 || k<best) best=k;
+                    break;
+                }
+            }
+        }
+{%- endif %}
+{%- endmacro %}
+
+{% macro commit(p) -%}
+{% if p.mode == 'word' -%}out->bitset[0] = bits;
+{%- elif p.mode in ('rank-linear', 'rank-table') -%}out->ids[0] = best; out->use_bitset = selected;
+{%- elif p.mode in ('rank-index', 'priority-mask') -%}out->count = event_count; out->ids[0] = best;
+{%- elif p.mode == 'rank-ranges' -%}out->ids[0] = best;
+{%- endif %}
+{%- endmacro %}
+
+{% macro membership(p, M, MM) -%}
+static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_active(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int event_id)
+{
+    (void)context;
+    if (event_id < 0) return 1;
+    {% if p.mode == 'word' %}return !!(p->events.bitset[0] & (1ul << event_id));
+    {%- elif p.mode == 'singleton-or-bitset' %}if (p->events.count <= 1u) return event_id == p->events.ids[0];
+    return !!(p->events.bitset[(unsigned)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL] &
+              (1ul << ((unsigned)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL)));
+    {%- else %}return p->events.use_bitset == event_id;
+    {%- endif %}
+}
+{%- endmacro %}
+
+{% macro normal(p, M, MM) -%}
+{{ priority(p, M) }}static int _{{ M }}_normalize_events(
+    {{ M }} *machine, const {{ M }}EventId *event_ids, size_t event_count, _{{ M }}EventSet *out)
+{
+    size_t i;
+    if (event_ids == NULL && event_count != 0u) {
+        _{{ M }}_set_error(machine, "event_ids must be NULL when event_count is zero only.");
+        return {{ MM }}_FAILURE;
+    }
+    {{ setup(p, M, MM) }}
+    for (i = 0u; i < event_count; ++i) {
+        int id = event_ids[i];
+        if (!_{{ M }}_event_id_is_valid(id)) {
+            _{{ M }}_set_error(machine, "Invalid event id: %d", id);
+            return {{ MM }}_FAILURE;
+        }
+        {{ add(p, M, MM) }}
+    }
+    {{ commit(p) }}
+    return {{ MM }}_SUCCESS;
+}
+
+{% if p.mode in ('word', 'singleton-or-bitset', 'rank-linear', 'rank-table') %}{{ membership(p, M, MM) }}{% elif p.mode == 'priority-mask' %}{{ first_priority(M) }}{% endif %}
+{%- endmacro %}
+
+{% macro render(p, M, MM) -%}
+{% if p.first_only %}{{ first_event(p, M, MM) }}{% else %}{{ normal(p, M, MM) }}{% endif %}
+{%- endmacro %}

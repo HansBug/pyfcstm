@@ -1,0 +1,241 @@
+{% raw %}    _DFS_STEP_LIMIT = 1000
+    _DFS_STRUCTURAL_DEPTH_LIMIT = 64
+
+    def _evaluate_runtime_expr(self, fn, usage):
+        try:
+            return fn()
+        except (ValueError, ArithmeticError, TypeError) as err:
+            # ValueError: math domain errors or invalid numeric operations
+            # raised while evaluating a user's DSL expression.
+            # ArithmeticError: division by zero, overflow, or other numeric
+            # runtime failure while evaluating a user's DSL expression.
+            # TypeError: Python numeric, bitwise, and shift operators reject
+            # runtime operand combinations such as ``float << int``.
+            raise SimulationRuntimeExpressionError(
+                "%s evaluation failed: %s" % (usage, err)
+            ) from err
+
+    # -- positions: queries, text and hot start -------------------------------
+
+    @staticmethod
+    def _lookup(path):
+        parts = tuple(path.split(".")) if isinstance(path, str) else tuple(path)
+        found = _SCOPE_OF_PATH.get(parts)
+        if found is None:
+            raise ValueError(
+                "Unknown configuration path: %s." % _ERROR_REPR.repr(".".join(parts))
+            )
+        return found
+
+    def _position_now(self):
+        if not self._stack:
+            raise SimulationRuntimeTerminalStateError(
+                "Cannot access configuration: runtime has ended and the "
+                "active stack is empty. Check is_ended before querying "
+                "configuration."
+            )
+        return _position_of_stack(self._stack)
+
+    @property
+    def configuration(self):
+        """
+        Return the whole position as text, such as ``Root.Run{A: X, B: [done]}``.
+
+        :return: One state path per branch; a region that finished reads
+            ``[done]`` and one that still waits for its initial transition reads
+            ``[init]``.
+        :rtype: str
+        :raises SimulationRuntimeTerminalStateError: If the machine has ended.
+        """
+        return _position_text(self._position_now())
+
+    @property
+    def leaves(self):
+        """
+        Return the path of every active leaf state, in declaration order.
+
+        :return: Paths of the states that are active and have no children.
+        :rtype: Tuple[Tuple[str, ...], ...]
+        :raises SimulationRuntimeTerminalStateError: If the machine has ended.
+        """
+        return tuple(
+            position[0]
+            for position in _positions(self._position_now())
+            if _IS_LEAF[_SCOPE_OF_PATH[position[0]]]
+        )
+
+    def is_active(self, path):
+        """
+        Return whether a state, or one of its descendants, is active.
+
+        :param path: Full state path, dotted or as a tuple.
+        :type path: Union[str, Tuple[str, ...]]
+        :return: ``True`` if the state is on an active branch.
+        :rtype: bool
+        :raises ValueError: If the path is unknown or names a region.
+        :raises SimulationRuntimeTerminalStateError: If the machine has ended.
+        """
+        scope = self._lookup(path)
+        if _IS_REGION[scope]:
+            raise ValueError("is_active requires a State path.")
+        return any(
+            position[0][: len(_PATH[scope])] == _PATH[scope]
+            for position in _positions(self._position_now())
+        )
+{% endraw %}{% if model.has_regions %}{% raw %}
+    def region_status(self, path):
+        """
+        Return ``'live'``, ``'done'``, ``'pending'`` or ``'inactive'`` for a region.
+
+        ``'pending'`` means the owner is active and the region has not been
+        initialized yet; ``'inactive'`` means the owner is not on an active
+        branch.
+
+        :param path: Full region path, dotted or as a tuple.
+        :type path: Union[str, Tuple[str, ...]]
+        :return: The status of the region.
+        :rtype: str
+        :raises ValueError: If the path is unknown or names a state.
+        :raises SimulationRuntimeTerminalStateError: If the machine has ended.
+        """
+        region = self._lookup(path)
+        if not _IS_REGION[region]:
+            raise ValueError("region_status requires a Region path.")
+        for position in _positions(self._position_now()):
+            if position[0] == _PATH[_PARENT[region]]:
+                child = dict(position[1])[_PATH[region][-1]]
+                if child is _PENDING:
+                    return "pending"
+                return "done" if child is None else "live"
+        return "inactive"
+{% endraw %}{% endif %}{% raw %}
+    def _validate_position(self, position, base):
+        path = position[0]
+        if path[: len(base)] != base or len(path) <= len(base):
+            raise ValueError(
+                "Configuration path %s is outside namespace %s."
+                % (_ERROR_REPR.repr(path), _ERROR_REPR.repr(base))
+            )
+        state = self._lookup(path)
+        if _IS_REGION[state]:
+            raise ValueError(
+                "A configuration branch must end at a State, not a Region."
+            )
+        # A linear path cannot skip a parallel owner and select just one region.
+        for end in range(len(base) + 1, len(path)):
+            ancestor = self._lookup(path[:end])
+            if _REGIONS[ancestor]:
+                raise ValueError(
+                    "Parallel owner %s requires a region block."
+                    % _ERROR_REPR.repr(".".join(_PATH[ancestor]))
+                )
+        context = ".".join(path)
+        entries = dict(position[1])
+        if len(entries) != len(position[1]):
+            raise ValueError(
+                "Duplicate region in configuration for %s." % _ERROR_REPR.repr(context)
+            )
+        if set(entries) - set(_REGION_NAMES[state]):
+            raise ValueError(
+                "Unknown region in configuration for %s." % _ERROR_REPR.repr(context)
+            )
+        ordered = []
+        for name in _REGION_NAMES[state]:
+            child = entries.get(name, _PENDING)
+            if isinstance(child, tuple):
+                child = self._validate_position(child, path + (name,))
+            ordered.append((name, child))
+        return (path, tuple(ordered))
+
+    def _parse_position(self, text):
+        parser = _TextParser(text)
+        try:
+            position = parser.position()
+            if parser.peek():
+                parser.error("end of input")
+            return self._validate_position(position, ())
+        except RecursionError:
+            # RecursionError: position() parses nested blocks and the validation
+            # walks the resulting recursive position tree within Python's stack
+            # limit.
+            raise ValueError(
+                "Configuration nesting is too deep near %s; "
+                "reduce nested region blocks." % parser.location()
+            ) from None
+
+    @staticmethod
+    def _position_of_state(state):
+        node = (_PATH[state], tuple((name, _PENDING) for name in _REGION_NAMES[state]))
+        scope = state
+        while scope >= 0:
+            if _IS_REGION[scope]:
+                owner = _PARENT[scope]
+                node = (
+                    _PATH[owner],
+                    tuple(
+                        (name, node if name == _PATH[scope][-1] else _PENDING)
+                        for name in _REGION_NAMES[owner]
+                    ),
+                )
+            scope = _PARENT[scope]
+        return node
+
+    def _reject_all_done(self, position):
+        if position[1] and all(child is None for _, child in position[1]):
+            raise ValueError(
+                "All regions are Done at '%s'; a finished owner cannot be hot-started."
+                % ".".join(position[0])
+            )
+        for _, child in position[1]:
+            if isinstance(child, tuple):
+                self._reject_all_done(child)
+
+    def _resolve_start_position(self, start):
+        if isinstance(start, str) and "{" in start:
+            position = self._parse_position(start)
+        else:
+            if isinstance(start, str):
+                if not start:
+                    raise ValueError("State path cannot be empty")
+                path = tuple(start.split("."))
+            elif isinstance(start, (tuple, list)):
+                path = tuple(start)
+            else:
+                raise TypeError(
+                    "initial_state must be str, tuple or list, got %s"
+                    % type(start).__name__
+                )
+            found = self._lookup(path)
+            if _IS_REGION[found]:
+                raise ValueError("%r names a region, not a state" % ".".join(path))
+            position = self._position_of_state(found)
+        self._reject_all_done(position)
+        return position
+
+    def _build_position_stack(self, position, region=-1):
+        chain = []
+        scope = self._lookup(position[0])
+        while scope != region:
+            chain.insert(0, scope)
+            scope = _PARENT[scope]
+        frames = [_Frame(state, _ACTIVE) for state in chain]
+        top = frames[-1]
+        if position[1]:
+            top.branches = []
+            for name, child in position[1]:
+                owned = _REGION_OF[top.state][name]
+                if child is None:
+                    stack = [_Frame(owned, _POST_CHILD_EXIT)]
+                elif child is _PENDING:
+                    stack = []
+                else:
+                    stack = [_Frame(owned, _ACTIVE)] + self._build_position_stack(
+                        child, owned
+                    )
+                top.branches.append(_Branch(owned, stack))
+            if all(branch.status == "pending" for branch in top.branches):
+                top.mode = _INIT_WAIT
+        elif not _IS_LEAF[top.state]:
+            top.mode = _INIT_WAIT
+        return frames
+{% endraw %}

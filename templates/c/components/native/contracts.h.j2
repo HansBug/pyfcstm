@@ -1,0 +1,210 @@
+{% set public_macro_reserved_ns = namespace(items=[
+    MM ~ '_SUCCESS',
+    MM ~ '_FAILURE',
+    MM ~ '_INVALID_STATE_ID',
+    MM ~ '_INVALID_EVENT_ID',
+    MM ~ '_INVALID_ACTION_ID',
+    MM ~ '_INVALID_STAGE_ID',
+    MM ~ '_STATE_COUNT',
+    MM ~ '_EVENT_COUNT',
+    MM ~ '_ACTION_COUNT',
+    MM ~ '_STAGE_COUNT',
+    MM ~ '_STAGE_ENTER',
+    MM ~ '_STAGE_DURING',
+    MM ~ '_STAGE_EXIT',
+
+    MM ~ '_STATE_COUNT_INTERNAL',
+    MM ~ '_EVENT_COUNT_INTERNAL',
+    MM ~ '_ACTION_KIND_CONCRETE',
+    MM ~ '_ACTION_KIND_ABSTRACT',
+    MM ~ '_HOOK_COUNT',
+]) -%}
+{% if polling %}/* Public state/event id space used by `..._hot_start(...)` and event-check contracts. */
+{% else %}/* Public state/event id space used by `..._hot_start(...)` and `..._cycle(...)`. */
+{% endif %}#define {{ MM }}_INVALID_STATE_ID (({{ M }}StateId) - 1)
+#define {{ MM }}_INVALID_EVENT_ID (({{ M }}EventId) - 1)
+#define {{ MM }}_INVALID_ACTION_ID (({{ M }}ActionId) - 1)
+#define {{ MM }}_INVALID_STAGE_ID (({{ M }}StageId) - 1)
+#define {{ MM }}_STATE_COUNT {{ (model.walk_states() | list) | length }}
+{% set state_alias_ns = namespace(items=[]) -%}
+{% set state_legacy_alias_ns = namespace(items=[]) -%}
+{% set state_macro_ns = namespace(canonical=[]) -%}
+{% for state in model.walk_states() -%}
+{% set state_alias_ns.items = state_alias_ns.items + [((state | state_path) | to_c_identifier | upper)] -%}
+{% set state_legacy_alias_ns.items = state_legacy_alias_ns.items + [(state_slug(state) | upper)] -%}
+{% set state_macro_ns.canonical = state_macro_ns.canonical + [MM ~ '_STATE_' ~ state_slug(state)] -%}
+{% endfor -%}
+{% set state_all_alias_ns = namespace(items=state_alias_ns.items + state_legacy_alias_ns.items) -%}
+{% for state in model.walk_states() -%}
+/* DSL state path: `{{ state | state_path }}` */
+#define {{ MM }}_STATE_{{ state_slug(state) }} (({{ M }}StateId){{ loop.index0 }})
+{% set state_legacy_alias = state_slug(state) | upper -%}
+{% set state_legacy_alias_macro = MM ~ '_STATE_' ~ state_legacy_alias -%}
+{% if state_all_alias_ns.items.count(state_legacy_alias) == 1 and state_legacy_alias_macro not in public_macro_reserved_ns.items and state_legacy_alias_macro not in state_macro_ns.canonical and not (state_legacy_alias_macro is c_public_identifier_reserved) %}
+#define {{ MM }}_STATE_{{ state_legacy_alias }} {{ MM }}_STATE_{{ state_slug(state) }}
+{% endif -%}
+{% set state_alias = (state | state_path) | to_c_identifier | upper -%}
+{% set state_alias_macro = MM ~ '_STATE_' ~ state_alias -%}
+{% if state_all_alias_ns.items.count(state_alias) == 1 and state_alias_macro not in public_macro_reserved_ns.items and state_alias_macro not in state_macro_ns.canonical and not (state_alias_macro is c_public_identifier_reserved) %}
+#define {{ MM }}_STATE_{{ state_alias }} {{ MM }}_STATE_{{ state_slug(state) }}
+{% endif -%}
+{% endfor -%}
+{% set event_ns = namespace(items=event_paths(model)) -%}
+#define {{ MM }}_EVENT_COUNT {{ event_ns.items | length }}
+{% set event_alias_ns = namespace(items=[]) -%}
+{% set event_legacy_alias_ns = namespace(items=[]) -%}
+{% set event_macro_ns = namespace(canonical=[]) -%}
+{% for event_path in event_ns.items -%}
+{% set event_alias_ns.items = event_alias_ns.items + [(event_path | to_c_identifier | upper)] -%}
+{% set event_legacy_alias_ns.items = event_legacy_alias_ns.items + [(event_path.split('.') | to_c_path_identifier | upper)] -%}
+{% set event_macro_ns.canonical = event_macro_ns.canonical + [MM ~ '_EVENT_' ~ (event_path.split('.') | to_c_path_identifier)] -%}
+{% endfor -%}
+{% set event_all_alias_ns = namespace(items=event_alias_ns.items + event_legacy_alias_ns.items) -%}
+{% for event_path in event_ns.items -%}
+/* DSL event path: `{{ event_path }}` */
+#define {{ MM }}_EVENT_{{ event_path.split('.') | to_c_path_identifier }} (({{ M }}EventId){{ loop.index0 }})
+{% set event_legacy_alias = event_path.split('.') | to_c_path_identifier | upper -%}
+{% set event_legacy_alias_macro = MM ~ '_EVENT_' ~ event_legacy_alias -%}
+{% if event_all_alias_ns.items.count(event_legacy_alias) == 1 and event_legacy_alias_macro not in public_macro_reserved_ns.items and event_legacy_alias_macro not in event_macro_ns.canonical and not (event_legacy_alias_macro is c_public_identifier_reserved) %}
+#define {{ MM }}_EVENT_{{ event_legacy_alias }} {{ MM }}_EVENT_{{ event_path.split('.') | to_c_path_identifier }}
+{% endif -%}
+{% set event_alias = event_path | to_c_identifier | upper -%}
+{% set event_alias_macro = MM ~ '_EVENT_' ~ event_alias -%}
+{% if event_all_alias_ns.items.count(event_alias) == 1 and event_alias_macro not in public_macro_reserved_ns.items and event_alias_macro not in event_macro_ns.canonical and not (event_alias_macro is c_public_identifier_reserved) %}
+#define {{ MM }}_EVENT_{{ event_alias }} {{ MM }}_EVENT_{{ event_path.split('.') | to_c_path_identifier }}
+{% endif -%}
+{% endfor %}
+{%- set action_id_ns = namespace(rows=action_rows(model)) -%}
+#define {{ MM }}_ACTION_COUNT {{ action_id_ns.rows | length }}
+{% set action_alias_ns = namespace(items=[]) -%}
+{% set action_legacy_alias_ns = namespace(items=[]) -%}
+{% set action_macro_ns = namespace(canonical=[]) -%}
+{% for row in action_id_ns.rows -%}
+{% set action_alias_ns.items = action_alias_ns.items + [(row['func_name'] | to_c_identifier | upper)] -%}
+{% set action_legacy_alias_ns.items = action_legacy_alias_ns.items + [(row['func_name'].split('.') | to_c_path_identifier | upper)] -%}
+{% set action_macro_ns.canonical = action_macro_ns.canonical + [MM ~ '_ACTION_' ~ (row['func_name'].split('.') | to_c_path_identifier)] -%}
+{% endfor -%}
+{% set action_all_alias_ns = namespace(items=action_alias_ns.items + action_legacy_alias_ns.items) -%}
+{% for row in action_id_ns.rows -%}
+/* DSL action path: `{{ row['func_name'] }}` */
+#define {{ MM }}_ACTION_{{ row['func_name'].split('.') | to_c_path_identifier }} (({{ M }}ActionId){{ loop.index0 }})
+{% set action_legacy_alias = row['func_name'].split('.') | to_c_path_identifier | upper -%}
+{% set action_legacy_alias_macro = MM ~ '_ACTION_' ~ action_legacy_alias -%}
+{% if action_all_alias_ns.items.count(action_legacy_alias) == 1 and action_legacy_alias_macro not in public_macro_reserved_ns.items and action_legacy_alias_macro not in action_macro_ns.canonical and not (action_legacy_alias_macro is c_public_identifier_reserved) %}
+#define {{ MM }}_ACTION_{{ action_legacy_alias }} {{ MM }}_ACTION_{{ row['func_name'].split('.') | to_c_path_identifier }}
+{% endif -%}
+{% set action_alias = row['func_name'] | to_c_identifier | upper -%}
+{% set action_alias_macro = MM ~ '_ACTION_' ~ action_alias -%}
+{% if action_all_alias_ns.items.count(action_alias) == 1 and action_alias_macro not in public_macro_reserved_ns.items and action_alias_macro not in action_macro_ns.canonical and not (action_alias_macro is c_public_identifier_reserved) %}
+#define {{ MM }}_ACTION_{{ action_alias }} {{ MM }}_ACTION_{{ row['func_name'].split('.') | to_c_path_identifier }}
+{% endif -%}
+{% endfor -%}
+#define {{ MM }}_STAGE_COUNT 3
+#define {{ MM }}_STAGE_ENTER (({{ M }}StageId)0)
+#define {{ MM }}_STAGE_DURING (({{ M }}StageId)1)
+#define {{ MM }}_STAGE_EXIT (({{ M }}StageId)2)
+
+
+/*
+ * Callback signature for generated abstract hooks.
+ *
+ * `ctx` identifies the owning DSL action and exposes a read-only variable
+ * snapshot. Per fcstm design, hook implementations should not mutate persistent
+ * machine variables.
+ */
+typedef void (*{{ M }}HookFn)(
+    {{ M }} *machine,
+    const {{ M }}ExecutionContext *ctx,
+    void *user_data);
+
+/*
+{% if polling %} * Callback signature for generated event-check hooks.
+ *
+ * Event checks are the required event-input surface for the `c_poll` runtime.
+ * They are queried by the runtime during cycle execution and should report
+ * whether the corresponding DSL event is currently active for this cycle.
+ */
+typedef int (*{{ M }}EventCheckFn)(
+    {{ M }} *machine,
+    const {{ M }}EventContext *ctx,
+    void *user_data);
+
+/*
+{% endif %} * Generated abstract hook table.
+ *
+ * Each field maps to one DSL `abstract` action after resolving any `ref`
+ * indirections. Register only the callbacks you need and leave the rest as
+ * `NULL`.
+ */
+typedef struct {{ M }}Hooks {
+{% set hook_ns = namespace(rows=hook_rows(model)) -%}
+{% if hook_ns.rows %}
+{% for row in hook_ns.rows -%}
+{% set fragment_text = plan.hook_comment(row['dsl_fragment']) | replace('\n\n', '\n') | replace('\n\n', '\n') %}
+    // DSL action: `{{ row['func_name'] }}`
+    // Owner: `{{ row['owner_path'] }}`
+    // Lifecycle stage: `{{ row['stage'] }}{% if row['aspect'] %} {{ row['aspect'] }}{% endif %}`
+{% if plan.embed_source %}    // DSL fragment:
+{{- '\n' ~ (('    //   ' ~ fragment_text) | replace('\n', '\n    //   ')) }}{% endif %}
+    {{ M }}HookFn {{ row['hook_field'] }};
+{% endfor -%}
+{% else %}
+    int _unused_placeholder;
+{% endif -%}
+} {{ M }}Hooks;
+
+#define {{ M | upper }}_HOOKS_INIT { {% if hook_ns.rows %}{% for _ in hook_ns.rows %}0{% if not loop.last %}, {% endif %}{% endfor %}{% else %}0{% endif %} }
+
+/*
+{% if polling %} * Generated event-check hook table.
+ *
+ * Each field maps to one resolved DSL event path. In the `c_poll` runtime,
+ * a machine with events must install a complete table through
+ * `..._set_event_checks(...)` before `..._cycle(...)` can run.
+ */
+typedef struct {{ M }}EventChecks {
+{% if event_ns.items %}
+{% for event_path in event_ns.items -%}
+    // DSL event path: `{{ event_path }}`
+    {{ M }}EventCheckFn {{ event_check_field_id_name(event_path) }};
+{% endfor -%}
+{% else %}
+    int _unused_placeholder;
+{% endif -%}
+} {{ M }}EventChecks;
+
+#define {{ M | upper }}_EVENT_CHECKS_INIT { {% if event_ns.items %}{% for _ in event_ns.items %}0{% if not loop.last %}, {% endif %}{% endfor %}{% else %}0{% endif %} }
+
+/*
+ * Read-only event context passed into generated event-check hooks.
+ *
+ * Numeric ids identify the queried DSL event and, for a model without regions,
+ * the current leaf state; a model with regions has no single current state, so
+ * read the position with `..._get_configuration(...)` instead.
+ * Compare these fields with generated `..._EVENT_*` and `..._STATE_*` macros
+ * instead of string comparisons.
+ */
+struct {{ M }}EventContext {
+    {{ M }}EventId event_id;
+{% if not model.has_regions %}    {{ M }}StateId current_state_id;
+{% endif %}    const {{ M }}Vars *vars;
+};
+
+/*
+{% endif %} * Read-only execution context passed into registered abstract hooks.
+ *
+ * Numeric ids identify the public call context state, resolved abstract
+ * target, lifecycle callsite stage, active leaf, and optional named `ref`.
+ * Compare these fields with generated `..._STATE_*`, `..._ACTION_*`, and
+ * `..._STAGE_*` macros instead of string comparisons.
+ */
+struct {{ M }}ExecutionContext {
+    {{ M }}StateId state_id;
+    const {{ M }}Vars *vars;
+    {{ M }}ActionId action_id;
+    {{ M }}StageId action_stage_id;
+    {{ M }}StateId active_leaf_state_id;
+    {{ M }}StageId call_stage_id;
+    {{ M }}ActionId abstract_target_id;
+    {{ M }}ActionId named_ref_id;
+};

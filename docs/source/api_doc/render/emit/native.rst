@@ -9,23 +9,4 @@ pyfcstm.render.emit.native
 NativePlan
 -----------------------------------------------------
 
-.. autoclass:: NativePlan
-    :members: __init__,float_diagnostics,source_literal,hook_comment,lower,variable_defaults,configuration
-
-
-utf8\_rows
------------------------------------------------------
-
-.. autofunction:: utf8_rows
-
-
-annotate
------------------------------------------------------
-
-.. autofunction:: annotate
-
-
-finite\_checks
------------------------------------------------------
-
-.. autofunction:: finite_checks
+.. autofunction:: NativePlan

@@ -73,50 +73,40 @@ stmt_styles:
 globals:
   # Keep the built-in canonical model export in the runtime and documentation.
   embed_dsl_source: true
-  plan_python:
-    type: import
-    from: pyfcstm.render.emit.python_plan.ModulePlan
+  plan_python: {type: import, from: pyfcstm_templates.python.ModulePlan}
   machine_class_name:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ model.root_state.name | to_identifier }}Machine"
   state_path:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ state.path | join('.') }}"
   action_hook_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "_abstract_hook_{{ action.func_name | to_identifier }}"
   action_owner_path:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ action.parent.path | join('.') }}"
 
 filters:
   machine_class_name:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ machine_class_name(model) }}"
   state_path:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ state_path(state) }}"
   action_hook_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ action_hook_name(action) }}"
   action_owner_path:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ action_owner_path(action) }}"
 
 ignores:

@@ -1,20 +1,17 @@
 {
   "c_poll": {
-    "components/diagnostics.c.j2": "c",
-    "components/model.c.j2": "c",
-    "components/storage.j2": "c"
+    "components/native/": "c"
   },
   "cpp": {
-    "components/diagnostics.c.j2": "c",
-    "components/model.c.j2": "c",
-    "components/storage.j2": "c",
+    "components/input/": "c",
+    "components/native/": "c",
     "machine.c.j2": "c",
     "machine.h.j2": "c"
   },
   "cpp_poll": {
-    "components/diagnostics.c.j2": "c",
-    "components/model.c.j2": "c",
-    "components/storage.j2": "c",
+    "components/input/": "c_poll",
+    "components/native/": "c",
+    "components/wrapper/": "cpp",
     "machine.c.j2": "c_poll",
     "machine.h.j2": "c_poll"
   }

@@ -118,7 +118,7 @@ When a new `config.yaml` key is added in code, update this handbook, the affecte
 
 ### Execution and storage planning
 
-All five templates import generation helpers from `pyfcstm.render.emit` through `globals` in `config.yaml`. One `StateMachineCodeRenderer.render()` call writes the complete output set. Scope planning to the current model and file. Keep it independent of cross-model caches, extra caller context and postprocessing.
+All five templates import generation helpers from `pyfcstm.template._plans` through `globals` in `config.yaml`. One `StateMachineCodeRenderer.render()` call writes the complete output set. Scope planning to the current model and file. Keep it independent of cross-model caches, extra caller context and postprocessing.
 
 - `embed_dsl_source` defaults to `true`. Setting it to `false` drops the canonical export and related documentation. The accessor remains and yields an empty string. Identifiers and diagnostics remain visible.
 - `compact_storage` defaults to `false` in the four native targets. Setting it to `true` permits reducing the instance workspace when search bounds are known. Otherwise the ordinary layout remains. Use YAML booleans. Python does not read this setting.
@@ -259,7 +259,7 @@ The four C-family templates (`c`, `c_poll`, `cpp`, `cpp_poll`) declare `features
 | Position readable only as one current state | `<M>Configuration`, `<M>_get_configuration`, `<M>_hot_start_at`, `<M>_hot_start_at_with_parameters` and the `<M>_configuration_region_status` / `_is_active` / `_leaves` / `_validate` queries | `<M>_configuration_format` / `_parse` read and write the simulator's text form and can be removed with `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` |
 | `<M>_current_state_id`, `_current_state_path` and `_current_state_name` always generated | Generated only for models without regions | A model with regions (refused by these templates before) has no single current state: capture with `get_configuration`, restore with `hot_start_at`. The plain `hot_start` still accepts one state outside every region |
 | A closed loop through pseudo states ended in a Delta cycle | The cycle fails with a `suspected loop` error | Add an exit, a terminating guard or separate the events |
-| Internal layout of generated `machine.c` | Specialized per model by `pyfcstm/render/emit/`, `c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
+| Internal layout of generated `machine.c` | Specialized per model by `pyfcstm_templates/`, `c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
 
 The behavior of models without regions is unchanged apart from these rows.
 

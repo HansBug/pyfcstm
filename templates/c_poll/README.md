@@ -7,7 +7,7 @@ This guide is for changing the `c_poll` template. Downstream integration belongs
 | Template source | Maintainer role | Generated output |
 | --- | --- | --- |
 | `machine.h.j2` | Public C integration surface template, including event-check types; opaque machine type, capacity macros, configuration and hot-start declarations | `machine.h` |
-| `machine.c.j2` | Variable-role and event-check glue; embeds the per-model kernel from `pyfcstm/render/emit/` and the C kernel helpers | `machine.c` |
+| `machine.c.j2` | Variable-role and event-check glue; embeds the per-model kernel from `pyfcstm_templates/` and the C kernel helpers | `machine.c` |
 | `README.md.j2` | English generated-output guide | `README.md` |
 | `README_zh.md.j2` | Chinese generated-output guide | `README_zh.md` |
 | `config.yaml` | Renderer configuration, C statement rendering, helper names, and ignore rules | Not copied |
@@ -22,7 +22,7 @@ Generation-time helpers run inside pyfcstm; generated programs must remain self-
 | Role API or lifecycle behavior | Runtime source, generated guide/API tables, role tests and semantic alignment |
 | Expression/getter emission | `../../pyfcstm/render/c_runtime.py`, explicit imports in `config.yaml`, C and poll runtimes, both wrappers |
 | Input/parameter identifiers | `readonly_value_identifier`; declarations, getters, providers, README examples and ABI tests |
-| Execution kernel, configuration type or capacity macros | `../../pyfcstm/render/emit/`, `c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py`, both C templates' `machine.h.j2` / `machine.c.j2`, both wrappers, the generated guides, `test/render/test_c_kernel.py`, `test/render/test_c_configuration.py` and the region/alignment tests |
+| Execution kernel, configuration type or capacity macros | `../../pyfcstm_templates/`, `c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py`, both C templates' `machine.h.j2` / `machine.c.j2`, both wrappers, the generated guides, `test/render/test_c_kernel.py`, `test/render/test_c_configuration.py` and the region/alignment tests |
 | Shared native behavior | Update `c` and `c_poll` consistently; changes also affect the `cpp` and `cpp_poll` wrappers |
 
 ## Runtime contracts
@@ -46,7 +46,7 @@ Event checks differ from numeric input readers: they are lazy, their first resul
 
 ## Specialized kernel
 
-`config.yaml` registers `pyfcstm.render.emit.native.NativePlan` under `globals`. `machine.c.j2` and `machine.h.j2` independently derive matching layouts from the same model. Each emits its own declarations, interface or implementation directly. Keep `compact_storage: false` and `embed_dsl_source: true` as defaults.
+`config.yaml` registers `pyfcstm_templates.native.NativePlan` under `globals`. `machine.c.j2` and `machine.h.j2` independently derive matching layouts from the same model. Each emits its own declarations, interface or implementation directly. Keep `compact_storage: false` and `embed_dsl_source: true` as defaults.
 
 | Generator | Responsibilities |
 | --- | --- |

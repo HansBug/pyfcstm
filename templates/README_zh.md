@@ -120,7 +120,7 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 ### 执行与存储规划
 
-五套模板都通过 `config.yaml` 的 `globals` 导入 `pyfcstm.render.emit` 下的生成函数。一次 `StateMachineCodeRenderer.render()` 直接输出一整套可用文件。保持规划局限在当前模型和文件内，不要依赖跨模型缓存、额外的调用上下文或生成后的改写。
+五套模板都通过 `config.yaml` 的 `globals` 导入 `pyfcstm.template._plans` 下的生成函数。一次 `StateMachineCodeRenderer.render()` 直接输出一整套可用文件。保持规划局限在当前模型和文件内，不要依赖跨模型缓存、额外的调用上下文或生成后的改写。
 
 - `embed_dsl_source` 默认为 `true`。设为 `false` 会省去规范化的模型全文和相关说明，保留返回空字符串的接口、标识符和运行时诊断。
 - 四套原生模板的 `compact_storage` 默认为 `false`。设为 `true` 时，能证明搜索上界的模型可裁剪实例工作区，其余保留普通布局。只接受 YAML 布尔值。Python 不读取这个选项。
@@ -251,7 +251,7 @@ C/C++ 生成指南必须在相关用法和构建说明中讲清集成边界。�
 | 位置只能读成唯一的当前状态 | `<M>Configuration`、`<M>_get_configuration`、`<M>_hot_start_at`、`<M>_hot_start_at_with_parameters`，以及 `<M>_configuration_region_status` / `_is_active` / `_leaves` / `_validate` 查询 | `<M>_configuration_format` / `_parse` 读写仿真器的文本形式，可用 `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` 去掉 |
 | `<M>_current_state_id`、`_current_state_path`、`_current_state_name` 总是生成 | 只为不含区域的模型生成 | 含区域的模型（这些模板此前会拒绝它）没有唯一的当前状态：用 `get_configuration` 获取，用 `hot_start_at` 恢复；普通的 `hot_start` 仍接受一个位于所有区域之外的状态 |
 | 经过伪状态的闭环以 Delta 周期结束 | 周期以 `suspected loop` 错误失败 | 增加退出、能终止的守卫，或把驱动事件分开 |
-| 生成的 `machine.c` 的内部布局 | 由 `pyfcstm/render/emit/`、`c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
+| 生成的 `machine.c` 的内部布局 | 由 `pyfcstm_templates/`、`c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
 
 除上表之外，不含区域的模型行为不变。
 

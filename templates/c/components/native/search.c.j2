@@ -1,0 +1,227 @@
+{# The checkpoint covers every value read or possibly written on the trial path. #}
+{% macro checkpoint(trial) -%}
+{% for field in trial.saved %}m->arena[0].ctx.{{ field }} = m->ctx.{{ field }};{{ '\n    ' if not loop.last }}
+{%- else %}m->arena[0].ctx = m->ctx;
+{%- endfor %}
+{%- endmacro %}
+
+{% macro commit(trial, M, MM, indent) -%}
+{% if trial.history -%}
+return _{{ M }}_replay_route(m,steps,count,first_initial);
+{%- else -%}
+{% for field in trial.written %}m->ctx.{{ field }} = candidate->{{ field }};{{ '\n            ' if not loop.last }}
+{%- else %}m->ctx = *candidate;
+{%- endfor %}
+{{ ' ' * indent }}return {{ MM }}_K_B_TRUE;
+{%- endif %}
+{%- endmacro %}
+
+{% macro attempt(w, M, MM, initial) -%}
+{% if w.slots %}ok = _{{ M }}_try_edge(m, tid, {{ initial }});
+            if (ok == {{ MM }}_K_B_ERR) return {{ MM }}_K_O_ERR;
+            if (ok == {{ MM }}_K_B_FALSE) continue;
+{%- else %}return {{ MM }}_K_O_ERR; /* no transient destinations */
+{%- endif %}
+{%- endmacro %}
+
+{% macro advance(w, M, MM) -%}
+{% if w.eager -%}
+if (m->work[k]) { --k; continue; }
+        m->work[k] = 1;
+        for (i = n - 1; i >= 0; --i) {
+            int child, result = _{{ M }}_check_candidate(m, candidate, -1, ids[i], {{ MM }}_K_V_NONE);
+            if (result == {{ MM }}_K_B_FALSE) continue;
+            if (result != {{ MM }}_K_B_TRUE) return {{ MM }}_K_B_ERR;
+            if (n == 1) {
+                child = k;
+            } else {
+                if (k + 1 >= {{ w.slots }}) return {{ MM }}_K_B_ERR;
+                child = ++k;
+                m->arena[child].ctx = *candidate;
+            }
+            m->work[child] = 0;
+            result = initial ? _{{ M }}_execute_initial(m, &m->arena[child].ctx, -1, ids[i])
+                             : _{{ M }}_execute_transition(m, &m->arena[child].ctx, -1, ids[i]);
+            if (result < 0) return {{ MM }}_K_B_ERR;
+        }
+{%- else -%}
+for (i = m->work[k]; i < n; ++i) {
+            int result = _{{ M }}_check_candidate(m, candidate, -1, ids[i], {{ MM }}_K_V_NONE);
+            if (result == {{ MM }}_K_B_FALSE) continue;
+            if (result != {{ MM }}_K_B_TRUE) return {{ MM }}_K_B_ERR;
+            if (i + 1 < n) {
+                if (k + 1 >= {{ w.slots }}) return {{ MM }}_K_B_ERR;
+                m->work[k] = i + 1;
+                ++k;
+                m->arena[k].ctx = *candidate;
+            }
+            m->work[k] = 0;
+            {% if w.trial.history %}if (count >= {{ w.trial.history }}) return {{ MM }}_K_B_ERR;
+            steps[count++] = ids[i];
+            ++m->speculation;
+            {% endif %}result = initial ? _{{ M }}_execute_initial(m, &m->arena[k].ctx, -1, ids[i])
+                             : _{{ M }}_execute_transition(m, &m->arena[k].ctx, -1, ids[i]);
+            {% if w.trial.history %}--m->speculation;
+            {% endif %}if (result < 0) return {{ MM }}_K_B_ERR;
+            break;
+        }
+        if (i == n) --k;
+{%- endif %}
+{%- endmacro %}
+
+{% macro explore(w, M, MM) -%}
+{% if w.trial.history %}static int _{{ M }}_replay_route(_{{ M }}Priv *m, const int *steps, int count, int first_initial)
+{
+    int i;
+    for (i = 0; i < count; ++i) {
+        int initial = (i == 0) ? first_initial : m->ctx.main.frames[m->ctx.main.size-1].mode == {{ MM }}_K_INIT_WAIT;
+        int ok = initial ? _{{ M }}_execute_initial(m, &m->ctx, -1, steps[i])
+                         : _{{ M }}_execute_transition(m, &m->ctx, -1, steps[i]);
+        if (ok < 0) return {{ MM }}_K_B_ERR;
+        if (!m->ctx.ended && m->ctx.main.frames[m->ctx.main.size-1].mode == {{ MM }}_K_AFTER_ENTRY)
+            m->ctx.main.frames[m->ctx.main.size-1].mode = {{ MM }}_K_ACTIVE;
+    }
+    return {{ MM }}_K_B_TRUE;
+}
+{% endif %}static int _{{ M }}_try_edge(_{{ M }}Priv *m, int tid, int first_initial)
+{
+    int k = 0, status{% if w.trial.history %}, steps[{{ w.trial.history }}], count = 1;
+    steps[0] = tid{% endif %};
+    {{ checkpoint(w.trial) }}
+    m->work[0] = 0;
+    {% if w.trial.history %}++m->speculation;
+    {% endif %}status = first_initial ? _{{ M }}_execute_initial(m, &m->arena[0].ctx, -1, tid)
+                           : _{{ M }}_execute_transition(m, &m->arena[0].ctx, -1, tid);
+    {% if w.trial.history %}--m->speculation;
+    {% endif %}if (status < 0) return {{ MM }}_K_B_ERR;
+    while (k >= 0) {
+        _{{ M }}Ctx *candidate = &m->arena[k].ctx;
+        _{{ M }}Frame *top;
+        int state, initial, i, n;
+        const int *ids;
+        if (candidate->ended) {
+            {{ commit(w.trial, M, MM, 12) }}
+        }
+        top = &candidate->main.frames[candidate->main.size - 1];
+        state = top->state;
+        if (top->mode == {{ MM }}_K_AFTER_ENTRY) {
+            top->mode = {{ MM }}_K_ACTIVE;
+            if (_{{ M }}_is_stoppable(state)) {
+                {{ commit(w.trial, M, MM, 16) }}
+            }
+        }
+        initial = top->mode == {{ MM }}_K_INIT_WAIT;
+        _{{ M }}_state_candidates(state, initial, &ids, &n);
+        {{ advance(w, M, MM) }}
+    }
+    return {{ MM }}_K_B_FALSE;
+}
+
+static PYFCSTM_GENERATED_UNUSED int _{{ M }}_try_branch(_{{ M }}Priv *m, int tid)
+{
+    return _{{ M }}_try_edge(m, tid, 0);
+}
+{% endmacro %}
+
+{% macro row(w, M, MM) %}        int tid = info->outgoing[i];
+        int ok = _{{ M }}_check_candidate(m, &m->ctx, -1, tid, {{ MM }}_K_V_NONE);
+        int dst = _{{ M }}_transitions[tid].to;
+        if (ok == {{ MM }}_K_B_FALSE) continue;
+        if (ok != {{ MM }}_K_B_TRUE) return {{ MM }}_K_O_ERR;
+        if (dst >= 0 && _{{ M }}_is_stoppable(dst)) {
+            if (_{{ M }}_execute_transition(m, &m->ctx, -1, tid) < 0) return {{ MM }}_K_O_ERR;
+            m->ctx.main.frames[m->ctx.main.size - 1].mode = {{ MM }}_K_ACTIVE;
+        } else {
+            {{ attempt(w, M, MM, '0') }}
+        }
+        if (m->ctx.ended) return {{ MM }}_K_O_ENDED;
+        return _{{ M }}_flush_after(m, &m->ctx, -1) == 0 ? {{ MM }}_K_O_STABLE : {{ MM }}_K_O_ERR;
+    }
+{% endmacro %}
+
+{% macro stable(w, M, MM) -%}
+{% if w.stable %}{{ w.stable }}{% else -%}
+static int _{{ M }}_stable_step(_{{ M }}Priv *m, int s)
+{
+    int i;
+    const _{{ M }}StateInfo *info = &_{{ M }}_states[s];
+{% if w.index %}    int end = info->outgoing_count;
+    i = 0;
+    if (s == {{ w.index.source }}) {
+        {{ M }}Int key = {{ w.access }};
+        if (key < {{ w.index.first }} || key > {{ w.last }}) end = 0;
+        else { i = ({{ w.word }})key - {{ w.index.first }}; end = i + 1; }
+    }
+    for (; i < end; ++i) {
+{{ row(w, M, MM) }}{% else %}    {% if w.partition %}if (s == {{ w.partition.source }}) {
+        {{ w.access | indent(8) }}
+{{ row(w, M, MM) }}    } else {% endif %}for (i = 0; i < info->outgoing_count; ++i) {
+{{ row(w, M, MM) }}{% endif %}    if (_{{ M }}_run_leaf_during(m, &m->ctx, s) != 0) return {{ MM }}_K_O_ERR;
+    return _{{ M }}_flush_after(m, &m->ctx, -1) == 0 ? {{ MM }}_K_O_STABLE : {{ MM }}_K_O_ERR;
+}
+{%- endif %}
+{%- endmacro %}
+
+{% macro run(w, M, MM) -%}
+static int _{{ M }}_run_cycle(_{{ M }}Priv *m)
+{
+    int result;
+    int s = m->ctx.main.frames[m->ctx.main.size - 1].state;
+    int steady = m->started && _{{ M }}_is_stoppable(s);
+{% if w.snapshot %}    {% if not w.fallible %}if (!steady) {% endif %}m->snapshot = m->ctx;
+{% endif %}{% if w.aspects %}    memset(m->ctx.before_done, 0, sizeof(m->ctx.before_done));
+    memset(m->ctx.after_pending, 0, sizeof(m->ctx.after_pending));
+{% endif %}{% if w.hooks %}    m->hooks_live = 1;
+{% endif %}    result = steady ? _{{ M }}_stable_step(m, s) : _{{ M }}_resume_entry(m);
+{% if w.hooks %}    m->hooks_live = 0;
+{% endif %}    if (result < 0 || result == {{ MM }}_K_O_FAILED) {
+{% if w.snapshot %}        {% if not w.fallible %}if (!steady) {% endif %}m->ctx = m->snapshot;
+{% endif %}        if (result < 0) return 0;
+        m->delta = 1; return 1;
+    }
+    m->started = 1;
+    return 1;
+}
+{%- endmacro %}
+
+{% macro render(w, M, MM) -%}
+{% if w.slots %}{{ explore(w, M, MM) }}{% endif %}{{ stable(w, M, MM) }}
+static int _{{ M }}_resume_entry(_{{ M }}Priv *m)
+{
+    _{{ M }}Ctx *c = &m->ctx;
+    _{{ M }}Frame *top;
+    int i, count, initial;
+    const int *ids;
+    if (!m->started) {
+        c->main.size = 0;
+        if (_{{ M }}_enter_state(m, c, -1, {{ w.root }}) < 0) return {{ MM }}_K_O_ERR;
+    }
+    top = &c->main.frames[c->main.size - 1];
+    if (top->mode == {{ MM }}_K_AFTER_ENTRY) {
+        top->mode = {{ MM }}_K_ACTIVE;
+        if (_{{ M }}_is_stoppable(top->state)) {
+            return _{{ M }}_flush_after(m, c, -1) == 0 ? {{ MM }}_K_O_STABLE : {{ MM }}_K_O_ERR;
+        }
+    }
+    initial = top->mode == {{ MM }}_K_INIT_WAIT;
+    _{{ M }}_state_candidates(top->state, initial, &ids, &count);
+    for (i = 0; i < count; ++i) {
+        int tid = ids[i];
+        int dst = _{{ M }}_transitions[tid].to;
+        int ok = _{{ M }}_check_candidate(m, c, -1, tid, {{ MM }}_K_V_NONE);
+        if (ok == {{ MM }}_K_B_FALSE) continue;
+        if (ok != {{ MM }}_K_B_TRUE) return {{ MM }}_K_O_ERR;
+        if (dst >= 0 && _{{ M }}_is_stoppable(dst)) {
+            int e = initial ? _{{ M }}_execute_initial(m, c, -1, tid) : _{{ M }}_execute_transition(m, c, -1, tid);
+            if (e < 0) return {{ MM }}_K_O_ERR;
+            c->main.frames[c->main.size - 1].mode = {{ MM }}_K_ACTIVE;
+        } else {
+            {{ attempt(w, M, MM, 'initial') }}
+        }
+        if (c->ended) return {{ MM }}_K_O_ENDED;
+        return _{{ M }}_flush_after(m, c, -1) == 0 ? {{ MM }}_K_O_STABLE : {{ MM }}_K_O_ERR;
+    }
+    return {{ MM }}_K_O_FAILED;
+}
+{{ run(w, M, MM) }}
+{%- endmacro %}

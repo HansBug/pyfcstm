@@ -1,0 +1,124 @@
+int {{ M }}_cycle(
+{% if polling %}    {{ M }} *machine)
+{% else %}    {{ M }} *machine,
+    const {{ M }}EventId *event_ids,
+    size_t event_count)
+{% endif %}{
+{% if polling %}    return {{ M }}_cycle_with_inputs(machine, NULL);
+{% else %}    return {{ M }}_cycle_with_inputs(machine, event_ids, event_count, NULL);
+{% endif %}}
+
+int {{ M }}_cycle_with_inputs(
+    {{ M }} *machine,
+{% if not polling %}    const {{ M }}EventId *event_ids,
+    size_t event_count,
+{% endif %}    const {{ M }}Inputs *inputs)
+{
+    _{{ M }}Priv *p;
+    {{ M }}Inputs sampled;
+    int success;
+    if (machine == NULL) {
+        return {{ MM }}_FAILURE;
+    }
+    p = _{{ M }}_priv(machine);
+    p->delta = 0;
+    if (!p->initialized) {
+        _{{ M }}_set_error(machine, "Machine is not initialized; call {{ M }}_init(...) or {{ M }}_hot_start(...) before cycle().");
+        return {{ MM }}_FAILURE;
+    }
+
+    _{{ M }}_clear_error(machine);
+    if (p->ctx.ended) {
+        return {{ MM }}_SUCCESS;
+    }
+
+{% if polling %}    if (_{{ M }}_require_event_checks_mounted(machine) != {{ MM }}_SUCCESS) {
+{% else %}    if (_{{ M }}_normalize_events(machine, event_ids, event_count, &p->events) != {{ MM }}_SUCCESS) {
+{% endif %}        return {{ MM }}_FAILURE;
+    }
+{% if polling %}{% if plan.reset_poll %}{% if plan.once and plan.default_engine %}{{ plan.cache_condition }}
+{% endif %}    _{{ M }}_event_set_reset(&p->events);
+{% if plan.once and plan.default_engine %}#endif
+{% endif %}{% endif %}
+{% endif %}
+    memset(&sampled, 0, sizeof(sampled));
+    if (inputs != NULL) {
+        sampled = *inputs;
+    } else {
+{% for item in model.inputs.values() %}        if (p->input_provider.read_{{ item.name | readonly_value_identifier }} == NULL) {
+            _{{ M }}_set_error(machine, "Missing input provider for {{ item.name }}");
+            return {{ MM }}_FAILURE;
+        }
+        if (p->input_provider.read_{{ item.name | readonly_value_identifier }}(p->input_user_data, &sampled.{{ item.name | readonly_value_identifier }}) != {{ MM }}_SUCCESS) {
+            _{{ M }}_set_error(machine, "Input provider failed for {{ item.name }}");
+            return {{ MM }}_FAILURE;
+        }
+{% endfor %}    }
+{% for item in model.inputs.values() if item.type == 'float' %}    if (!(sampled.{{ item.name | readonly_value_identifier }} >= -DBL_MAX && sampled.{{ item.name | readonly_value_identifier }} <= DBL_MAX)) {
+        _{{ M }}_set_error(machine, "Input {{ item.name }} must be finite");
+        return {{ MM }}_FAILURE;
+    }
+{% endfor %}    p->active_inputs = &sampled;
+    success = _{{ M }}_run_cycle(p);
+    p->active_inputs = NULL;
+    if (success) {
+        p->last_inputs = sampled;
+        p->has_last_inputs = 1;
+        _{{ M }}_clear_error(machine);
+    }
+    return success ? {{ MM }}_SUCCESS : {{ MM }}_FAILURE;
+}
+
+const {{ M }}Vars *{{ M }}_vars(
+    const {{ M }} *machine)
+{
+    return _{{ M }}_active_vars_const(machine);
+}
+
+int {{ M }}_is_ended(const {{ M }} *machine)
+{
+    return machine != NULL ? _{{ M }}_priv_const(machine)->ctx.ended : 1;
+}
+
+int {{ M }}_last_cycle_was_delta(const {{ M }} *machine)
+{
+    return machine != NULL ? _{{ M }}_priv_const(machine)->delta : 0;
+}
+{% if not model.has_regions %}
+{{ M }}StateId {{ M }}_current_state_id(const {{ M }} *machine)
+{
+    const _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return {{ MM }}_INVALID_STATE_ID;
+    }
+    p = _{{ M }}_priv_const(machine);
+    if (p->ctx.main.size == 0) {
+        return {{ MM }}_INVALID_STATE_ID;
+    }
+    return ({{ M }}StateId)p->ctx.main.frames[p->ctx.main.size - 1].state;
+}
+
+const char *{{ M }}_current_state_path(const {{ M }} *machine)
+{
+    {{ M }}StateId state = {{ M }}_current_state_id(machine);
+    return state == {{ MM }}_INVALID_STATE_ID ? NULL : _{{ M }}_state_paths[state];
+}
+
+const char *{{ M }}_current_state_name(const {{ M }} *machine)
+{
+    {{ M }}StateId state = {{ M }}_current_state_id(machine);
+    return state == {{ MM }}_INVALID_STATE_ID ? NULL : _{{ M }}_state_names[state];
+}
+{% endif %}
+const char *{{ M }}_last_error(const {{ M }} *machine)
+{
+    if (machine == NULL) {
+        return "machine is NULL";
+    }
+    return _{{ M }}_priv_const(machine)->last_error;
+}
+
+const char *{{ M }}_dsl_source(void)
+{
+    return {% if not dsl_source.isascii() %}(const char *){% endif %}_{{ M }}_dsl_source;
+}{{ '\n' }}

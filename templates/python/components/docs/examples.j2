@@ -1,0 +1,88 @@
+{%- macro example_values(items) -%}{{ '{' }}{% for item in items %}{{ item.name | tojson }}: {{ '0' if item.name in model.forced_variables else ('1' if item.type == 'int' else '1.0') }}{% if not loop.last %}, {% endif %}{% endfor %}{{ '}' }}{%- endmacro -%}
+
+{% set doc_event_paths = namespace(items=[]) -%}
+{% for state in model.walk_states() -%}
+{% for event in state.events.values() -%}
+{% set _ = doc_event_paths.items.append(event.path_name) -%}
+{% endfor -%}
+{% endfor -%}
+{%- for scan_region in model.walk_regions() -%}
+{%- for event in scan_region.events.values() -%}
+{%- set _ = doc_event_paths.items.append(event.path_name) -%}
+{%- endfor -%}
+{%- endfor %}
+{%- set owner_ns = namespace(owner=none) -%}
+{%- for owner_candidate in model.walk_states() -%}
+{%- if owner_ns.owner is none and owner_candidate.regions -%}
+{%- set owner_ns.owner = owner_candidate -%}
+{%- endif -%}
+{%- endfor -%}
+{%- set abstract_actions = plan_python.abstract_actions(model) %}
+
+{% macro quick_start() %}```python
+from machine import {{ machine_class_name(model) }}
+
+class Device({{ machine_class_name(model) }}):
+    def __init__(self, sensors, *, parameters=None, initial_state=None, initial_vars=None):
+        self.sensors = sensors
+        self.hook_calls = []
+        super().__init__(
+            initial_state=initial_state,
+            initial_vars=initial_vars,
+            parameters=parameters,
+        )
+
+{% for item in model.inputs.values() %}    def read_{{ item.name }}(self) -> {{ item.type }}:
+        # Replace this lookup with your sensor/driver call.
+        return self.sensors[{{ item.name | tojson }}]
+
+{% endfor %}{% for row in abstract_actions %}    def {{ action_hook_name(row) }}(self, ctx):
+        self.hook_calls.append((ctx.action_name, ctx.action_stage))
+        print("action", ctx.action_name, dict(ctx.vars))
+
+{% endfor %}
+sensor_values = {{ example_values(model.inputs.values()) }}
+machine = Device(sensor_values{% if model.parameters %}, parameters={{ example_values(model.parameters.values()) }}{% endif %})
+machine.cycle()
+
+{% if model.has_regions %}print(machine.configuration){% else %}print(machine.current_state_path){% endif %}
+{% for item in model.parameters.values() %}print("param {{ item.name }} =", machine.get_param_{{ item.name }}())
+{% endfor %}{% for item in model.persistent_variables.values() %}print("{{ item.role.value }} {{ item.name }} =", machine.vars[{{ item.name | tojson }}])
+{% endfor %}# Send committed outputs to your actuator/driver after normal return.
+```{% endmacro %}
+
+{% macro input_snapshot() %}```python
+machine.cycle(inputs={{ example_values(model.inputs.values()) }})
+```{% endmacro %}
+
+{% macro regions() %}```python
+print(machine.configuration)
+print(machine.region_status({{ (owner_ns.owner.regions.values() | first).path | join('.') | tojson }}))
+print(machine.is_active({{ owner_ns.owner.path | join('.') | tojson }}))
+print(machine.leaves)
+```{% endmacro %}
+
+{% macro initial_values() %}```python
+machine = Device(
+    sensor_values,
+    initial_vars={{ example_values(model.persistent_variables.values()) }},
+{% if model.parameters %}    parameters={{ example_values(model.parameters.values()) }},
+{% endif %})
+```{% endmacro %}
+
+{% macro hot_start() %}```python
+{% if model.has_regions %}if machine.is_ended:
+    raise ValueError("Cannot restore a completed machine as a live checkpoint")
+state = machine.configuration
+{% else %}state = machine.current_state_path
+if state is None:
+    raise ValueError("Cannot restore a completed machine as a live checkpoint")
+{% endif %}checkpoint_vars = dict(machine.vars)
+checkpoint_parameters = dict(machine.parameters)
+machine = Device(
+    sensor_values,
+    initial_state=state,
+    initial_vars=checkpoint_vars,
+    parameters=checkpoint_parameters,
+)
+```{% endmacro %}

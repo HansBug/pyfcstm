@@ -1,0 +1,238 @@
+{% raw %}    # -- event names -------------------------------------------------------
+
+    @staticmethod
+    def _scope_resolve_event(scope, event_ref):
+        """Resolve an event name from one state, the way ``State.resolve_event`` does."""
+        if not event_ref:
+            raise ModelValueError("Event reference cannot be empty")
+        root = scope
+        while _PARENT[root] >= 0:
+            root = _PARENT[root]
+        if event_ref.startswith("/"):
+            relative_path = event_ref[1:]
+            if not relative_path:
+                raise ModelValueError("Absolute event reference cannot be just '/'")
+            path_parts = relative_path.split(".")
+            if not all(path_parts):
+                raise ModelValueError(
+                    "Invalid absolute event reference: %r" % (event_ref,)
+                )
+            event_name = path_parts[-1]
+            target_path = _PATH[root] + tuple(path_parts[:-1])
+        elif event_ref.startswith("."):
+            dot_count = 0
+            for char in event_ref:
+                if char == ".":
+                    dot_count += 1
+                else:
+                    break
+            remaining_path = event_ref[dot_count:]
+            if not remaining_path:
+                raise ModelValueError(
+                    "Parent-relative event reference cannot end with dots: %r"
+                    % (event_ref,)
+                )
+            path_parts = remaining_path.split(".")
+            if not all(path_parts):
+                raise ModelValueError(
+                    "Invalid parent-relative event reference: %r" % (event_ref,)
+                )
+            current = scope
+            for _ in range(dot_count):
+                if _PARENT[current] < 0:
+                    raise ModelValueError(
+                        "Parent-relative event reference %r goes beyond root state "
+                        "(current state: %s, tried to go up %d levels)"
+                        % (event_ref, ".".join(_PATH[scope]), dot_count)
+                    )
+                current = _PARENT[current]
+            event_name = path_parts[-1]
+            target_path = _PATH[current] + tuple(path_parts[:-1])
+        else:
+            path_parts = event_ref.split(".")
+            if not all(path_parts):
+                raise ModelValueError(
+                    "Invalid relative event reference: %r" % (event_ref,)
+                )
+            event_name = path_parts[-1]
+            target_path = _PATH[scope] + tuple(path_parts[:-1])
+        current = root
+        for index, name in enumerate(target_path[1:], 1):
+            if _CHILD[current].get(name) is None:
+                raise ModelLookupError(
+                    "State %r not found in hierarchy while resolving event "
+                    "reference %r" % (".".join(target_path[: index + 1]), event_ref)
+                )
+            current = _CHILD[current][name]
+        if event_name not in _EVENTS[current]:
+            raise ModelLookupError(
+                "Event %r not found in state %r while resolving event reference %r"
+                % (event_name, ".".join(target_path), event_ref)
+            )
+        return _EVENTS[current][event_name]
+
+    @staticmethod
+    def _machine_resolve_event(event_path):
+        """Resolve a full event path, the way ``StateMachine.resolve_event`` does."""
+        if not event_path:
+            raise ModelValueError("Event path cannot be empty")
+        path_parts = event_path.split(".")
+        if not all(path_parts):
+            raise ModelValueError(
+                "Invalid event path: %r (contains empty parts)" % (event_path,)
+            )
+        if len(path_parts) < 2:
+            raise ModelValueError(
+                "Invalid event path: %r (must contain at least state name and "
+                "event name)" % (event_path,)
+            )
+        event_name = path_parts[-1]
+        state_path_parts = path_parts[:-1]
+        if state_path_parts[0] != _PATH[0][-1]:
+            raise ModelLookupError(
+                "Event path root '%s' does not match state machine root '%s' "
+                "while resolving event path %r"
+                % (state_path_parts[0], _PATH[0][-1], event_path)
+            )
+        current = 0
+        for index, name in enumerate(state_path_parts[1:], 1):
+            if _CHILD[current].get(name) is None:
+                raise ModelLookupError(
+                    "State '%s' not found in state '%s' while resolving event "
+                    "path %r" % (name, ".".join(state_path_parts[:index]), event_path)
+                )
+            current = _CHILD[current][name]
+        if event_name not in _EVENTS[current]:
+            raise ModelLookupError(
+                "Event '%s' not found in state '%s' while resolving event path %r"
+                % (event_name, ".".join(state_path_parts), event_path)
+            )
+        return _EVENTS[current][event_name]
+
+    def _position_resolve_event(self, event_ref):
+        """Resolve an event name from every active leaf of the current position."""
+        # With no active leaf yet the name is looked up from the state the machine
+        # rests on: the composite of a hot start in a model without regions, and
+        # the root when regions that still wait leave nothing active.
+        leaves = [self._lookup(path) for path in self.leaves] or [
+            0 if _HAS_REGIONS else self._stack[-1].state
+        ]
+        if len(leaves) == 1:
+            return self._scope_resolve_event(leaves[0], event_ref)
+        if event_ref.startswith("/"):
+            return self._scope_resolve_event(0, event_ref)
+        found = {}
+        errors = []
+        for leaf in leaves:
+            try:
+                event = self._scope_resolve_event(leaf, event_ref)
+            except (ModelValueError, ModelLookupError) as err:
+                # ModelValueError / ModelLookupError: the name leads nowhere
+                # from this leaf; another leaf may still find it.
+                errors.append(err)
+                continue
+            found.setdefault(event, []).append(".".join(_PATH[leaf]))
+        if not found:
+            if all(isinstance(err, ModelValueError) for err in errors):
+                # The name is malformed from every leaf, so there is nothing to
+                # look up and the first complaint says why.
+                raise errors[0]
+            where = ", ".join(".".join(_PATH[leaf]) for leaf in leaves)
+            raise ModelLookupError(
+                "Position-dependent event name %s matches no event from any "
+                'active leaf (%s); use the full event path or a root-based "/path".'
+                % (_ERROR_REPR.repr(event_ref), where)
+            )
+        if len(found) > 1:
+            candidates = "; ".join(
+                "%s (from %s)" % (name, ", ".join(origins))
+                for name, origins in found.items()
+            )
+            raise ModelValueError(
+                "Position-dependent event name %s is ambiguous: %s; use the "
+                'full event path or a root-based "/path".'
+                % (_ERROR_REPR.repr(event_ref), candidates)
+            )
+        return next(iter(found))
+
+    def _resolve_event_path(self, event):
+{% endraw %}{% if plan.use_events %}        if type(event) is str:
+            canonical = _FULL_EVENTS.get(event)
+            if canonical is not None:
+                return canonical
+{% endif %}{% raw %}        if event.startswith("/") or event.startswith("."):
+            try:
+                return self._position_resolve_event(event)
+            except (ModelValueError, ModelLookupError) as err:
+                # ModelValueError/ModelLookupError: the user-supplied
+                # state-relative path is malformed or absent from the current
+                # position.
+                raise SimulationRuntimeEventError(str(err)) from err
+        try:
+            return self._machine_resolve_event(event)
+        except (ModelValueError, ModelLookupError):
+            # ModelValueError/ModelLookupError: the path was not a valid full
+            # event path, so try the current position before surfacing a single
+            # public diagnostic.
+            try:
+                return self._position_resolve_event(event)
+            except (ModelValueError, ModelLookupError) as err:
+                # ModelValueError/ModelLookupError: the same user-supplied
+                # path also failed position-relative lookup.
+                if len(self.leaves) > 1:
+                    # With several active leaves the name was resolved from
+                    # each of them, and the error says why it led nowhere or
+                    # to several events; the fallback wording would bury it.
+                    raise SimulationRuntimeEventError(str(err)) from err
+                raise SimulationRuntimeEventError(
+                    "Cannot resolve event path %r: "
+                    "failed with both StateMachine.resolve_event and State.resolve_event. "
+                    "Last error: %s" % (event, err)
+                ) from err
+
+    def _parse_event(self, event):
+        if isinstance(event, str):
+            return self._resolve_event_path(event)
+        if hasattr(event, "path_name") and isinstance(event.path_name, str):
+            return self._machine_event_object(event.path_name, event)
+        raise SimulationRuntimeEventError(
+            "Unsupported event input %r of type %r; "
+            "expected an event path string or an object with a path_name."
+            % (event, type(event))
+        )
+
+    def _machine_event_object(self, path_name, event):
+        try:
+            return self._machine_resolve_event(path_name)
+        except (ModelValueError, ModelLookupError) as err:
+            # ModelValueError/ModelLookupError: the caller supplied an event
+            # object whose canonical path is malformed or absent from this
+            # runtime's state machine.
+            raise SimulationRuntimeEventError(
+                "Event object %r does not resolve in this runtime: %s" % (event, err)
+            ) from err
+
+    def _normalize_events(self, events):
+        if events is None:
+            return ()
+        if isinstance(events, str):
+            events = [events]
+        elif hasattr(events, "path_name"):
+            raise SimulationRuntimeEventError(
+                "Unsupported event input %r of type %r; "
+                "expected an event path string, an event object, or an iterable "
+                "of those values." % (events, type(events))
+            )
+        try:
+            items = list(events)
+        except TypeError as err:
+            # TypeError: list(events) raises when the caller supplied a
+            # non-iterable object that is not one of the supported single-event
+            # shapes.
+            raise SimulationRuntimeEventError(
+                "Unsupported event input %r of type %r; "
+                "expected an event path string, an event object, or an iterable "
+                "of those values." % (events, type(events))
+            ) from err
+        return tuple(self._parse_event(item) for item in items)
+{% endraw %}

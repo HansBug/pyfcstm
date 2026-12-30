@@ -205,7 +205,9 @@ setup(
     # information
     name=_PACKAGE_NAME,
     version=meta["__VERSION__"],
-    packages=find_packages(include=(_MODULE_NAME, "%s.*" % _MODULE_NAME)),
+    packages=find_packages(
+        include=(_MODULE_NAME, "%s.*" % _MODULE_NAME, "pyfcstm_templates", "pyfcstm_templates.*")
+    ),
     package_data=package_data,
     description=meta["__DESCRIPTION__"],
     long_description=readme,

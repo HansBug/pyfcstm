@@ -1,0 +1,108 @@
+# Tables of the generated model: one entry per state (numbered in declaration
+# order) followed by one entry per region.
+_STATE_COUNT = {{ symbols.state_count }}
+# Without a pseudo state every state the machine enters rests at once, so one
+# advance can never come back to a position it has left.
+_LOOP_FREE = {{ (symbols.state_items | selectattr('is_pseudo') | list | length == 0) | repr }}
+_HAS_REGIONS = {{ model.has_regions | repr }}
+_PATH = (
+{% for scope in symbols.scope_items %}{{ symbols.path_entry(scope.path) }}
+{% endfor %})
+_PARENT = (
+{% for scope in symbols.scope_items %}    {{ symbols.scope_id(scope.parent) if scope.parent is not none else -1 }},
+{% endfor %})
+_IS_PSEUDO = (
+{% for scope in symbols.scope_items %}    {{ (scope.path not in plan.region_ids and scope.is_pseudo) | repr }},
+{% endfor %})
+_IS_LEAF = (
+{% for scope in symbols.scope_items %}    {{ (scope.path not in plan.region_ids and scope.is_leaf_state) | repr }},
+{% endfor %})
+_NO_OUTGOING_PSEUDO = (
+{% for scope in symbols.scope_items %}    {{ (scope.path not in plan.region_ids and scope.is_pseudo and not scope.transitions_from and not scope.init_transitions) | repr }},
+{% endfor %})
+_EVENTS = (
+{% for scope in symbols.scope_items %}{% if scope.events %}    {{ '{' }}
+{% for event in scope.events.values() %}        {{ event.name | tojson }}: {{ event.path_name | tojson }},
+{% endfor %}    {{ '}' }},
+{% else %}    {{ '{}' }},
+{% endif %}{% endfor %})
+
+{% raw %}_IS_REGION = tuple(scope >= _STATE_COUNT for scope in range(len(_PATH)))
+_IS_STOPPABLE = tuple(
+    _IS_LEAF[scope] and not _IS_PSEUDO[scope] for scope in range(len(_PATH))
+)
+_SCOPE_OF_PATH = {path: scope for scope, path in enumerate(_PATH)}
+_REGIONS = tuple(
+    tuple(
+        region for region in range(_STATE_COUNT, len(_PATH)) if _PARENT[region] == scope
+    )
+    for scope in range(len(_PATH))
+)
+_REGION_NAMES = tuple(
+    tuple(_PATH[region][-1] for region in regions) for regions in _REGIONS
+)
+_REGION_OF = tuple(
+    {_PATH[region][-1]: region for region in regions} for regions in _REGIONS
+)
+_CHILD = tuple({} for _ in _PATH)
+for _scope, _parent in enumerate(_PARENT):
+    if _parent >= 0:
+        _CHILD[_parent][_PATH[_scope][-1]] = _scope
+{% endraw %}{% if plan.use_events %}_FULL_EVENTS = {value: value for by_name in _EVENTS for value in by_name.values()}
+{% endif %}{% if plan.use_labels %}
+
+def _hook_labels():
+    labels = []
+    for state, path in enumerate(_PATH):
+        parent = _PARENT[state]
+        while parent >= 0 and not _IS_REGION[parent]:
+            parent = _PARENT[parent]
+        if parent < 0:
+            labels.append(".".join(path))
+        else:
+            labels.append(
+                _PATH[parent][-1] + ": " + ".".join(path[len(_PATH[parent]) :])
+            )
+    return tuple(labels)
+
+
+_HOOK_LABELS = _hook_labels()
+_PENDING_LABELS = tuple(path[-1] + ": [init]" for path in _PATH)
+_DONE_LABELS = tuple(path[-1] + ": [done]" for path in _PATH)
+
+
+def _hook_position(stack):
+    """Produce the complete string now. Never keep a live frame in a callback."""
+    top = stack[-1]
+    if _IS_REGION[top.state]:
+        top = [frame for frame in stack if not _IS_REGION[frame.state]][-1]
+    label = _HOOK_LABELS[top.state]
+    if top.branches is None:
+        owners = _REGIONS[top.state]
+        if not owners:
+            return label
+        parts = [_PENDING_LABELS[region] for region in owners]
+    else:
+        parts = []
+        for branch in top.branches:
+            nested = branch.stack
+            if len(nested) <= 1:
+                complete = nested and nested[0].mode == _POST_CHILD_EXIT
+                part = (_DONE_LABELS if complete else _PENDING_LABELS)[branch.region]
+            elif (
+                nested[-1].branches is None
+                and not _IS_REGION[nested[-1].state]
+                and not _REGIONS[nested[-1].state]
+            ):
+                part = _HOOK_LABELS[nested[-1].state]
+            else:
+                part = _hook_position(nested)
+            parts.append(part)
+    return label + "{" + ", ".join(parts) + "}" if parts else label
+
+
+{% endif %}{% raw %}_FLUSH_RANK = [0] * len(_PATH)
+for _rank, _scope in enumerate(
+    sorted(range(len(_PATH)), key=lambda scope: (-len(_PATH[scope]), _PATH[scope]))
+):
+    _FLUSH_RANK[_scope] = _rank{% endraw %}

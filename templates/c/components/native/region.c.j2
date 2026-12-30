@@ -1,0 +1,174 @@
+{# Record when to retry an entry. Delta and failures leave the latch pending. #}
+{% macro commit(v, facts) -%}
+{% set c = facts.commit -%}
+static int {{ v.P }}run_cycle({{ v.T }}Priv *fcx)
+{
+{% if facts.snapshot %}    {{ v.M }} *machine = {{ v.P }}pub(fcx);
+    int plan = {{ c.test }};
+    int result;
+    (void)machine;
+{% if facts.guard_restart %}    plan = plan || fcx->ctx.after_pending[0];{% endif %}
+    if (plan) {
+        fcx->snapshot = fcx->ctx;
+        fcx->hooks_live = 0;
+        result = {{ v.P }}advance_local(fcx);
+        if (result != 1) {
+            fcx->ctx = fcx->snapshot;
+            if (result < 0) { fcx->delta = 1; return 1; }
+            return 0;
+        }
+        if (!{{ v.HAS_HOOKS }} || !fcx->hooks) { {% if facts.guard_restart %}fcx->ctx.after_pending[0] = 0; {% endif %}fcx->started = 1; return 1; }
+        fcx->ctx = fcx->snapshot;
+    }
+{% else %}    int result;
+{% if c.checked_resume %}    if (fcx->ctx.after_pending[0] && !{{ v.P }}resume_allowed(fcx)) { fcx->delta = 1; return 1; }
+{% endif %}{% endif %}    fcx->hooks_live = 1;
+    result = {{ v.P }}advance_local(fcx);
+    fcx->hooks_live = 0;
+{% if facts.snapshot %}    if (result != 1) return 0;
+    {% if facts.guard_restart %}fcx->ctx.after_pending[0] = 0; {% endif %}fcx->started = 1;
+    return 1;
+{% else %}{% if c.checked_resume %}    if (result == 1) { fcx->ctx.after_pending[0] = 0; fcx->started = 1; }
+    if (result < 0) { fcx->delta = 1; return 1; }
+{% else %}    if (result == 1) fcx->started = 1;
+{% endif %}    return result == 1;
+{% endif %}}{% endmacro %}
+
+{# Only skip an inactive region after a complete first visit and a successful resume. #}
+{% macro no_broadcast(s, prefix) -%}
+{% for event in s.shared -%}
+{% if not loop.first %} && {% endif %}!{{ prefix }}event_active(fcx, &fcx->ctx, {{ event }})
+{%- else %}1{% endfor %}
+{%- endmacro %}
+
+{% macro active(s, prefix) -%}
+int stop = {{ s.count }};
+        int sparse = 0;
+        unit = 0;
+        if ({% if s.metered %}fcx->events.count <= {{ s.packet_limit }}u && {% endif %}{% if s.guarded %}fcx->has_last_inputs && !fcx->ctx.after_pending[0]{% else %}!entering && fcx->has_last_inputs{% endif %}) {
+{% if s.singleton %}            if (fcx->events.count <= 1u) {
+                int id = fcx->events.ids[0];
+                if (id < 0) stop = 0;
+                else if ((unsigned int)(id - {{ s.first }}) < {{ s.span }}u) {
+                    unit = (id - {{ s.first }}) / {{ s.stride }};
+                    stop = unit + 1;
+                }
+            } else if (fcx->events.count < {{ s.cutoff }}u && {{ no_broadcast(s, prefix) }}) sparse = 1;
+{% else %}            if ({{ no_broadcast(s, prefix) }}) sparse = 1;
+{% endif %}        }
+        for (; unit < stop; ++unit) {
+            if (sparse) {
+                unit = {{ prefix }}next_region(&fcx->events, unit);
+                if (unit >= stop) break;
+            }{% endmacro %}
+
+{% macro next_region(v, s) -%}
+static PYFCSTM_GENERATED_UNUSED int {{ v.P }}next_region(const {{ v.T }}EventSet *ev, int from)
+{
+    unsigned int first = {{ s.first }}u + (unsigned int)from * {{ s.stride }}u;
+    unsigned int {% if s.singleton %}word, {% endif %}shift;
+    unsigned long mask;
+{% if s.singleton %}    const unsigned int stride = {{ v.MM }}_EVENTSET_WORD_BITS_INTERNAL;
+{% endif %}    if (first >= {{ s.first + s.span }}u) return {{ s.count }};
+{% if s.singleton %}    word = first / stride;
+    shift = first % stride;
+    mask = ev->bitset[word] & (~0ul << shift);
+    while (!mask) {
+        if (++word > ({{ s.first + s.span }}u - 1u) / stride) return {{ s.count }};
+        mask = ev->bitset[word];
+    }
+{% else %}    mask = ev->bitset[0] & (~0ul << first);
+    if (!mask) return {{ s.count }};
+{% endif %}#if defined(__GNUC__) || defined(__clang__)
+    shift = (unsigned int)__builtin_ctzl(mask);
+#else
+    for (shift = 0u; (mask & 1ul) == 0ul; mask >>= 1) ++shift;
+#endif
+    return (int)(({% if s.singleton %}word * stride + {% endif %}shift - {{ s.first }}u) / {{ s.stride }}u);
+}
+
+{% endmacro %}
+
+{% macro shared(v, owner, top_level=false, pseudo=false) %}static int {{ v.P }}run_leaf_during({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int state)
+{
+{% if pseudo %}    if ({{ v.P }}is_pseudo[state]) return 0;
+{% endif %}{% if top_level %}    if ({{ v.P }}scope_parent[state] == {{ v.ROOT_ID }}) return {{ v.P }}run_action(m,c,{{ v.P }}states[state].during);
+{% endif %}    if (!c->before_done[0]) {
+        c->before_done[0] = 1;
+        if ({{ v.P }}run_action(m, c, {{ v.P }}aspect_before[{{ owner }}]) != 0) return -1;
+    }
+    return {{ v.P }}run_action(m, c, {{ v.P }}states[state].during);
+}
+
+static int {{ v.P }}flush_after({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int prefix_scope)
+{
+    (void)prefix_scope;
+    return c->before_done[0] ? {{ v.P }}run_action(m, c, {{ v.P }}aspect_after[{{ owner }}]) : 0;
+}
+{% endmacro %}
+
+{# Branch-local stages flush before the next sibling guard, owner stages flush inside-out. #}
+{% macro scoped(v, owner) %}static int {{ v.P }}run_leaf_during({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int state)
+{
+    int scope = {{ v.P }}scope_parent[state];
+    if (scope == {{ v.ROOT_ID }}) {
+        if ({{ v.P }}run_action(m,c,{{ v.P }}aspect_before[{{ v.ROOT_ID }}]) < 0) return -1;
+        if ({{ v.P }}run_action(m,c,{{ v.P }}states[state].during) < 0) return -1;
+        return {{ v.P }}run_action(m,c,{{ v.P }}aspect_after[{{ v.ROOT_ID }}]);
+    }
+    if (!c->before_done[0]) {
+        c->before_done[0] = 1;
+        if ({{ v.P }}run_action(m,c,{{ v.P }}aspect_before[{{ v.ROOT_ID }}]) < 0) return -1;
+        if ({{ v.P }}run_action(m,c,{{ v.P }}aspect_before[{{ owner }}]) < 0) return -1;
+    }
+    if ({{ v.P }}run_action(m,c,{{ v.P }}aspect_before[scope]) < 0) return -1;
+    if ({{ v.P }}run_action(m,c,{{ v.P }}states[state].during) < 0) return -1;
+    return {{ v.P }}run_action(m,c,{{ v.P }}aspect_after[scope]);
+}
+
+static int {{ v.P }}flush_after({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int prefix_scope)
+{
+    (void)prefix_scope;
+    if (!c->before_done[0]) return 0;
+    if ({{ v.P }}run_action(m,c,{{ v.P }}aspect_after[{{ owner }}]) < 0) return -1;
+    return {{ v.P }}run_action(m,c,{{ v.P }}aspect_after[{{ v.ROOT_ID }}]);
+}
+{% endmacro %}
+
+{% macro step(v, initial, parameter, lookup, target, effect) %}{% if initial %}/* The top is a waiting composite or a region frame. */
+static int {{ v.P }}execute_initial({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int stack, {{ parameter }})
+{% else %}/* 1 when the machine ended, 0 otherwise, -1 on error. */
+static int {{ v.P }}execute_transition({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int stack, {{ parameter }})
+{% endif %}{
+{{ lookup }}    {{ v.T }}RegionStack *slot;
+    if ({{ effect }} != 0) {
+        return -1;
+    }
+{% if initial %}    if (stack < 0) {
+        int k;
+        c->main.size = 2;
+        c->main.frames[0].plain_before_pending = 0;
+        c->main.frames[0].mode = {{ v.MM }}_K_ACTIVE;
+        c->main.frames[1].state = 1;
+        c->main.frames[1].mode = {{ v.MM }}_K_INIT_WAIT;
+        c->main.frames[1].plain_before_pending = 1;
+        for (k = 0; k < {{ v.NR }}; ++k) {
+            c->regions[k].size = 0;
+            c->regions[k].region_mode = {{ v.MM }}_K_RM_NONE;
+            c->regions[k].plain_before_pending = 0;
+        }
+        return 0;
+    }
+{% endif %}    slot = &c->regions[stack];
+    slot->size = 1;
+    slot->region_mode = {{ v.MM }}_K_ACTIVE;
+    slot->plain_before_pending = 0;
+    slot->frames[0].state = (short){{ target }};
+    slot->frames[0].plain_before_pending = 0;
+    slot->frames[0].mode = {{ v.MM }}_K_AFTER_ENTRY;
+    return 0;
+}
+
+{% endmacro %}
+
+{% macro flat_steps(v, parameter, lookup, target, effect) %}{% for initial in (true, false) %}{{ step(v, initial, parameter, lookup, target, effect) }}{% endfor %}{% endmacro %}

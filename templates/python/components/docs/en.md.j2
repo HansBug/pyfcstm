@@ -1,0 +1,241 @@
+{%- from 'components/docs/examples.j2' import example_values, doc_event_paths, owner_ns, abstract_actions,
+    quick_start, input_snapshot, regions, initial_values, hot_start with context %}
+# {{ machine_class_name(model) }}
+
+Use this directory as a self-contained Python 3.7+ runtime. Put your application in `app.py`; keep generated `machine.py` unchanged and regenerate it when the DSL changes. No installed `pyfcstm` package is needed to run it.
+
+**Generated files:** `machine.py` contains the runtime; `README.md` and `README_zh.md` are the English and Chinese guides. Start below, then follow [Inputs and actions](#integration) and [Initialization and recovery](#initialization).
+
+## Quick Start
+
+Save the following program as `app.py`. {% if model.inputs or model.parameters %}The sample uses `1` for parameters and sensor readings; replace these with values appropriate for your model. {% endif %}It implements every input reader and mounts every declared abstract action. The first `cycle()` enters the model; subsequent calls acquire fresh input values. The host application decides when to call it; there is no background scheduler.
+
+<!-- example:quick-start -->
+
+{{ quick_start() }}
+
+```bash
+python app.py
+```
+
+For repeated execution, update the application sensor source and call `machine.cycle()` again on this same instance. Stop when `machine.is_ended` is true. Do not construct a new machine on each tick.
+
+<a id="integration"></a>
+
+## Inputs, actions and events
+
+| Role | Application responsibility | During model execution |
+| --- | --- | --- |
+| `input` | Implement the read interface below, or supply a snapshot for this cycle | Sampled anew each cycle; read-only to the model, no implicit hold |
+| `param` | Supply during construction/initialization; omissions use DSL defaults | Fixed per instance; generated getters need no callback implementation |
+| `control` (`def`, often called var) | Optionally preset at initialization, then observe | Model-owned writable state; holds when not assigned |
+| `output` | Read after a successful cycle and pass to an actuator if needed | Shares persistent storage with control; holds when not assigned |
+
+`control` and `output` share persistent `vars` storage. Both keep their value when a cycle does not assign them. Read results through `vars`, a read-only view; writing internal storage from application code is unsupported and can invalidate verified model properties. State can only be read: the ways to change it are `cycle()` and hot start. Outputs do not invoke external setters or actuator callbacks.
+
+Pass instance configuration through `parameters` when constructing the machine. Values are validated and copied; changing the original mapping has no effect. Cold construction uses each omitted parameter's DSL default. Hot construction requires complete parameters and persistent values. Parameters have no cycle argument or setter; `parameters` and each generated `get_param_*()` are read-only.
+
+Implement the generated `read_*()` methods to acquire external inputs. The runtime reads each input once per cycle, including inputs not used by the chosen path, and freezes that sample across validation and execution. `get_input_*()` is valid only during a cycle and never calls the device again. Construction and ended cycles do not read inputs. A subsequent cycle acquires a new sample; no implicit hold applies to inputs.
+
+`cycle(inputs=...)` supplies explicit values instead of invoking the corresponding read hooks. Missing entries use their hooks. Unknown names and invalid values are errors. A failed acquisition or execution preserves persistent values and `last_inputs`; a successful cycle, including a Delta cycle, publishes a new read-only `last_inputs` snapshot. Before the first successful cycle it is `None`. Action contexts expose independent read-only `inputs` and `parameters` snapshots.
+
+{% if model.inputs or model.parameters %}
+For this model, the integration methods are:
+
+| Role | DSL name | Method |
+| --- | --- | --- |
+{% for item in model.parameters.values() %}| param | `{{ item.name }}` | `get_param_{{ item.name }}()` |
+{% endfor %}{% for item in model.inputs.values() %}| input | `{{ item.name }}` | implement `read_{{ item.name }}()`; model reads `get_input_{{ item.name }}()` |
+{% endfor %}
+{% endif %}
+The `read_*()` input interface is separate from the `_abstract_hook_*()` lifecycle action hooks. If an input has neither an explicit value nor an implemented reader, its default reader raises `NotImplementedError`. An `int` input accepts a Python `int` or an integral `float`, which it stores as an `int`; a `float` input accepts finite `int`/`float` values. Neither accepts `bool`. Invalid input values raise `ValueError`; exceptions from your device reader propagate. `cycle()` returns `None`: consume/send outputs only after normal return. Failure does not undo device reads or other external side effects that have already occurred.
+
+### Callback responsibilities
+
+| Interface | When it runs | Application contract |
+| --- | --- | --- |
+| `read_<input>()` | Once per active cycle unless that input has an explicit value | Return one typed reading; device errors propagate |
+| `_abstract_hook_* (ctx)` | At the declared lifecycle action, during execution only | Observe context or perform application work; default hooks do nothing |
+| `cycle(events=...)` | At the host scheduling boundary | Submit event paths; this is separate from numeric input acquisition |
+
+Extend the `Device` class above for action integration. When actions are declared, use the exact generated methods listed below; defining an unrelated method does not register an action. `ref` calls invoke their resolved abstract target. Hooks may inspect `ctx.vars`, `ctx.inputs` and `ctx.parameters`; use the context for values at that action, and read `machine.vars` after the cycle for committed results.
+
+{% if abstract_actions %}
+| DSL action path | Hook method | Owner state | Stage |
+| --- | --- | --- | --- |
+{% for row in abstract_actions %}| `{{ row.func_name }}` | `{{ action_hook_name(row) }}` | `{{ action_owner_path(row) }}` | `{{ row.stage }}{% if row.aspect %} {{ row.aspect }}{% endif %}` |
+{% endfor %}
+{% else %}
+This model has no abstract actions to implement.
+
+{% endif %}
+### Explicit input snapshots
+
+For tests or externally sampled data, replace a cycle call in `app.py` with the following. Partial mappings use readers for missing inputs. This supplies only this cycle's inputs; parameters stay fixed and the DSL still updates persistent variables.
+
+<!-- example:input-snapshot -->
+
+{{ input_snapshot() }}
+
+## Event Resolution
+
+`cycle(events=None, *, inputs=None)` accepts:
+
+- `None`
+- one event string
+- a list, tuple, or set of event strings
+- lists, tuples or sets containing event-like objects exposing `path_name` (a single object must be wrapped in a collection)
+
+The generated runtime accepts:
+
+- absolute event paths such as `Root.Parent.Event`
+- root-relative paths starting with `/`, such as `/Parent.Event`
+- parent-relative paths starting with `.`, such as `..Sibling.Event`
+- local compatible names when they resolve uniquely from the current state
+
+If an event cannot be resolved, the runtime raises `LookupError` or `ValueError`.{% if model.has_regions %}
+
+This model declares regions, so several leaves can be active at once. A name that depends on the position, such as `Go` or `..Reset`, is resolved once for every active leaf: it is an error (`SimulationRuntimeEventError`) if no active leaf finds an event, the event is used if every leaf that finds one finds the same event, and the name is ambiguous, with every candidate listed, if they find different events. A full path and a `/`-rooted path mean the same wherever the machine rests, so use one of them when a short name is ambiguous. A region that is still `[init]` has no active leaf and does not take part until its initial transition has run.{% endif %}
+
+`cycle(...)` executes the requested step for its side effects and returns `None`. Observe the runtime through {% if model.has_regions %}`configuration`{% else %}`current_state_path`, `current_state_name`{% endif %}, `vars`, and `is_ended`. Use `list` or `tuple` inputs when event input order must be reproducible; `set` inputs follow the iteration order provided by Python.
+
+{% if model.has_regions %}
+<a id="regions"></a>
+
+## Regions and the position
+
+This model declares regions. A state that owns regions (an owner) runs all of them in every cycle, in writing order, so a later region sees the values and states that an earlier one produced in the same cycle. The position of the machine is therefore a tree rather than one path: a machine with regions has no `current_state_path` or `current_state_name` (reading them is an `AttributeError`), and `configuration` is the way to read where the machine is.
+
+`configuration` is the position as one line of text, written exactly as the simulator writes it:
+
+| Text | Meaning |
+| --- | --- |
+| `{{ owner_ns.owner.path | join('.') }}{{ '{' }}{% for region in owner_ns.owner.regions.values() %}{{ region.name }}: {{ (region.substates.keys() | list)[0] }}{% if not loop.last %}, {% endif %}{% endfor %}{{ '}' }}` | The owner `{{ owner_ns.owner.path | join('.') }}` rests with every region on the named state |
+| `[done]` in place of a state | The region has finished and stays done until its owner is entered again |
+| `[init]` in place of a state | The region waits for initialization; it appears after a hot start that leaves the region out, and stays until the initial transition of the region has run |
+
+<!-- example:regions -->
+
+{{ regions() }}
+
+| Query | Result |
+| --- | --- |
+| `configuration` | The position text above; it is never `None`, ask `is_ended` first |
+| `region_status(path)` | `'live'` (the region holds an active state), `'done'`, `'pending'` (its owner is active but it has not been initialized, text `[init]`) or `'inactive'` (its owner is not in the position); an unknown path or a state path raises `ValueError` |
+| `is_active(path)` | Whether the state is part of the position |
+| `leaves` | Tuple of the path tuples of the active leaf states |
+
+When the last region of an owner finishes, the owner continues through its own outgoing transitions in the same cycle; if it cannot continue, that last completion is refused and the leaf keeps working. A group that is entered enters its regions in order, and if a later region has no legal entry the whole entry is rejected. A cycle that cannot reach a legal position is a Delta cycle: position and variables hold and no hook runs.
+
+Action hooks of a state inside a region see the position of that branch. A hook that spans several regions, such as the enter or exit of an owner or an aspect around the whole group, has `ctx.state_path` and `ctx.active_leaf` set to the deepest state that is common to every branch, for example the owner. `ctx.configuration` is the position text at the moment of the call. While an owner is being left, the regions that have already left show as `[done]` whether they finished or were interrupted, so use a variable when an `exit` hook has to tell the two apart. No hook runs for a candidate that is only being tried or rejected.
+
+{% endif %}<a id="initialization"></a>
+
+## Initialization and recovery
+
+Cold construction may preset a partial `initial_vars` mapping containing control/output only. The separate `parameters` mapping uses DSL defaults for omitted parameters. Both are copied and validated. Constructor calls do not run lifecycle actions or sample inputs; the first cycle does.
+
+<!-- example:initial-values -->
+
+{{ initial_values() }}
+
+### Hot Start
+
+The following fragment follows a successful cycle of `app.py`. Save state, all control/output values and all parameters from the same checkpoint, then construct another `Device`. The example covers a live leaf checkpoint; a composite path deliberately starts in its initial-transition wait mode. Hot start does not replay entry actions. It requires complete snapshots and is not an API for changing parameters in a running instance. A checkpoint is not a portable binary serialization format.{% if model.forced_variables %}
+
+The variables whose names start with `__forced_` belong to the forced transitions of the model. The machine uses them only inside a cycle, so they are `0` at every checkpoint. They are ordinary variables of the model: a hot start takes them from the saved checkpoint like every other variable. States named `__forced_gate_<n>` are generated pseudo states that a cycle only passes through.{% endif %}{% if model.has_regions %}
+
+For a model with regions, `initial_state` takes the position text of a checkpoint such as `{{ owner_ns.owner.path | join('.') }}{{ '{' }}{% for region in owner_ns.owner.regions.values() %}{{ region.name }}: {{ (region.substates.keys() | list)[0] }}{% if not loop.last %}, {% endif %}{% endfor %}{{ '}' }}`, a dotted path that may pass through regions, or a tuple of names. A leaf that is written is put in place without any enter action. What is not written waits for initialization and runs its initial transitions in the first cycle: a composite state written without a child, a region that is left out, and an owner written as a bare path (all of its regions). A region written `[done]` stays done, and an owner whose regions are all `[done]` is rejected with `ValueError`. A dotted path keeps only the branch it passes through; every other region of the group waits for initialization.
+{% endif %}
+
+<!-- example:hot-start -->
+
+{{ hot_start() }}
+
+## Results, errors and lifetime
+
+`cycle()` returns `None`. After normal return, inspect `vars`, {% if model.has_regions %}`configuration`{% else %}`current_state_path`{% endif %}, `is_ended` and `last_cycle_was_delta`. A Delta cycle is a successful no-progress step: persistent state holds, but the cycle consumes its input sample. `vars` contains both control and output; each access returns a read-only view of the values committed so far, so read it again after every cycle; use `dict(machine.vars)` to retain a checkpoint. `last_inputs` and action contexts are independent read-only snapshots.
+
+Input acquisition errors, invalid values and expression errors prevent the cycle from committing. Fix the source of the error and call `cycle()` again; readers run again. External device reads, logs and action side effects cannot be rolled back. Apply outputs to actuators after normal return when they must reflect committed state. Keep calls to a single instance serialized and do not recursively call `cycle()` from readers or hooks.
+
+## Public API
+
+These are the supported interfaces of the generated machine. `Device` in Quick Start is application code and forwards the full construction API. Private helpers and mutable internal storage are not integration points.
+
+| Entry | Purpose |
+| --- | --- |
+| `{{ machine_class_name(model) }}(initial_state=None, initial_vars=None, *, parameters=None)` | Cold construction or complete hot restoration |
+| `cycle(events=None, *, inputs=None)` | Execute one host-scheduled cycle; returns None |
+| `vars`, `parameters`, `last_inputs` | Persistent observations, fixed configuration and last committed inputs |
+{% if model.has_regions %}| `configuration`, `region_status(path)`, `is_active(path)`, `leaves` | Position text, status of a region, whether a state is active, tuple of active leaf paths |{% else %}| `current_state_path`, `current_state_name` | Current path tuple / short name; None after termination |{% endif %}
+| `is_ended`, `last_cycle_was_delta`, `cycle_count` | Termination, Delta status and completed cycle count |
+| `read_<input>()`, `get_input_<input>()`, `get_param_<param>()` | Implement input readers; use generated read-only getters |
+| `get_abstract_hook_map()`, `ABSTRACT_HOOKS` | Mapping of DSL abstract actions to override names |
+| `STATE_PATHS`, `EVENT_PATHS`, `VARIABLE_NAMES`, `DSL_SOURCE` | {% if embed_dsl_source is sameas true %}Generated model inventories and canonical export{% else %}Model text is empty{% endif %} |
+| `info()` | Diagnostic summary dictionary |
+
+### `ReadOnlyExecutionContext`
+
+Each action receives an independent read-only observation. Context methods below inspect that observation, without accessing live mutable storage.
+
+| Field / method | Purpose |
+| --- | --- |
+| `vars`, `inputs`, `parameters` | Independent read-only mappings for the executing action |
+| `state_path`, `active_leaf` | Executing state path; ancestor aspects report the active descendant leaf, composite enter/exit report the composite |
+| `action_name`, `abstract_target` | Resolved abstract target path |
+| `action_stage`, `call_stage` | Lifecycle callsite stage |
+| `named_ref` | Named ref callsite, or None for direct/anonymous calls |
+| `get_var(name)`, `has_var(name)` | Read/check persistent snapshot values |
+| `get_state_name()`, `get_full_state_path()` | Short/full path of the executing state |{% if model.has_regions %}
+| `configuration` | Position text at the moment of the call |{% endif %}
+
+### Errors
+
+| Error | Meaning |
+| --- | --- |
+| `NotImplementedError` | A required input reader has no implementation or explicit value |
+| `ValueError` | Unknown/missing names, invalid snapshots or numeric values |
+| `SimulationRuntimeExpressionError` | DSL expression evaluation failed; __cause__ preserves the numeric exception |
+| `SimulationRuntimeDfsError` | Validation exceeded its structural safety limit{% if model.has_regions %}, or a loop has no way out |
+| `SimulationRuntimeEventError` | An event name found no event, or is ambiguous between active leaves{% endif %} |
+
+Exceptions from application readers and actions propagate. Catch only failures your application can handle; report the cause before retrying. A failed cycle does not advance `cycle_count`.
+
+## Model reference
+
+### Variables
+
+{% if model.defines %}
+| Role | Name | Type | Initial DSL |
+| --- | --- | --- | --- |
+{% for def_item in model.defines.values() %}| `{{ {'input': 'input', 'param': 'param', 'control': 'control (def)', 'output': 'output'}[def_item.role.value] }}` | `{{ def_item.name }}` | `{{ def_item.type }}` | `{{ (def_item.init.to_ast_node() | string) if def_item.init is not none else '-' }}` |
+{% endfor %}
+{% else %}
+This model has no variable declarations.
+{% endif %}
+### State paths
+
+{% for state in model.walk_states() %}- `{{ state | state_path }}`
+{% endfor %}
+{% if model.has_regions %}### Region paths
+
+{% for region in model.walk_regions() %}- `{{ region.path | join('.') }}`
+{% endfor %}
+{% endif %}### Event paths
+
+{% for path in doc_event_paths.items | unique %}- `{{ path }}`
+{% else %}No declared events.
+{% endfor %}
+{% if embed_dsl_source is sameas true %}### Canonical model text
+
+`{{ machine_class_name(model) }}.DSL_SOURCE` embeds a canonical model export. The text is generated from the parsed model as a canonical / normalized model export, so it may differ from the user's file formatting, comments, or blank lines. Use it for diagnostics and traceability of the generated runtime's model semantics.
+
+The canonical export includes model documentation blocks. Do not place passwords, tokens, private keys, or other secrets in FCSTM documentation: this text is embedded in generated artifacts.
+
+{% set canonical_model = model.to_ast_node() | string -%}
+{% set canonical_fence = canonical_model | markdown_fence -%}
+{{ canonical_fence }}fcstm
+{{ canonical_model }}
+{{ canonical_fence }}{% else %}### Canonical model text
+
+Canonical model export is disabled. The model text API returns an empty string. Names, expressions and initial values remain visible. Keep secrets out of the model.{% endif %}

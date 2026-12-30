@@ -1,0 +1,147 @@
+{% set state_items = model.walk_states() | list -%}
+{% set event_ns = namespace(items=event_paths(model)) -%}
+{% set abstract_ns = namespace(rows=hook_rows(model)) -%}
+{% set action_ns = namespace(rows=action_rows(model)) -%}
+{% set m = machine_class_name(model) -%}
+{% set a = machine_macro_name(model) -%}
+
+{% macro quick_start() %}```cpp
+#include "machine.hpp"
+#include <stdio.h>
+#include <string.h>
+
+typedef pyfcstm_generated::{{ m }}_cpp::MachineWrapper Wrapper;
+
+typedef struct AppData {
+    Wrapper *owner;
+    Wrapper::Inputs inputs;
+    int hook_calls;
+    int event_active;
+} AppData;
+
+{% for item in model.inputs.values() %}static int app_read_{{ item.name | readonly_value_identifier }}(void *user_data, {% if item.type == 'int' %}Wrapper::Int{% else %}double{% endif %} *value)
+{
+    AppData *data = (AppData *)user_data;
+    /* Replace this lookup with your sensor/driver call; return 0 on failure. */
+    *value = data->inputs.{{ item.name | readonly_value_identifier }};
+    return 1;
+}
+
+{% endfor %}{% if abstract_ns.rows %}static void app_action(Wrapper::Machine *machine, const Wrapper::ExecutionContext *ctx, void *user_data)
+{
+    AppData *data = (AppData *)user_data;
+    (void)machine;
+    ++data->hook_calls;
+{% for item in model.inputs.values() %}    printf("input {{ item.name }} = %.17g\n", (double)data->owner->get_input_{{ item.name | readonly_value_identifier }}());
+{% endfor %}{% for item in model.parameters.values() %}    printf("param {{ item.name }} = %.17g\n", (double)data->owner->get_param_{{ item.name | readonly_value_identifier }}());
+{% endfor %}    printf("action %d stage %d\n", (int)ctx->action_id, (int)ctx->action_stage_id);
+}
+
+{% endif %}
+int main(void)
+{
+    Wrapper::InitOptions options;
+    AppData data;
+    memset(&options, 0, sizeof(options));
+    memset(&data, 0, sizeof(data));
+{% for item in model.parameters.values() %}    options.parameters.{{ item.name | readonly_value_identifier }} = 1;
+    options.parameters_present.{{ item.name | readonly_value_identifier }} = 1;
+{% endfor %}    Wrapper machine(options);
+    data.owner = &machine;
+    if (machine.last_error()[0] != '\0') {
+        fprintf(stderr, "%s\n", machine.last_error());
+        return 1;
+    }
+{% if model.inputs %}
+    Wrapper::InputProvider provider;
+    memset(&provider, 0, sizeof(provider));
+{% for item in model.inputs.values() %}    data.inputs.{{ item.name | readonly_value_identifier }} = 1;
+    provider.read_{{ item.name | readonly_value_identifier }} = app_read_{{ item.name | readonly_value_identifier }};
+{% endfor %}    machine.set_input_provider(&provider, &data);
+{% endif %}{% if abstract_ns.rows %}
+    Wrapper::Hooks hooks = {{ m | upper }}_HOOKS_INIT;
+{% for row in abstract_ns.rows %}    hooks.{{ row['hook_field'] }} = app_action;
+{% endfor %}    machine.set_hooks(&hooks, &data);
+{% endif %}
+    /* Keep this instance and AppData alive for subsequent host-scheduled cycles. */
+    if (!machine.cycle()) {
+        fprintf(stderr, "%s\n", machine.last_error());
+        return 2;
+    }
+{% for item in model.parameters.values() %}    printf("param {{ item.name }} = %.17g\n", (double)machine.get_param_{{ item.name | readonly_value_identifier }}());
+{% endfor %}{% for item in model.persistent_variables.values() %}    printf("{{ item.role.value }} {{ item.name }} = %.17g\n",
+           (double)machine.vars()->{{ item.name | to_c_identifier }});
+{% endfor %}    printf("hook calls = %d\n", data.hook_calls);
+    /* Send committed outputs to your actuator/driver after success. */
+    return 0;
+}
+```{% endmacro %}
+
+{% macro input_snapshot() %}```cpp
+Wrapper::Inputs inputs = data.inputs;
+if (!machine.cycle_with_inputs(inputs)) {
+    fprintf(stderr, "%s\n", machine.last_error());
+    return 2;
+}
+```{% endmacro %}
+
+{% macro initial_values() %}```cpp
+{% if model.persistent_variables %}{% for item in model.persistent_variables.values() %}options.vars.{{ item.name | to_c_identifier }} = {{ 0 if item.name in model.forced_variables else 1 }};
+options.vars_present.{{ item.name | to_c_identifier }} = 1;
+{% endfor %}{% else %}/* This model has no persistent variables to preset. */
+{% endif %}
+```{% endmacro %}
+
+{% macro hot_start() %}```cpp
+{% if model.has_regions %}Wrapper::Configuration configuration;
+Wrapper::Vars initial_vars = *machine.vars();
+Wrapper::Parameters parameters;
+memset(&parameters, 0, sizeof(parameters));
+{% for item in model.parameters.values() %}parameters.{{ item.name | readonly_value_identifier }} = machine.get_param_{{ item.name | readonly_value_identifier }}();
+{% endfor %}
+if (!machine.get_configuration(&configuration)) {
+    fprintf(stderr, "Cannot restore a completed machine as a live checkpoint\n");
+    return 3;
+}
+if (!machine.hot_start_at(configuration, initial_vars, parameters)) {
+    fprintf(stderr, "hot start failed: %s\n", machine.last_error());
+    return 3;
+}
+{% else %}Wrapper::StateId state = machine.current_state_id();
+Wrapper::Vars initial_vars = *machine.vars();
+Wrapper::Parameters parameters;
+memset(&parameters, 0, sizeof(parameters));
+{% for item in model.parameters.values() %}parameters.{{ item.name | readonly_value_identifier }} = machine.get_param_{{ item.name | readonly_value_identifier }}();
+{% endfor %}
+if (state == {{ a }}_INVALID_STATE_ID) {
+    fprintf(stderr, "Cannot restore a completed machine as a live checkpoint\n");
+    return 3;
+}
+if (!machine.hot_start(state, initial_vars, parameters)) {
+    fprintf(stderr, "hot start failed: %s\n", machine.last_error());
+    return 3;
+}
+{% endif %}```{% endmacro %}
+
+{% macro configuration() %}```cpp
+Wrapper::Configuration current;
+Wrapper::Configuration parsed;
+Wrapper::ConfigurationError parse_error;
+char text[512];
+size_t length;
+if (!machine.get_configuration(&current)) {
+    fprintf(stderr, "The machine has ended and has no configuration\n");
+    return 4;
+}
+length = Wrapper::format_configuration(current, text, sizeof(text));
+if (length >= sizeof(text)) {
+    fprintf(stderr, "The configuration text needs %lu bytes\n", (unsigned long)(length + 1u));
+    return 4;
+}
+printf("configuration = %s\n", text);
+if (!Wrapper::parse_configuration(text, &parsed, &parse_error)) {
+    fprintf(stderr, "configuration error %d at byte %lu: %s\n", parse_error.kind, (unsigned long)parse_error.position, parse_error.message);
+    return 4;
+}
+printf("round trip equal = %d\n", memcmp(&parsed, &current, sizeof(parsed)) == 0);
+```{% endmacro %}

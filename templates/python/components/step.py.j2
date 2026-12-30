@@ -1,0 +1,137 @@
+    def cycle(self, events=None, *, inputs=None):
+        """Freeze external inputs and execute one atomic model cycle."""
+        if self._ended:
+            return None
+        event_names = self._normalize_events(events)
+        overrides = {} if inputs is None else dict(inputs)
+        unknown_inputs = set(overrides) - set({{ symbols.input_items | map(attribute='name') | list | tojson }})
+        if unknown_inputs:
+            raise ValueError("Unknown inputs: %s" % sorted(unknown_inputs))
+        values = []
+{% for item in symbols.input_items %}        if {{ item.name | tojson }} in overrides:
+            value = overrides[{{ item.name | tojson }}]
+        else:
+            value = self.read_{{ item.name }}()
+        values.append(
+            self._normalize_persistent_value(
+                {{ item.name | tojson }},
+                value,
+                "input {{ item.name }}",
+            )
+        )
+{% endfor %}{% if symbols.input_items %}        committed_inputs = MappingProxyType(
+            {
+{% for item in symbols.input_items %}                {{ item.name | tojson }}: values[{{ loop.index0 }}],
+{% endfor %}            }
+        )
+{% else %}        committed_inputs = MappingProxyType({})
+{% endif %}
+        previous_inputs = self._active_inputs
+        try:
+            self._active_inputs = tuple(values)
+{% if plan.flat_owner is not none %}            if not self._advance_leaves(event_names):
+                self._cycle(event_names)
+{% else %}            self._cycle(event_names)
+{% endif %}        finally:
+            self._active_inputs = previous_inputs
+        self._last_inputs = committed_inputs
+        return None
+
+{% if plan.rows %}{% include 'components/cycle.py.j2' %}
+
+{% elif plan.leaves %}{% include 'components/leaves.py.j2' %}
+
+{% endif %}    def {{ '_checked_cycle' if plan.rows or plan.leaves else '_cycle' }}(self, events=None):{% raw %}
+        """
+        Advance the state machine by one cycle.
+
+        :param events: Resolved event paths of this cycle.
+        :type events: Tuple[str, ...]
+        :return: ``None``.
+        :rtype: None
+        """
+        self._last_cycle_was_delta = False
+        if self._ended:
+            return None
+        d_events = set(events or ())
+        self._outer_chain = []
+        self._memo = {}
+        self._memo_deps = []
+        self._overflow_depth = None
+
+        snapshot_stack = self._stack
+        snapshot_vars = self._vars
+        snapshot_entered_root = self._entered_root
+        snapshot_ended = self._ended
+
+        validation_stack = _clone_stack(snapshot_stack)
+        validation_vars = dict(snapshot_vars)
+        validation_entered_root = snapshot_entered_root
+        validation_ended = snapshot_ended
+
+        self._ledger = {}
+        try:
+            if not validation_entered_root:
+                validation_ended = self._initialize_context(
+                    validation_stack,
+                    validation_vars,
+                    d_events,
+                    is_validation_mode=True,
+                )
+                validation_entered_root = True
+            success, validation_ended = self._run_cycle_on_context(
+                validation_stack,
+                validation_vars,
+                d_events,
+                is_validation_mode=True,
+            )
+        except RecursionError as err:
+            if self._overflow_depth is None or self._overflow_depth < 2:
+                raise
+            raise SimulationRuntimeDfsError(
+                "The call stack was exhausted with group entries nested "
+                "%s deep within one cycle; the state machine "
+                "likely re-enters a group without bound, or the caller's own "
+                "stack was already deep." % (self._overflow_depth,)
+            ) from err
+
+        delta = not success
+        if success:
+{% endraw %}{% if plan.hooks %}            sim_stack = _clone_stack(snapshot_stack)
+            sim_vars = dict(snapshot_vars)
+            sim_entered_root = snapshot_entered_root
+            sim_ended = snapshot_ended
+            self._ledger = {}
+            if not sim_entered_root:
+                sim_ended = self._initialize_context(sim_stack, sim_vars, d_events)
+                sim_entered_root = True
+            success, sim_ended = self._run_cycle_on_context(
+                sim_stack, sim_vars, d_events
+            )
+            if not success:
+                delta = True
+
+{% else %}            sim_stack = validation_stack
+            sim_vars = validation_vars
+            sim_entered_root = validation_entered_root
+            sim_ended = validation_ended
+
+{% endif %}{% raw %}        if delta:
+            self._stack = snapshot_stack
+            self._vars = snapshot_vars
+            self._entered_root = snapshot_entered_root
+            self._ended = snapshot_ended
+            self._last_cycle_was_delta = True
+        else:
+            self._stack = [] if sim_ended else sim_stack
+            self._vars = sim_vars
+            self._entered_root = sim_entered_root
+            self._ended = sim_ended
+
+        self.cycle_count += 1
+
+        if self._ended or not self._stack:
+            self._ended = True
+            self._stack = []
+
+        return None{% endraw %}

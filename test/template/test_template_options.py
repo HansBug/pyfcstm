@@ -383,3 +383,30 @@ int main(void) {
 }
 """ % ("" if target.endswith("poll") else ", NULL, 0u")
     subprocess.check_call([str(build_consumer(output, consumer))])
+
+
+@pytest.mark.unittest
+@pytest.mark.parametrize("target", ("python",) + _NATIVE)
+def test_extracted_project_uses_its_own_components_across_models(tmp_path, target):
+    project = Path(extract_template(target, str(tmp_path / "templates")))
+    if target == "python":
+        part, output_file, prefix = "module.py.j2", "machine.py", "#"
+    else:
+        part, output_file, prefix = "native/prelude.c.j2", "machine.c", "//"
+    component = project / "components" / part
+    assert component.is_file()
+    component.write_text(
+        prefix + " local {{ model.root_state.name }}\n" + component.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    renderer = StateMachineCodeRenderer(str(project))
+    for name in ("Clock", "Sensor"):
+        model = load_state_machine_from_text(
+            "state %s { [*] -> On; state On; }" % name
+        )
+        output = tmp_path / name
+        renderer.render(model, str(output))
+        assert not (output / "components").exists()
+        text = (output / output_file).read_text(encoding="utf-8")
+        assert text.count(prefix + " local " + name + "\n") == 1
+        assert name + "Machine" in text

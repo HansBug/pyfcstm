@@ -1,0 +1,62 @@
+{# Import without context. Every value needed by an index comes from its plan. #}
+{% macro joint(idx) %}    _BOUND_{{ idx.sid }}_CUTS = {{ idx.cuts | repr }}
+    _BOUND_{{ idx.sid }}_MIN = {{ idx.cells[0] | repr }}
+    _BOUND_{{ idx.sid }}_{{ idx.method }} = {{ idx.search | repr }}
+    def _limit_{{ idx.sid }}(self):
+        k=self._search.bisect_right(self._BOUND_{{ idx.sid }}_CUTS, {{ idx.sample }})
+        if k>={{ idx.size }}:return ()
+        value={{ idx.cells[1] }}
+        if value>=self._BOUND_{{ idx.sid }}_MIN[k]:return (k,)
+{% if idx.method == 'NEXT' %}        while True:
+            k=self._BOUND_{{ idx.sid }}_NEXT[k]
+            if k>={{ idx.size }}:return ()
+            if value>=self._BOUND_{{ idx.sid }}_MIN[k]:return (k,)
+{%- elif idx.method == 'DESC' %}        k=self._search.bisect_left(self._BOUND_{{ idx.sid }}_DESC,-value,k+1)
+        return (k,) if k<{{ idx.size }} else ()
+{%- else %}        tree=self._BOUND_{{ idx.sid }}_TREE
+        node={{ idx.base }}+k
+        while node>1 and (node&1 or value<tree[node+1]):node>>=1
+        if node==1:return ()
+        node+=1
+        while node<{{ idx.base }}:
+            node*=2
+            if value<tree[node]:node+=1
+        return (node-{{ idx.base }},) if node<{{ idx.base + idx.size }} else ()
+{%- endif %}
+{%- endmacro %}
+
+{% macro declarations(indices) -%}
+{% set imports = namespace(search=false) -%}
+{% for idx in indices -%}
+{% if idx.kind == 'grid' %}    _EVENT_MATRIX_{{ idx.sid }} = {{ idx.cells | repr }}
+{%- else -%}
+{% if idx.kind != 'joint' %}    _CANDIDATES_{{ idx.sid }} = {{ idx.cells | repr }}{% endif %}
+{%- if idx.cuts is not none %}{{ '\n' if idx.kind != 'joint' }}
+{%- if not imports.search %}    import bisect as _search
+{% set imports.search = true -%}
+{% endif -%}
+{% if idx.kind == 'joint' %}{{ joint(idx) }}{% else %}    _CUTS_{{ idx.sid }} = {{ idx.cuts | repr }}{% endif %}
+{%- endif %}
+{%- endif %}{{ '\n' if not loop.last }}
+{%- endfor %}
+{%- endmacro %}
+
+{% macro sample(idx) -%}
+{% if idx.kind.startswith('computed') %}{{ idx.sample }}{% else %}self.get_input_{{ idx.sample }}(){% endif %}
+{%- endmacro %}
+
+{% macro select(indices) -%}
+{% for idx in indices %}        if not initial and sid == {{ idx.sid }}:
+{% if idx.kind == 'grid' %}            table = self._EVENT_MATRIX_{{ idx.sid }}.get(self.get_input_{{ idx.sample }}())
+            best = min((table[e] for e in events if e in table), default=None) if table and events else None
+            options = (options[best],) if best is not None else ()
+{%- else -%}
+{% if idx.kind == 'events' %}            table = self._CANDIDATES_{{ idx.sid }}
+            keys = sorted(k for e in events for k in table.get(e, ())) if events else ()
+{% elif idx.kind == 'joint' %}            keys = self._limit_{{ idx.sid }}()
+{% elif idx.cuts is none %}            keys = self._CANDIDATES_{{ idx.sid }}.get({{ sample(idx) }}, ())
+{% else %}            keys = self._CANDIDATES_{{ idx.sid }}[self._search.bisect_right(self._CUTS_{{ idx.sid }}, {{ sample(idx) }})]
+{% endif %}            options = map(options.__getitem__, keys)
+{%- endif %}{{ '\n' if not loop.last }}
+{%- endfor %}
+{%- endmacro %}

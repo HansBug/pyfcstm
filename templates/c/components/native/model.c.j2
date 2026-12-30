@@ -1,0 +1,56 @@
+{%- macro engine() -%}
+{{ plan.engine }}
+{%- set facts = plan.selection.requirements -%}
+{%- if facts.commit -%}
+    {% import 'components/native/region.c.j2' as region -%}
+    {{ region.commit(plan.layout.values, facts) }}
+{%- elif plan.walk -%}
+    {% import 'components/native/search.c.j2' as search -%}
+    {{ search.render(plan.walk, M, MM) }}
+{%- elif facts.group -%}
+    {% import 'components/native/groups.c.j2' as groups -%}
+    {{ groups.render(facts.group, M, MM) }}
+{%- endif -%}
+{%- endmacro -%}
+{% if plan.embed_source %}/* Embedded canonical model export for diagnostics and README cross-reference. */{% else %}/* Model export disabled by the template configuration. */{% endif %}
+{% macro canonical_text(dsl_source) %}static const char *_{{ M }}_dsl_source =
+{% if dsl_source -%}
+{% for line in dsl_source.splitlines(True) -%}
+{{ '    ' }}{{ plan.source_literal(line) }}{% if loop.last %};{% endif %}
+{% endfor -%}
+{% else %}
+    "";
+{% endif -%}
+
+{% endmacro %}
+{% if not dsl_source.isascii() %}
+/* UTF-8 bytes avoid surrogate escapes and compiler-dependent character sets. */
+static const unsigned char _{{ M }}_dsl_source[] = {
+{{ utf8_rows(dsl_source) }}
+};
+{% elif dsl_source | length >= 4095 %}
+#if ('A' == 65) && ('0' == 48) && ('\n' == 10) && (' ' == 32)
+static const char _{{ M }}_dsl_source[] = {
+{{ utf8_rows(dsl_source) }}
+};
+#else
+{{ canonical_text(dsl_source) }}
+#endif
+{% else %}
+{{ canonical_text(dsl_source) }}
+{% endif %}
+
+{{ plan.configuration() }}
+{{ checks.modulo(M, plan.divisors) }}
+{{ plan.table_types }}
+{{ plan.tables }}
+{% if plan.default_engine %}
+{{ plan.toggle }}
+{{ engine() }}
+#else
+{{ plan.default_engine }}
+#endif
+{% else %}
+{{ engine() }}
+{% endif %}
+{{ plan.bridge }}

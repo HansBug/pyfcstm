@@ -1,0 +1,168 @@
+#if !defined(PYFCSTM_GENERATED_NO_HEAP)
+{{ M }} *{{ M }}_create_uninitialized(void)
+{
+    return ({{ M }} *)calloc(1u, sizeof({{ M }}));
+}
+
+{{ M }} *{{ M }}_create(void)
+{
+    {{ M }} *machine = {{ M }}_create_uninitialized();
+    if (machine == NULL) {
+        return NULL;
+    }
+    {{ M }}_init(machine);
+    return machine;
+}
+
+void {{ M }}_destroy({{ M }} *machine)
+{
+    free(machine);
+}
+#endif
+
+int {{ M }}_init({{ M }} *machine)
+{
+    return {{ M }}_init_with_options(machine, NULL);
+}
+
+int {{ M }}_init_with_options(
+    {{ M }} *machine,
+    const {{ M }}InitOptions *options)
+{
+    _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return {{ MM }}_FAILURE;
+    }
+
+{% if plan.default_engine %}
+{{ plan.toggle }}
+    /* Only slots available to this plan can be read in a cycle. */
+    memset(machine, 0, offsetof({{ M }}, _private) + offsetof(_{{ M }}Priv, arena){% if plan.storage.slots %} + {{ plan.storage.slots }}u * sizeof(_{{ M }}Node){% endif %});
+    memset(machine->_private + offsetof(_{{ M }}Priv, events), 0,
+           sizeof(_{{ M }}Priv) - offsetof(_{{ M }}Priv, events));
+#else
+    memset(machine, 0, sizeof(*machine));
+#endif
+{% else %}    memset(machine, 0, sizeof(*machine));
+{% endif %}
+
+    p = _{{ M }}_priv(machine);
+    if (_{{ M }}_reset_parameters(machine, &p->parameters, options) != {{ MM }}_SUCCESS) {
+        return {{ MM }}_FAILURE;
+    }
+    if (_{{ M }}_reset_vars(machine, &p->ctx.vars, options) != {{ MM }}_SUCCESS) {
+        return {{ MM }}_FAILURE;
+    }
+{{ checks.finite(M, MM, plan, 'init') }}{% for storage, declarations in [('parameters', model.parameters)] %}
+{% for item in declarations.values() if item.type == 'float' %}    if (!(p->{{ storage }}.{{ (item.name | to_c_identifier) if storage == 'ctx.vars' else (item.name | readonly_value_identifier) }} >= -DBL_MAX && p->{{ storage }}.{{ (item.name | to_c_identifier) if storage == 'ctx.vars' else (item.name | readonly_value_identifier) }} <= DBL_MAX)) {
+        _{{ M }}_set_error(machine, "Initial value for {{ item.name }} must be finite");
+        return {{ MM }}_FAILURE;
+    }
+{% endfor %}{% endfor %}    _{{ M }}_reset_ctx(&p->ctx);
+    p->started = 0;
+    p->initialized = 1;
+    p->delta = 0;
+    p->active_vars = NULL;
+    _{{ M }}_clear_error(machine);
+    return {{ MM }}_SUCCESS;
+}
+
+{% macro declare_restore() %}    _{{ M }}Priv *p;
+{% if not plan.hot %}    _{{ M }}Ctx context;
+{% endif %}{% endmacro %}
+{% macro validate_restore() %}    p = _{{ M }}_priv(machine);
+{% if model.parameters %}    if (parameters == NULL) {
+        _{{ M }}_set_error(machine, "Hot start requires complete parameters");
+        return {{ MM }}_FAILURE;
+    }
+{% else %}    (void)parameters;
+{% endif %}{% if not plan.hot %}    memset(&context, 0, sizeof(context));
+    context.vars = *initial_vars;
+{% endif %}{{ checks.finite(M, MM, plan, 'hot' if plan.hot else 'temporary') }}
+{% for item in model.parameters.values() if item.type == 'float' %}    if (!(parameters->{{ item.name | readonly_value_identifier }} >= -DBL_MAX && parameters->{{ item.name | readonly_value_identifier }} <= DBL_MAX)) {
+        _{{ M }}_set_error(machine, "Initial value for {{ item.name }} must be finite");
+        return {{ MM }}_FAILURE;
+    }
+{% endfor %}{% endmacro %}
+{% macro commit_restore() %}{% if plan.hot %}    p->ctx.vars = *initial_vars;
+{% else %}    p->ctx = context;
+{% endif %}{% if model.parameters %}    p->parameters = *parameters;
+{% endif %}    memset(&p->last_inputs, 0, sizeof(p->last_inputs));
+    p->has_last_inputs = 0;
+    p->active_inputs = NULL;
+    p->started = 1;
+{% if plan.guard %}{% if plan.default_engine %}
+{{ plan.toggle }}
+{% endif %}    p->ctx.after_pending[0] = 1;
+{% if plan.default_engine %}#endif
+{% endif %}{% endif %}    p->initialized = 1;
+    p->delta = 0;
+    p->active_vars = NULL;
+    _{{ M }}_clear_error(machine);
+    return {{ MM }}_SUCCESS;
+{% endmacro %}
+int {{ M }}_hot_start(
+    {{ M }} *machine,
+    {{ M }}StateId initial_state_id,
+    const {{ M }}Vars *initial_vars)
+{
+    return {{ M }}_hot_start_with_parameters(machine, initial_state_id, initial_vars, NULL);
+}
+
+int {{ M }}_hot_start_with_parameters(
+    {{ M }} *machine,
+    {{ M }}StateId initial_state_id,
+    const {{ M }}Vars *initial_vars,
+    const {{ M }}Parameters *parameters)
+{
+{% if plan.single %}{{ declare_restore() }}
+{% else %}    {{ M }}Configuration configuration;
+{% endif %}    if (machine == NULL || initial_vars == NULL) {
+        return {{ MM }}_FAILURE;
+    }
+    if (!_{{ M }}_state_id_is_valid((int)initial_state_id)) {
+        _{{ M }}_set_error(machine, "Invalid state id: %d", (int)initial_state_id);
+        return {{ MM }}_FAILURE;
+    }
+{% if plan.single %}{{ validate_restore() }}
+    _{{ M }}_single_position(p,(int)initial_state_id);
+{{ commit_restore() }}
+{% else %}    _{{ M }}_configuration_of_state((int)initial_state_id, &configuration);
+    return {{ M }}_hot_start_at_with_parameters(machine, &configuration, initial_vars, parameters);
+{% endif %}
+}
+
+int {{ M }}_hot_start_at(
+    {{ M }} *machine,
+    const {{ M }}Configuration *configuration,
+    const {{ M }}Vars *initial_vars)
+{
+    return {{ M }}_hot_start_at_with_parameters(machine, configuration, initial_vars, NULL);
+}
+
+int {{ M }}_hot_start_at_with_parameters(
+    {{ M }} *machine,
+    const {{ M }}Configuration *configuration,
+    const {{ M }}Vars *initial_vars,
+    const {{ M }}Parameters *parameters)
+{
+{{ declare_restore() }}
+    if (machine == NULL || configuration == NULL || initial_vars == NULL) {
+        return {{ MM }}_FAILURE;
+    }
+{{ validate_restore() }}
+    if (_{{ M }}_configuration_to_ctx(p, configuration, {% if plan.hot %}&p->ctx{% else %}&context{% endif %}) != 0) {
+        return {{ MM }}_FAILURE;
+    }
+{{ commit_restore() }}
+}
+
+int {{ M }}_get_configuration(
+    const {{ M }} *machine,
+    {{ M }}Configuration *configuration)
+{
+    if (machine == NULL || configuration == NULL) {
+        return {{ MM }}_FAILURE;
+    }
+    return _{{ M }}_ctx_to_configuration(&_{{ M }}_priv_const(machine)->ctx, configuration) ? {{ MM }}_SUCCESS : {{ MM }}_FAILURE;
+}

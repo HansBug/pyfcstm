@@ -39,11 +39,11 @@ Shared fixtures use top-level `parameters`, `initial.vars` / `initial.outputs`, 
 
 Keep generated code Python 3.7+ and standard-library-only. Preserve exact input/parameter suffixes, `read_*` overrides, keyword-only `parameters` / `inputs`, read-only parameter/input snapshots and complete constructor forwarding in documented subclasses. Representative artifacts must pass Ruff check and format with an explicit Python 3.7 target.
 
-`pyfcstm/render/emit/python_predicates.py` and `machine.py.j2` control guard and condition layout together. Check long nested conditions, hidden names, floating-point literals and short-circuit order. After `make tpl`, run `python -m pytest test/template/python/test_transaction.py` and check the generated modules with Ruff.
+`pyfcstm_templates/python/predicates.py` and `machine.py.j2` control guard and condition layout together. Check long nested conditions, hidden names, floating-point literals and short-circuit order. After `make tpl`, run `python -m pytest test/template/python/test_transaction.py` and check the generated modules with Ruff.
 
 ### Regions and the kernel
 
-`config.yaml` registers `pyfcstm.render.emit.python_plan.ModulePlan`. It selects cycle methods using the model's stable targets, write sets and hooks. `machine.py.j2` retains checked search and hot start and advances regions in declaration order. `embed_dsl_source` defaults to `true`. Disabling it leaves an empty `DSL_SOURCE`. Python has no `compact_storage` option. Preserve these invariants.
+`config.yaml` registers `pyfcstm_templates.python.ModulePlan`. It selects cycle methods using the model's stable targets, write sets and hooks. `machine.py.j2` retains checked search and hot start and advances regions in declaration order. `embed_dsl_source` defaults to `true`. Disabling it leaves an empty `DSL_SOURCE`. Python has no `compact_storage` option. Preserve these invariants.
 
 - Behavior is the contract, not the text of the generated files: every shared fixture, including every `regions` fixture, and every test of the generated runtime must keep passing, and the alignment runner compares the exception class and message text and the position text, so a message of the kernel is copied from the simulator, never reworded.
 - A change to the simulator's region behavior is ported in the same change; do not let the two kernels drift. A behavior the fixtures do not pin down is checked with random models, with and without regions, against the simulator, including a hot start from the position of the oracle in the middle of a run.

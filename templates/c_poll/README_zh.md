@@ -7,7 +7,7 @@
 | 模板源码 | 维护职责 | 生成产物 |
 | --- | --- | --- |
 | `machine.h.j2` | 公开 C 集成面模板，包括事件查询类型；不透明状态机类型、容量宏、配置与热启动声明 | `machine.h` |
-| `machine.c.j2` | 变量角色与事件查询胶水代码；嵌入由 `pyfcstm/render/emit/` 和 C 内核辅助函数 按模型生成的内核 | `machine.c` |
+| `machine.c.j2` | 变量角色与事件查询胶水代码；嵌入由 `pyfcstm_templates/` 和 C 内核辅助函数 按模型生成的内核 | `machine.c` |
 | `README.md.j2` | 英文生成物用户手册 | `README.md` |
 | `README_zh.md.j2` | 中文生成物用户手册 | `README_zh.md` |
 | `config.yaml` | 渲染器配置、C 语句渲染、辅助函数命名和忽略规则 | 不复制 |
@@ -24,7 +24,7 @@
 | 角色接口或生命周期行为 | 运行时源码、生成指南/API 表、角色测试和语义对齐 |
 | 表达式/getter 生成 | `../../pyfcstm/render/c_runtime.py`、`config.yaml` 显式导入、C 与轮询内核及两套 C++ 封装 |
 | input/param 标识符 | `readonly_value_identifier`；同步声明、getter、输入提供器、README 示例和 ABI 测试 |
-| 执行内核、配置类型或容量宏 | `../../pyfcstm/render/emit/`、`c_kernel.py`、`c_kernel_engine.py`、`c_configuration.py`，两个 C 模板的 `machine.h.j2` / `machine.c.j2`，两套封装，生成指南，`test/render/test_c_kernel.py`、`test/render/test_c_configuration.py` 以及区域和对齐测试 |
+| 执行内核、配置类型或容量宏 | `../../pyfcstm_templates/`、`c_kernel.py`、`c_kernel_engine.py`、`c_configuration.py`，两个 C 模板的 `machine.h.j2` / `machine.c.j2`，两套封装，生成指南，`test/render/test_c_kernel.py`、`test/render/test_c_configuration.py` 以及区域和对齐测试 |
 | 原生共有行为 | 同步 `c` 与 `c_poll`；改动也影响 `cpp` 和 `cpp_poll` 封装 |
 
 ## 运行时契约
@@ -48,7 +48,7 @@
 
 ## 专用化内核
 
-`config.yaml` 在 `globals` 注册 `pyfcstm.render.emit.native.NativePlan`。`machine.c.j2` 与 `machine.h.j2` 根据相同模型独立计算一致的布局。两者直接输出声明、接口和实现。默认 `compact_storage: false`，`embed_dsl_source: true`。
+`config.yaml` 在 `globals` 注册 `pyfcstm_templates.native.NativePlan`。`machine.c.j2` 与 `machine.h.j2` 根据相同模型独立计算一致的布局。两者直接输出声明、接口和实现。默认 `compact_storage: false`，`embed_dsl_source: true`。
 
 | 生成模块 | 职责 |
 | --- | --- |

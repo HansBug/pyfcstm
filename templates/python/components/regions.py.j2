@@ -1,0 +1,210 @@
+{% raw %}    # -- actions and aspects -----------------------------------------------------
+
+    def _hook(self, method, vars_, state_path, active_leaf, info):
+        """Call one abstract hook with a read-only snapshot of this moment."""
+        ctx = ReadOnlyExecutionContext(
+            state_path=state_path,
+            vars=dict(vars_),
+            action_name=info[0],
+            action_stage=info[1],
+            active_leaf=active_leaf,
+            call_stage=info[2],
+            abstract_target=info[3],
+            named_ref=info[4],
+            parameters=self.parameters,
+            inputs=self._context_inputs(),
+            configuration={% endraw %}{% if plan.use_labels %}_hook_position(self._root_stack){% else %}_position_text(_position_of_stack(self._root_stack)){% endif %}{% raw %},
+        )
+        old_vars = self._vars
+        self._vars = vars_
+        try:
+            method(ctx)
+        finally:
+            self._vars = old_vars
+
+    def _wrapped_state_path(self, scope):
+        stack, index = _find_frame_in(self._root_stack, scope)
+        while True:
+            frame = stack[index]
+            if frame.branches is not None and len(frame.branches) == 1:
+                stack, index = frame.branches[0].stack, 0
+            elif (
+                _IS_REGION[frame.state] or frame.branches is None
+            ) and index + 1 < len(stack):
+                index += 1
+            else:
+                break
+        return _PATH[stack[index].state]
+
+    def _flush_after_aspects(self, vars_, is_validation_mode, prefix=()):
+        ledger = self._ledger
+        owed = [
+            scope
+            for scope, entry in ledger.items()
+            if entry[1] and _PATH[scope][: len(prefix)] == prefix
+        ]
+        for scope in sorted(owed, key=_FLUSH_RANK.__getitem__):
+            ledger[scope][1] = False
+            flush = self._ASPECT_AFTER[scope]
+            if flush is not None:
+                flush(self, vars_, is_validation_mode)
+
+    @staticmethod
+    def _copy_ledger(ledger):
+        return {scope: list(entry) for scope, entry in ledger.items()}
+
+    def _run_owner_plain_after(self, owner, vars_, is_validation_mode):
+        run = self._PLAIN_AFTER[owner]
+        if run is not None:
+            run(self, vars_, is_validation_mode)
+
+    # -- entering states and groups -------------------------------------------------
+
+    def _attempt_init_transition(
+        self, stack, vars_, d_events, is_validation_mode=False
+    ):
+        transition = self._PICK_INIT[stack[-1].state](
+            self, stack, vars_, d_events, self._validate_initial_transition
+        )
+        if transition is None:
+            return False
+        self._TAKE[transition](self, stack, vars_, is_validation_mode)
+        return True
+
+    def _current_outer(self):
+        return self._outer_chain[-1] if self._outer_chain else None
+
+    def _init_group(self, stack, vars_, d_events, is_validation_mode=False, outer=None):
+        self._init_depth += 1
+        try:
+            if self._init_depth > self._DFS_STRUCTURAL_DEPTH_LIMIT:
+                limit = self._DFS_STRUCTURAL_DEPTH_LIMIT
+                raise SimulationRuntimeDfsError(
+                    "Group initialization nested deeper than the structural safety "
+                    "limit (%s) within one cycle; the state machine either "
+                    "enters more than %s groups inside one another or one "
+                    "after another in the same cycle, or re-enters a group without "
+                    "bound." % (limit, limit)
+                )
+            frame = stack[-1]
+            pending = frame.plain_before_pending
+            for index, branch in enumerate(frame.branches):
+                region_frame = _Frame(branch.region, _INIT_WAIT, pending)
+                branch.stack = [region_frame]
+                run = _Run(is_validation_mode=is_validation_mode)
+                self._outer_chain.append(_Outer(stack, index, outer))
+                try:
+                    outcome = self._advance_stack(branch.stack, vars_, d_events, run)
+                finally:
+                    self._outer_chain.pop()
+                if outcome not in (_STABLE, _REGION_DONE):
+                    return False
+                self._flush_after_aspects(
+                    vars_, is_validation_mode, _PATH[branch.region]
+                )
+                # The first non-pseudo child entered anywhere in the group consumes
+                # the owner's plain ``during before`` boundary actions.
+                pending = region_frame.plain_before_pending
+            frame.plain_before_pending = False
+            self._finish_group_advance(frame, vars_, is_validation_mode, entered=True)
+            return True
+        except RecursionError:
+            # RecursionError: the interpreter's call stack ran out somewhere
+            # below this group entry. Only note how deep the entries were
+            # nested, so that the cycle can say so; nothing else is safe to do
+            # this close to the limit.
+            if self._overflow_depth is None:
+                self._overflow_depth = self._init_depth
+            raise
+        finally:
+            self._init_depth -= 1
+
+    def _finish_group_advance(self, frame, vars_, is_validation_mode, entered=False):
+        if all(branch.status == "done" for branch in frame.branches):
+            self._run_owner_plain_after(frame.state, vars_, is_validation_mode)
+            frame.mode = _POST_CHILD_EXIT
+        else:
+            frame.mode = _AFTER_ENTRY if entered else _ACTIVE
+
+    def _advance_owner(self, stack, vars_, d_events, run):
+        frame = stack[-1]
+        if frame.mode == _INIT_WAIT:
+            ok = self._init_group(
+                stack,
+                vars_,
+                d_events,
+                is_validation_mode=run.is_validation_mode,
+                outer=self._current_outer(),
+            )
+            return _CONTINUE if ok else _FAILED
+        for index, branch in enumerate(frame.branches):
+            if branch.status == "done":
+                continue
+            if branch.status == "pending":
+                # Only a hot start leaves an owner at work with a region that
+                # has not been initialized: it gets its turn like the others.
+                branch.stack = [_Frame(branch.region, _INIT_WAIT)]
+            self._outer_chain.append(_Outer(stack, index, self._current_outer()))
+            try:
+                outcome = self._advance_stack(branch.stack, vars_, d_events, run)
+            finally:
+                self._outer_chain.pop()
+            if outcome not in (_STABLE, _REGION_DONE):
+                return _FAILED
+            self._flush_after_aspects(
+                vars_, run.is_validation_mode, _PATH[branch.region]
+            )
+        self._finish_group_advance(frame, vars_, run.is_validation_mode)
+        return _CONTINUE if frame.mode == _POST_CHILD_EXIT else _STABLE
+
+    # -- judging a candidate ------------------------------------------------------------
+
+    def _continuation_viable(self, branch_stack, vars_, d_events, outer):
+        owner_stack = _clone_stack(outer.stack)
+        owner_frame = owner_stack[-1]
+        owner_frame.branches[outer.index].stack = _clone_stack(branch_stack)
+        if any(branch.status != "done" for branch in owner_frame.branches):
+            return True
+        sim_vars = dict(vars_)
+        self._run_owner_plain_after(owner_frame.state, sim_vars, True)
+        owner_frame.mode = _POST_CHILD_EXIT
+        return self._owner_can_continue(owner_stack, sim_vars, d_events, outer.parent)
+
+    def _owner_can_continue(self, owner_stack, vars_, d_events, outer):
+        signature = _create_execution_signature(owner_stack, vars_)
+        key = (signature, self._enclosing_shapes(outer))
+        # A group only hands control back inside a check started by
+        # _judge.
+        self._memo_deps[-1].add(key)
+        # Seeing this position again is the loop that the starting points of
+        # the checks would find one round later; stopping here keeps the
+        # nesting one level lower.
+        if key in self._continuation_trail:
+            raise _SimulationRuntimeLivelockError((signature, signature))
+        self._continuation_trail.append(key)
+        try:
+            memo_key = self._memo_key(("continuation",), owner_stack, vars_, outer)
+            viable = self._memo_get(memo_key)
+            if viable is None:
+                self._memo_deps.append(set())
+                try:
+                    viable = self._validation_search_reaches_stable(
+                        owner_stack, vars_, d_events, outer=outer
+                    )
+                finally:
+                    positions = self._memo_close()
+                self._memo_put(memo_key, viable, positions)
+            return viable
+        finally:
+            self._continuation_trail.pop()
+
+    @staticmethod
+    def _enclosing_shapes(outer):
+        shapes = []
+        while outer is not None:
+            # The branch being examined is described by its own stack; what the
+            # enclosing stack still holds in that slot may be out of date.
+            shapes.append(_stack_shape(outer.stack, outer.index))
+            outer = outer.parent
+        return tuple(shapes)
+{% endraw %}

@@ -1,0 +1,165 @@
+static int _{{ M }}_event_checks_required(void)
+{
+{% if event_list %}
+    return 1;
+{% else %}
+    return 0;
+{% endif %}
+}
+
+{% if plan.poll_table %}
+typedef char _{{ M }}CheckOffsetsFit[(sizeof({{ M }}EventChecks) < 65536u) ? 1 : -1];
+static const unsigned short _{{ M }}_check_offsets[] = {
+{% for event_path in event_list %}    offsetof({{ M }}EventChecks, {{ event_check_field_id_name(event_path) }}),
+{% endfor %}};
+static {{ M }}EventCheckFn _{{ M }}_check_at(const {{ M }}EventChecks *checks, int id)
+{
+    const unsigned char *member = (const unsigned char *)checks + _{{ M }}_check_offsets[id];
+    return *(const {{ M }}EventCheckFn *)(const void *)member;
+}
+{% endif %}
+static int _{{ M }}_validate_event_checks(
+    {{ M }} *machine,
+    const {{ M }}EventChecks *event_checks)
+{
+    if (!_{{ M }}_event_checks_required()) {
+        return {{ MM }}_SUCCESS;
+    }
+    if (event_checks == NULL) {
+        _{{ M }}_set_error(
+            machine,
+            "Event checks are required before cycle(). Call {{ M }}_set_event_checks(...) with a complete generated event-check table.");
+        return {{ MM }}_FAILURE;
+    }
+{% if plan.poll_table %}
+    {
+        static const char *const fields[] = {
+{% for event_path in event_list %}            "{{ event_check_field_id_name(event_path) }}",
+{% endfor %}        };
+        int i;
+        for (i=0; i<{{ MM }}_EVENT_COUNT; ++i) {
+            if (!_{{ M }}_check_at(event_checks,i)) {
+                _{{ M }}_set_error(machine,"Missing required event check function: {{ M }}EventChecks.%s.",fields[i]);
+                return {{ MM }}_FAILURE;
+            }
+        }
+    }
+{% else %}
+{% for event_path in event_list %}
+    if (event_checks->{{ event_check_field_id_name(event_path) }} == NULL) {
+        _{{ M }}_set_error(
+            machine,
+            "Missing required event check function: {{ M }}EventChecks.{{ event_check_field_id_name(event_path) }}.");
+        return {{ MM }}_FAILURE;
+    }
+{% endfor %}
+
+{% endif %}
+    return {{ MM }}_SUCCESS;
+}
+
+static int _{{ M }}_require_event_checks_mounted({{ M }} *machine)
+{
+    if (!_{{ M }}_event_checks_required()) {
+        return {{ MM }}_SUCCESS;
+    }
+    if (machine != NULL && _{{ M }}_priv(machine)->event_checks_mounted) {
+        return {{ MM }}_SUCCESS;
+    }
+    _{{ M }}_set_error(
+        machine,
+        "Event checks are not mounted for this c_poll runtime. Call {{ M }}_set_event_checks(...) with all generated check_xxx fields populated before cycle().");
+    return {{ MM }}_FAILURE;
+}
+
+{% if plan.reset_poll %}
+{% if plan.once and plan.default_engine %}{{ plan.cache_condition }}
+{% endif %}static void _{{ M }}_event_set_reset(_{{ M }}EventSet *event_set)
+{
+    size_t i;
+
+    for (i = 0u; i < sizeof(event_set->active_bitset) / sizeof(event_set->active_bitset[0]); ++i) {
+        event_set->active_bitset[i] = 0ul;
+        event_set->evaluated_bitset[i] = 0ul;
+    }
+}
+
+{% if plan.once and plan.default_engine %}#endif
+{% endif %}{% endif %}
+/* The callback sees the specified ordered view. The provider can inspect an earlier pointer. */
+static int _{{ M }}_execute_check_vars(_{{ M }}Priv *p, const {{ M }}Vars *values, int state, int event_id)
+{
+    {{ M }}EventContext event_ctx;
+    {{ M }} *machine = _{{ M }}_pub(p);
+    (void)state;
+    if (!_{{ M }}_event_id_is_valid(event_id)) {
+        _{{ M }}_set_error(machine, "Invalid event id: %d", event_id);
+        return 0;
+    }
+    if (p->event_checks == NULL) {
+        _{{ M }}_set_error(machine, "Event checks are not mounted for this c_poll runtime. Call {{ M }}_set_event_checks(...) before cycle().");
+        return 0;
+    }
+    event_ctx.event_id = ({{ M }}EventId)event_id;
+{% if not model.has_regions %}    event_ctx.current_state_id = ({{ M }}StateId)state;
+{% endif %}    event_ctx.vars = values;
+    (void)event_ctx;
+{% if plan.poll_table %}    return _{{ M }}_check_at(p->event_checks,event_id)(machine,&event_ctx,p->event_check_user_data) != 0;
+{% else %}    switch (event_id) {
+{% for event_path in event_list %}    case {{ loop.index0 }}:
+        return p->event_checks->{{ event_check_field_id_name(event_path) }}(machine,&event_ctx,p->event_check_user_data) != 0;
+{% endfor %}    default:
+        _{{ M }}_set_error(machine, "Invalid event id: %d", event_id);
+        return 0;
+    }
+{% endif %}}
+static int _{{ M }}_execute_event_check(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int event_id)
+{
+{% if model.has_regions %}    return _{{ M }}_execute_check_vars(p,&context->vars,0,event_id);
+{% else %}    int state=context->main.size>0 ? context->main.frames[context->main.size-1].state : {{ MM }}_INVALID_STATE_ID;
+    return _{{ M }}_execute_check_vars(p,&context->vars,state,event_id);
+{% endif %}}
+{% if plan.probe %}
+static PYFCSTM_GENERATED_UNUSED void _{{ M }}_probe_{{ plan.probe }}(_{{ M }}Priv *p, {% if plan.probe != 'parent' %}const {{ M }}Vars *values, {% endif %}{% if plan.probe == 'state' %}int state, {% endif %}int id)
+{
+    size_t w=(unsigned)id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
+    unsigned long mask=1ul << ((unsigned)id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
+    if (!(p->events.evaluated_bitset[w] & mask)) {
+{% if plan.probe == 'parent' %}        {{ M }}Vars trial=p->ctx.vars;
+        const {{ M }}Vars *values=&trial;
+{% endif %}        int active=_{{ M }}_execute_check_vars(p,values,{% if plan.probe=='state' %}state{% else %}0{% endif %},id);
+        p->events.evaluated_bitset[w] |= mask;
+        if (active) p->events.active_bitset[w] |= mask;
+    }
+}
+{% endif %}{% if plan.once %}
+static PYFCSTM_GENERATED_UNUSED int _{{ M }}_poll_once(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int id)
+{
+    return id<0 || _{{ M }}_execute_event_check(p,context,id);
+}
+{% endif %}
+{% if plan.reset_poll %}
+/* Whether the transition event `event_id` is active in this cycle: asked once, at the first need. */
+static PYFCSTM_GENERATED_UNUSED int _{{ M }}_event_active(_{{ M }}Priv *p, const _{{ M }}Ctx *context, int event_id)
+{
+    size_t word_index;
+    unsigned long mask;
+    int is_active;
+
+    if (event_id < 0) {
+        return 1;
+    }
+    word_index = (size_t)event_id / {{ MM }}_EVENTSET_WORD_BITS_INTERNAL;
+    mask = 1ul << ((size_t)event_id % {{ MM }}_EVENTSET_WORD_BITS_INTERNAL);
+    if ((p->events.evaluated_bitset[word_index] & mask) != 0ul) {
+        return (p->events.active_bitset[word_index] & mask) != 0ul;
+    }
+    is_active = _{{ M }}_execute_event_check(p, context, event_id);
+    p->events.evaluated_bitset[word_index] |= mask;
+    if (is_active) {
+        p->events.active_bitset[word_index] |= mask;
+    }
+    return is_active;
+}
+
+{% endif %}

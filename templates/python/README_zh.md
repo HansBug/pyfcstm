@@ -39,11 +39,11 @@
 
 生成代码保持 Python 3.7+ 和仅标准库依赖。保留 input/param 名称的准确后缀、`read_*` 覆写入口、仅关键字参数 `parameters` / `inputs`、只读参数/输入快照，以及示例子类完整的构造参数转发。代表性产物必须通过显式 Python 3.7 目标的 Ruff 检查与格式门禁。
 
-`pyfcstm/render/emit/python_predicates.py` 和 `machine.py.j2` 共同决定守卫与条件的换行。更新时同时检查长嵌套条件、隐藏变量、浮点字面量和短路求值。在 `make tpl` 之后运行 `python -m pytest test/template/python/test_transaction.py`，并用 Ruff 检查生成模块。
+`pyfcstm_templates/python/predicates.py` 和 `machine.py.j2` 共同决定守卫与条件的换行。更新时同时检查长嵌套条件、隐藏变量、浮点字面量和短路求值。在 `make tpl` 之后运行 `python -m pytest test/template/python/test_transaction.py`，并用 Ruff 检查生成模块。
 
 ### Region 与内核
 
-`config.yaml` 注册 `pyfcstm.render.emit.python_plan.ModulePlan`。它分析可停目标、写集和钩子，选择本模型可用的周期方法。`machine.py.j2` 保留完整搜索和热启动路径，按书写顺序执行区域。默认 `embed_dsl_source: true`，关闭后 `DSL_SOURCE` 为空字符串。Python 没有 `compact_storage`。维护时还需验证下列行为。
+`config.yaml` 注册 `pyfcstm_templates.python.ModulePlan`。它分析可停目标、写集和钩子，选择本模型可用的周期方法。`machine.py.j2` 保留完整搜索和热启动路径，按书写顺序执行区域。默认 `embed_dsl_source: true`，关闭后 `DSL_SOURCE` 为空字符串。Python 没有 `compact_storage`。维护时还需验证下列行为。
 
 - 约束的是行为，不是生成文件的文本：所有共享用例（包括全部 `regions` 用例）和生成运行时的全部测试必须继续通过；对齐 runner 会比较异常类别、消息文本和位置文本，所以内核里的消息照抄仿真器，不改写措辞。
 - 仿真器的 region 行为改动要在同一次改动里移植过来，不要让两套内核漂移；用例没有钉住的行为，用含与不含 region 的随机模型对照仿真器检查，包括在运行中途按仿真器的位置热启动。

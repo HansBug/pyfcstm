@@ -1,0 +1,107 @@
+{% macro info(v, declaration, index) %}static int {{ v.P }}position_info(int s)
+{
+    (void)s;
+{{ declaration }}    return {{ index }};
+}
+
+{% endmacro %}
+
+{% macro chain(v, flat) %}static void {{ v.P }}place_chain({{ v.T }}Frame *frames, int *size, int state)
+{
+    int k = state, i = *size;
+    while (k >= 0 && k < {{ v.NS }}) {
+        ++i;
+        k = {% if flat %}(({{ v.P }}position_info(k)>>1)-1){% else %}{{ v.P }}scope_parent[k]{% endif %};
+    }
+    *size = i;
+    while (state >= 0 && state < {{ v.NS }}) {
+        --i;
+        frames[i].state = (short)state;
+        frames[i].mode = {{ v.MM }}_K_ACTIVE;
+        frames[i].plain_before_pending = 0;
+        state = {% if flat %}(({{ v.P }}position_info(state)>>1)-1){% else %}{{ v.P }}scope_parent[state]{% endif %};
+    }
+}
+
+{% endmacro %}
+
+{% macro reject(v, path) %}    for (region = -1; region < {{ v.NR }}; ++region) {
+        int index, owner;
+        if (region < 0) owner = (int)configuration->at;
+        else {
+            if (configuration->regions[region] == {{ v.MM }}_REGION_SLOT_PENDING ||
+                configuration->regions[region] == {{ v.MM }}_REGION_SLOT_DONE) continue;
+            owner = (int)configuration->regions[region];
+        }
+        if (!{{ v.M }}_configuration_states[owner].region_count) continue;
+        for (index = 0; index < {{ v.M }}_configuration_states[owner].region_count; ++index) {
+            if (configuration->regions[({{ v.M }}_configuration_states[owner].first_region + index)] != {{ v.MM }}_REGION_SLOT_DONE) break;
+        }
+        if (index == {{ v.M }}_configuration_states[owner].region_count) {
+            {{ v.P }}set_error({{ v.P }}pub(m), "All regions are Done at '%s'; a finished owner cannot be hot-started.", {{ path }});
+            return -1;
+        }
+    }
+{% endmacro %}
+
+{% macro position(v) %}static void {{ v.P }}single_position({{ v.T }}Priv *p, int state)
+{
+    {{ v.T }}Ctx *c = &p->ctx;
+    {{ v.P }}reset_ctx(c);
+    for (;;) {
+        int region = {{ v.M }}_configuration_states[state].scope;
+        if (region < 0) {
+            c->main.size = 0;
+            {{ v.P }}place_chain(c->main.frames, &c->main.size, state);
+            (void){{ v.P }}set_top_modes(p, c, -1);
+            return;
+        }
+        c->regions[region].region_mode = {{ v.MM }}_K_ACTIVE;
+        {{ v.P }}place_chain(c->regions[region].frames, &c->regions[region].size, state);
+        (void){{ v.P }}set_top_modes(p, c, region);
+        state = {{ v.M }}_configuration_region_owners[region];
+    }
+}
+{% endmacro %}
+
+{% macro collect(v, regions) %}    out->at = ({{ v.M }}StateId)c->main.frames[c->main.size - 1].state;{% if regions %}
+    {
+        int r;
+        for (r=0; r<{{ v.NR }}; ++r) {
+            int owner = {{ v.M }}_configuration_region_owners[r];
+            int parent = {{ v.M }}_configuration_states[owner].scope;
+            int heading = (int)(parent < 0 ? out->at : out->regions[parent]);
+            const {{ v.T }}RegionStack *slot = &c->regions[r];
+            if (heading != owner) continue;
+            if (slot->size) out->regions[r] = ({{ v.M }}StateId)slot->frames[slot->size - 1].state;
+            else if (slot->region_mode == {{ v.MM }}_K_POST_CHILD_EXIT) out->regions[r] = {{ v.MM }}_REGION_SLOT_DONE;
+        }
+    }{% endif %}{% endmacro %}
+
+{% macro flat_top(v) %}static int {{ v.P }}set_top_modes({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int stack)
+{
+    {{ v.T }}Stack st = {{ v.P }}stack_of(c, stack);
+    (void)m;
+    if (*st.size && !({{ v.P }}position_info(st.frames[*st.size-1].state)&1))
+        st.frames[*st.size-1].mode = {{ v.MM }}_K_INIT_WAIT;
+    return 0;
+}
+
+{% endmacro %}
+
+{% macro flat_position(v) %}static void {{ v.P }}configuration_of_state(int state, {{ v.M }}Configuration *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->at = ({{ v.M }}StateId)state;
+}
+{% endmacro %}
+
+{% macro owners(v, names) %}static const char *{{ v.P }}owner_name(int state)
+{
+    switch (state) {
+{% for idx, name in names %}    case {{ idx }}: return {{ name | tojson }};
+{% endfor %}    default: return "";
+    }
+}
+
+{% endmacro %}

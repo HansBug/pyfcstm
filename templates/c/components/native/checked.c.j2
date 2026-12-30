@@ -1,0 +1,163 @@
+{% macro permitted(v) %}#if !defined(PYFCSTM_OBSERVE_TRANSITION) && {{ v.MM }}_ARENA_CAPACITY >= {{ v.ARENA_CAP }} && {{ v.MM }}_TRAIL_CAPACITY >= {{ v.TRAIL_CAP }}{% endmacro %}
+
+{% macro owner(v, ancestors) %}c->main.size = {{ ancestors|length }};
+{% for sid in ancestors %}    c->main.frames[{{ loop.index0 }}].state = {{ sid }};
+    c->main.frames[{{ loop.index0 }}].mode = {{ v.MM }}_K_ACTIVE;
+    c->main.frames[{{ loop.index0 }}].plain_before_pending = 0;{{ '\n' if not loop.last }}
+{%- endfor %}{% endmacro %}
+
+{% macro choose(v, states, ranked) %}switch (s) {
+{% for sid, choices in states.items() %}    case {{ sid }}:
+{% if sid == ranked %}        tid = m->events.ids[0];
+{% else %}{% for tid, event, guard, direct in choices %}        {
+{% if event is not none %}            if ({{ v.P }}event_active(m, c, {{ event }})) {
+{% endif %}{% if guard %}            if ({{ v.P }}transitions[{{ tid }}].guard({{ v.P }}pub(m), &c->vars, &ok) != {{ v.MM }}_SUCCESS) return {{ v.MM }}_K_O_ERR;
+            if (ok) {
+{% endif %}{% if direct %}                tid = {{ tid }}; break;
+{% else %}                ok = {{ v.P }}try_branch(m, {{ tid }});
+                if (ok == {{ v.MM }}_K_B_ERR) return {{ v.MM }}_K_O_ERR;
+                if (ok == {{ v.MM }}_K_B_TRUE) {
+                    if (c->ended) return {{ v.MM }}_K_O_ENDED;
+                    return {{ v.P }}flush_after(m, c, -1) == 0 ? {{ v.MM }}_K_O_STABLE : {{ v.MM }}_K_O_ERR;
+                }
+{% endif %}{% if guard %}            }
+{% endif %}{% if event is not none %}            }
+{% endif %}        }
+{% endfor %}{% endif %}        break;
+{% endfor %}    default: return {{ v.MM }}_K_O_ERR;
+    }{% endmacro %}
+
+{% macro execute(v, actions, effect, aspects) %}{{ v.T }}Frame *top = &c->main.frames[c->main.size - 1];
+        const {{ v.T }}Transition *t = &{{ v.P }}transitions[tid];
+{% if "exit" in actions %}        if ({{ v.P }}run_action(m, c, {{ v.P }}states[s].exit) != 0) return {{ v.MM }}_K_O_ERR;
+{% endif %}{% if effect %}        if ({{ v.P }}run_action(m, c, t->effect) != 0) return {{ v.MM }}_K_O_ERR;
+{% endif %}        top->state = (short)t->to;
+{%- if "enter" in actions %}
+        if ({{ v.P }}run_action(m, c, {{ v.P }}states[t->to].enter) != 0) return {{ v.MM }}_K_O_ERR;
+{%- endif %}{% if "during" in actions or aspects %}
+        if ({{ v.P }}run_leaf_during(m, c, t->to) != 0) return {{ v.MM }}_K_O_ERR;
+{%- endif %}{% endmacro %}
+
+{% macro eligible(v) %}m->started && m->ctx.main.size > 0 && {{ v.P }}is_stoppable(m->ctx.main.frames[m->ctx.main.size - 1].state){% endmacro %}
+
+{% macro steady(v) %}{{ permitted(v) }}
+    if ({{ eligible(v) }}) {
+        int outcome = {{ v.P }}one_pass(m, 0);
+        return outcome == {{ v.MM }}_K_O_STABLE || outcome == {{ v.MM }}_K_O_ENDED;
+    }
+#endif
+{% endmacro %}
+
+{% macro guarded(v, group, fallible, aspects, hooks) -%}
+{% set test = '1' if group else eligible(v) -%}
+{% set fn = v.P ~ ('flat_group(m)' if group else 'stable_step(m, m->ctx.main.frames[m->ctx.main.size - 1].state)') -%}
+{{ permitted(v) }}
+    if ({{ test }}) {% if fallible %}return {{ fn }};
+{% else %}{{ '{' }}
+        int answer;
+{% if aspects %}        memset(m->ctx.before_done, 0, sizeof(m->ctx.before_done));
+        memset(m->ctx.after_pending, 0, sizeof(m->ctx.after_pending));
+{% endif %}{% if hooks %}        m->hooks_live = 1;
+{% endif %}        answer = {{ fn }};
+{% if hooks %}        m->hooks_live = 0;
+{% endif %}{% if group %}        m->started = 1;
+{% endif %}        return answer == {{ v.MM }}_K_O_STABLE || answer == {{ v.MM }}_K_O_ENDED;
+    }
+{% endif %}#endif
+{% endmacro %}
+
+{% macro helpers(v, function, trial_needed) -%}
+{% if trial_needed %}{% from 'components/native/probes.c.j2' import trial %}{{ trial(v) }}{% endif %}{{ permitted(v) }}
+{{ function }}
+#endif
+{% endmacro %}
+
+{% macro region(v, ancestors) %}static int {{ v.P }}flat_group({{ v.T }}Priv *m)
+{
+    int region;
+    {{ v.T }}Ctx *c = &m->ctx;
+    {{ owner(v, ancestors) }}
+    for (region = 0; region < {{ v.NR }}; ++region) {
+        {{ v.T }}RegionStack *slot = &c->regions[region];
+        int tid, i;
+        if (slot->region_mode == {{ v.MM }}_K_POST_CHILD_EXIT) continue;
+        if (slot->size == 0) {
+            tid = {{ v.P }}regions_info[region].initial[0];
+            if ({{ v.P }}execute_initial(m, c, region, tid) < 0) return {{ v.MM }}_K_O_ERR;
+        } else {
+            int s = slot->frames[0].state;
+            const {{ v.T }}StateInfo *row = &{{ v.P }}states[s];
+            tid = -1;
+            for (i = 0; i < row->outgoing_count; ++i) {
+                int result = {{ v.P }}check_candidate(m, c, region, row->outgoing[i], {{ v.MM }}_K_V_NONE);
+                if (result == {{ v.MM }}_K_B_FALSE) continue;
+                if (result != {{ v.MM }}_K_B_TRUE) return {{ v.MM }}_K_O_ERR;
+                tid = row->outgoing[i];
+                break;
+            }
+            if (tid < 0) {
+                if ({{ v.P }}run_leaf_during(m, c, s) < 0) return {{ v.MM }}_K_O_ERR;
+                continue;
+            }
+            if ({{ v.P }}execute_transition(m, c, region, tid) < 0) return {{ v.MM }}_K_O_ERR;
+        }
+        slot->frames[0].mode = {{ v.MM }}_K_ACTIVE;
+    }
+    return {{ v.MM }}_K_O_STABLE;
+}{% endmacro %}
+
+{% macro stable(v, states, ranked, actions, effect, aspects) %}static int {{ v.P }}stable_step({{ v.T }}Priv *m, int s)
+{
+    int tid = -1, ok = 0;
+    {{ v.T }}Ctx *c = &m->ctx;
+    (void)ok;
+    {{ choose(v, states, ranked) }}
+    if (tid < 0) {
+        if ({{ v.P }}run_leaf_during(m, c, s) != 0) return {{ v.MM }}_K_O_ERR;
+    } else {
+        {{ execute(v, actions, effect, aspects) }}
+    }
+    if (c->ended) return {{ v.MM }}_K_O_ENDED;
+    return {{ v.P }}flush_after(m, c, -1) == 0 ? {{ v.MM }}_K_O_STABLE : {{ v.MM }}_K_O_ERR;
+}{% endmacro %}
+
+{% macro flush(v, offsets, local, order) %}static int {{ v.P }}flush_after({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int prefix_scope)
+{
+    static const unsigned short boundaries[] = { {{- offsets | join(',') -}} };
+    static const unsigned short local[] = { {{- local | join(',') -}} };
+    static const unsigned short global_order[] = { {{- order | join(',') -}} };
+    int section = prefix_scope - {{ v.NS }};
+    int k = prefix_scope < 0 ? 0 : boundaries[section];
+    int stop = prefix_scope < 0 ? {{ order | length }} : boundaries[section+1];
+    const unsigned short *order = prefix_scope < 0 ? global_order : local;
+    for (; k < stop; ++k) {
+        int scope = order[k];
+        if (c->after_pending[scope]) {
+            c->after_pending[scope] = 0;
+            if ({{ v.P }}run_action(m,c,{{ v.P }}aspect_after[scope]) != 0) return -1;
+        }
+    }
+    return 0;
+}
+
+{% endmacro %}
+
+{% macro advance(v) %}    if (stack != run->recent) {
+        run->begin = stack > run->highest ? m->arena_top : run->base;
+        if (stack > run->highest) run->highest = stack;
+        run->recent = stack;
+    }
+{% endmacro %}
+
+{% macro save(v) %}    if (stack >= 0 && m->arena_top < {{ v.MM }}_ARENA_CAPACITY) {
+        {{ v.T }}Node *seen;
+        k = m->arena_top++;
+        seen = &m->arena[k];
+        seen->stack = (short)stack;
+        seen->ctx.vars = c->vars;
+        seen->ctx.regions[stack] = c->regions[stack];
+        seen->hashed = 0;
+    } else {
+        k = {{ v.P }}arena_alloc(m, c, stack);
+    }
+{% endmacro %}

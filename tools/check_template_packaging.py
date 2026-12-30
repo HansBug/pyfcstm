@@ -521,9 +521,9 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
 
         _check_source_renders(source_root, output_dir)
 
-        for component in (source_root / "c" / "components").glob("*.j2"):
+        for component in (source_root / "c" / "components" / "native").glob("*.j2"):
             for target in ("c_poll", "cpp", "cpp_poll"):
-                _, payload = zip_payload(output_dir, target, "components/" + component.name)
+                _, payload = zip_payload(output_dir, target, "components/native/" + component.name)
                 assert payload == component.read_bytes()
 
         _, cpp_c_payload = zip_payload(output_dir, "cpp", "machine.c.j2")

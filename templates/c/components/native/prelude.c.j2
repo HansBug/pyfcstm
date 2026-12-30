@@ -1,0 +1,40 @@
+#include "machine.h"
+{% if plan.offsets %}typedef char _{{ M }}FieldOffsetsFit[(sizeof({{ M }}Vars)<65536u && sizeof({{ M }}VarsPresent)<65536u) ? 1 : -1];
+{% endif %}
+
+#include <math.h>
+#include <float.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdio.h>
+#if !defined(PYFCSTM_GENERATED_NO_HEAP)
+#include <stdlib.h>
+#endif
+#include <string.h>
+
+/* Keep wide table entries and their arithmetic at least 32 bits on small MCUs.
+ * ISO C guarantees the required range for long even if int has only 16 bits. */
+#if defined(__INT_MAX__) && __INT_MAX__ >= 2147483647L
+#define PYFCSTM_GENERATED_TABLE_INT int
+#else
+#define PYFCSTM_GENERATED_TABLE_INT long
+#endif
+
+#if defined(PYFCSTM_GENERATED_STATIC_DIAGNOSTICS)
+{% include 'components/native/diagnostics.c.j2' %}
+#define PYFCSTM_GENERATED_VSNPRINTF _{{ M }}_write_diagnostic
+#elif defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1900)
+#define PYFCSTM_GENERATED_VSNPRINTF _vsnprintf
+#else
+#define PYFCSTM_GENERATED_VSNPRINTF vsnprintf
+#endif
+
+#if defined(__GNUC__) || defined(__clang__)
+#define PYFCSTM_GENERATED_UNUSED __attribute__((unused))
+#else
+#define PYFCSTM_GENERATED_UNUSED
+#endif
+
+/* Guards and actions of the generated model; they receive the public machine type. */
+typedef int (*_{{ M }}GuardFn)({{ M }} *machine, const {{ M }}Vars *scope, int *result);
+typedef int (*_{{ M }}ActionFn)({{ M }} *machine, {{ M }}Vars *scope);

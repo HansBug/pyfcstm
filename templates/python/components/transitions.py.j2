@@ -7,12 +7,12 @@
 {% endfor %}        ),
 {% endif %}{% endfor %}    ){% endmacro %}
 
-{% macro tables(rows) %}{% for tid, condition in rows.guards %}    def _candidate_{{ tid }}(self, values, events):
+{% macro tables(rows, indices) %}{% for tid, condition in rows.guards %}    def _candidate_{{ tid }}(self, values, events):
 {{ condition }}
             return True
         return False
 
 {% endfor %}    _ORDINARY = {{ candidates(rows.ordinary) }}
-    _INITIALS = {{ candidates(rows.initial) }}{% if rows.tables %}
+    _INITIALS = {{ candidates(rows.initial) }}{% if indices %}
 
-{{ rows.tables }}{% endif %}{% endmacro %}
+{{ indices }}{% endif %}{% endmacro %}

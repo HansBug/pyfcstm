@@ -24,6 +24,9 @@ HIDDEN_IMPORTS = [
     'pyfcstm.render.c_runtime',
     'pyfcstm.render.c_kernel',
     'pyfcstm.render.c_configuration',
+    'pyfcstm_templates.native',
+    'pyfcstm_templates.python',
+    # Directly mounted projects may still use the former helper imports.
     'pyfcstm.render.emit.native',
     'pyfcstm.render.emit.python_plan',
     # pyfcstm.bmc exposes model-aware layers through importlib-based lazy

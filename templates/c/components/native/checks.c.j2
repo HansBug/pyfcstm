@@ -1,0 +1,47 @@
+{# The offset table is legal only when the planner has proved its field and label bounds. #}
+{% macro finite(M, MM, plan, origin) -%}
+{% if plan.float_table %}    {
+        static const unsigned short at[] = { {%- for field, label in plan.float_fields -%}
+            offsetof({{ M }}Vars, {{ field }}){{ ', ' if not loop.last }}
+        {%- endfor -%} };
+        static const char *const labels[] = { {%- for field, label in plan.float_fields -%}
+            "{{ label }}"{{ ', ' if not loop.last }}
+        {%- endfor -%} };
+        typedef char offsets_fit[(sizeof({{ M }}Vars) < 65536u) ? 1 : -1];
+        unsigned i;
+        (void)sizeof(offsets_fit);
+        for (i=0; i<sizeof(at)/sizeof(at[0]); ++i) {
+            const double x = *(const double *)(const void *)((const unsigned char *){{ 'initial_vars' if origin == 'hot' else '&p->ctx.vars' if origin == 'init' else '&context.vars' }} + at[i]);
+            if (!(x >= -DBL_MAX && x <= DBL_MAX)) {
+                _{{ M }}_set_error(machine,"Initial value for %s must be finite",labels[i]);
+                return {{ MM }}_FAILURE;
+            }
+        }
+    }
+{% else -%}
+{% set prefix = 'initial_vars->' if origin == 'hot' else 'p->ctx.vars.' if origin == 'init' else 'context.vars.' -%}
+{% for field, label in plan.float_fields %}    if (!({{ prefix }}{{ field }} >= -DBL_MAX && {{ prefix }}{{ field }} <= DBL_MAX)) {
+        _{{ M }}_set_error(machine, "Initial value for {{ label }} must be finite");
+        return {{ MM }}_FAILURE;
+    }
+{% endfor -%}
+{% endif -%}
+{% endmacro %}
+
+{# Narrow only on targets with a full 32-bit unsigned int. Preserve signed floor modulo. #}
+{% macro modulo(M, divisors) -%}
+{% for d in divisors | sort %}
+static PYFCSTM_GENERATED_UNUSED {{ M }}Int _{{ M }}_mod_{{ d }}({{ M }}Int value)
+{
+#if (defined(__ARM_ARCH) || defined(__x86_64__) || defined(__aarch64__)) && defined(__SIZEOF_INT__) && __SIZEOF_INT__ == 4
+    if ((PYFCSTM_GENERATED_UINT64)value <= 4294967295ul) {
+        return (unsigned)value % (unsigned){{ d }};
+    }
+#endif
+    {
+        {{ M }}Int remainder = value % {{ d }};
+        return remainder < 0 ? remainder + {{ d }} : remainder;
+    }
+}
+{% endfor -%}
+{% endmacro %}

@@ -215,11 +215,23 @@ class StateMachineCodeRenderer:
         self.env.loader = jinja2.FileSystemLoader(self.template_dir)
         self._links = _checkout_links(self.template_dir)
         if self._links:
-            aliases = {
-                name: auto_decode(path.read_bytes()) for name, path in self._links.items()
-            }
+            links = self._links
+
+            def linked_source(name):
+                path = links.get(name)
+                if path is None or not path.is_file():
+                    return None
+                # Let Jinja recheck a shared file's timestamp on subsequent renders.
+                modified = path.stat().st_mtime_ns
+                source = auto_decode(path.read_bytes())
+
+                def up_to_date():
+                    return path.is_file() and path.stat().st_mtime_ns == modified
+
+                return source, str(path), up_to_date
+
             self.env.loader = jinja2.ChoiceLoader(
-                [jinja2.DictLoader(aliases), self.env.loader]
+                [jinja2.FunctionLoader(linked_source), self.env.loader]
             )
         self._ignore_patterns = [".git"]
         self._prepare_for_configs()

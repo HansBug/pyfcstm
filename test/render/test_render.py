@@ -359,6 +359,43 @@ class TestRenderRender:
         StateMachineCodeRenderer(str(tmp_path / "BOARD")).render(sample_model, str(output))
         assert (output / "message").read_text(encoding="utf-8") == "TrafficLight"
 
+    @pytest.mark.parametrize("link", ["components/shared/title.j2", "components/shared/"])
+    def test_checkout_component_edits_reach_reused_renderer(self, tmp_path, sample_model, link):
+        template = tmp_path / "board"
+        source = tmp_path / "common" / "components" / "shared" / "title.j2"
+        source.parent.mkdir(parents=True)
+        stub = template / link
+        stub.parent.mkdir(parents=True)
+        stub.write_bytes(os.path.relpath(tmp_path / "common" / link, stub.parent).encode() + b"\r\n")
+        (tmp_path / "pyfcstm-links.json").write_text(
+            '{"board": {"%s": "common"}}' % link, encoding="utf-8"
+        )
+        (template / "config.yaml").write_text(
+            "ignores: ['/components/', 'template.json']\n", encoding="utf-8"
+        )
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (template / "main.j2").write_text(
+            "{% include 'components/shared/title.j2' %}", encoding="utf-8"
+        )
+        source.write_text("first", encoding="utf-8")
+        renderer = StateMachineCodeRenderer(str(template))
+        output = tmp_path / "out"
+        renderer.render(sample_model, str(output))
+        assert list(output.iterdir()) == [output / "main"]
+        assert (output / "main").read_text(encoding="utf-8") == "first"
+
+        # Advance the timestamp explicitly even on coarse filesystems.
+        timestamp = source.stat().st_mtime
+        source.write_text("{% if %}", encoding="utf-8")
+        os.utime(str(source), (timestamp + 2, timestamp + 2))
+        with pytest.raises(jinja2.TemplateSyntaxError) as error:
+            renderer.render(sample_model, str(output))
+        assert error.value.name == "components/shared/title.j2"
+        source.write_text("{{ model.root_state.name }}", encoding="utf-8")
+        os.utime(str(source), (timestamp + 4, timestamp + 4))
+        renderer.render(sample_model, str(output))
+        assert (output / "main").read_text(encoding="utf-8") == "TrafficLight"
+
     @pytest.mark.parametrize("path", ["components/missing.j2", "../outside.j2"])
     def test_component_lookup_reports_missing_or_parent_path(self, tmp_path, sample_model, path):
         template = tmp_path / "template"

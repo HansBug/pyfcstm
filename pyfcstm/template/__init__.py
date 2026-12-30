@@ -55,7 +55,7 @@ __all__ = [
 
 
 def _source_links(directory):
-    """Read the optional checkout manifest. Only peers may share like-named files."""
+    """Map shared files and component directories to like-named paths in a sibling."""
     root = Path(directory)
     manifest = root.parent / 'pyfcstm-links.json'
     if not (root / 'template.json').is_file() or not manifest.is_file():
@@ -74,9 +74,12 @@ def _source_links(directory):
     links = {}
     for name, peer in entries.items():
         path = Path(name)
+        folder = name.endswith('/')
         if (
-            path.anchor or '..' in path.parts or path.suffix != '.j2'
-            or path.as_posix() != name or not isinstance(peer, str)
+            path.anchor or '..' in path.parts
+            or (not folder and path.suffix != '.j2')
+            or (folder and (len(path.parts) < 2 or not all(p.isidentifier() for p in path.parts)))
+            or path.as_posix() + ('/' if folder else '') != name or not isinstance(peer, str)
             or not peer.isidentifier() or os.path.normcase(peer) == project
         ):
             raise ValueError('Invalid template link {!r} to {!r}'.format(name, peer))
@@ -84,10 +87,10 @@ def _source_links(directory):
     return links
 
 
-def _checkout_links(directory):
+def _checkout_stubs(directory, entries=None):
     """Resolve Git text stubs, leaving symlinks and local copies untouched."""
     links = {}
-    for name, target in _source_links(directory).items():
+    for name, target in (_source_links(directory) if entries is None else entries).items():
         path = Path(directory) / name
         if path.is_symlink() or not path.is_file():
             continue
@@ -97,6 +100,28 @@ def _checkout_links(directory):
         if path.read_bytes().rstrip(b'\r\n').replace(b'\\', b'/') == stub:
             links[name] = target
     return links
+
+
+def _checkout_links(directory):
+    """Expand a checked-out directory stub into its named Jinja components."""
+    links = {}
+    for name, target in _checkout_stubs(directory).items():
+        if name.endswith('/'):
+            for component in _library_members(target):
+                links[name + component.name] = component
+        else:
+            links[name] = target
+    return links
+
+
+def _library_members(folder):
+    """A shared directory contains only ordinary, sibling Jinja files."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError('Missing component directory {}'.format(folder))
+    for member in sorted(folder.iterdir()):
+        if member.is_symlink() or not member.is_file() or member.suffix != '.j2':
+            raise ValueError('Invalid shared component {}'.format(member))
+        yield member
 
 
 def _module_dir() -> str:
@@ -273,10 +298,15 @@ def extract_template(name: str, output_dir: str) -> str:
                     name=name,
                 )
             )
-        links = _checkout_links(source_template_dir)
+        links = _checkout_stubs(source_template_dir)
 
         def copy_source(source, dest):
             relative = Path(source).relative_to(source_template_dir).as_posix()
+            if relative + '/' in links:
+                os.mkdir(dest)
+                for component in _library_members(links[relative + '/']):
+                    shutil.copy2(component, dest)
+                return dest
             return shutil.copy2(links.get(relative, source), dest)
 
         shutil.copytree(source_template_dir, template_dir, copy_function=copy_source)

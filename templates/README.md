@@ -96,7 +96,7 @@ Each project is independently usable once packaged. Keep ordinary component impo
 
 A trailing slash marks a directory, as in `"components/native/": "c"`. All four native projects share `c/components/native/`. Each event interface owns its `components/input/`, and the two C++ projects share `cpp/components/wrapper/`. The registry lists six directory links and four entry links. Keep ordinary `.j2` files directly in each shared directory. Adding a file requires no new registration. For a new shared directory, update the Git links and registry together and run `make template_packaging_check`.
 
-The checkout reader resolves only registered Git link text, which lets a checkout with `core.symlinks=false` work with `-t`. Without the manifest even a matching path string remains literal. To move a project without its siblings, run `make tpl` and extract its zip. Each linked path in the archive contains the actual files.
+For checkouts with `core.symlinks=false`, `-t` resolves Git link text using the manifest. An empty manifest disables text link resolution. Older checkouts without a manifest have one compatibility rule. In a complete `cpp` or `cpp_poll` wrapper, both `machine.c.j2` and `machine.h.j2` must contain the original links to the matching C project. Both projects must have `template.json` and both targets must exist. An isolated path string stays literal. To move a project without its siblings, run `make tpl` and extract its zip. Each linked path in the archive contains the actual files.
 
 ## `config.yaml` contract
 

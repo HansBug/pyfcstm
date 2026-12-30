@@ -333,6 +333,45 @@ class TestRenderRender:
         StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
         assert (output / "machine.c").read_text(encoding="utf-8") == literal
 
+    @pytest.mark.parametrize("wrapper, core", [("cpp", "c"), ("cpp_poll", "c_poll")])
+    def test_pre_manifest_wrapper_uses_both_git_placeholders(self, tmp_path, sample_model, wrapper, core):
+        project = tmp_path / wrapper
+        sibling = tmp_path / core
+        for folder in (project, sibling):
+            folder.mkdir()
+            (folder / "config.yaml").write_text("{}\n", encoding="utf-8")
+            (folder / "template.json").write_text('{"name": "%s"}' % folder.name, encoding="utf-8")
+        for name in ("machine.cpp.j2", "machine.hpp.j2"):
+            (project / name).write_text("wrapper", encoding="utf-8")
+        for name in ("machine.c.j2", "machine.h.j2"):
+            (sibling / name).write_text(name + " {{ model.root_state.name }}", encoding="utf-8")
+            (project / name).write_bytes(("../" + core + "/" + name).encode("ascii"))
+
+        out = tmp_path / "output"
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        assert (out / "machine.c").read_text(encoding="utf-8") == "machine.c.j2 TrafficLight"
+        assert (out / "machine.h").read_text(encoding="utf-8") == "machine.h.j2 TrafficLight"
+
+        # Explicit link declarations take priority, including an empty map.
+        manifest = tmp_path / "pyfcstm-links.json"
+        manifest.write_text("{}", encoding="utf-8")
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        literal = "../" + core + "/machine.c.j2"
+        assert (out / "machine.c").read_text(encoding="utf-8") == literal
+
+        # A literal path beside a custom header is not a pair of Git links.
+        manifest.unlink()
+        (project / "machine.h.j2").write_text("custom", encoding="utf-8")
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        assert (out / "machine.c").read_text(encoding="utf-8") == literal
+        assert (out / "machine.h").read_text(encoding="utf-8") == "custom"
+
+        # A neighboring directory with matching filenames need not be a template.
+        (project / "machine.h.j2").write_bytes(("../" + core + "/machine.h.j2").encode("ascii"))
+        (sibling / "template.json").unlink()
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        assert (out / "machine.c").read_text(encoding="utf-8") == literal
+
     @pytest.mark.parametrize("manifest", ["{", "[]", '{"board": []}'])
     def test_malformed_checkout_manifest_names_the_file(self, tmp_path, manifest):
         template = tmp_path / "board"

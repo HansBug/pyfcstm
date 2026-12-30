@@ -96,7 +96,7 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 目录名以 `/` 结尾，例如 `"components/native/": "c"`。四套原生模板共用 `c/components/native/`，两种事件接口各自维护 `components/input/`，两套 C++ 模板共用 `cpp/components/wrapper/`。清单登记了六个目录链接和四个入口链接。共享目录直接存放普通 `.j2` 文件，新增成员无需逐个登记。新增共享目录时同步 Git 链接和清单，再运行 `make template_packaging_check`。
 
-当 Git 使用 `core.symlinks=false` 检出源码时，`-t` 只解析清单登记且内容匹配的链接文本。没有清单时，完全相同的路径字符串仍按普通文本输出。若需把单个工程带出仓库，先用 `make tpl` 打包，再解压对应的 zip。压缩包中每个链接位置都存放实际文件。
+当 Git 使用 `core.symlinks=false` 检出源码时，`-t` 按清单解析内容匹配的链接文本。空清单会关闭文本链接解析。没有清单的旧检出有一条例外。完整的 `cpp` 或 `cpp_poll` 封装中，`machine.c.j2` 和 `machine.h.j2` 必须同时保留指向对应 C 工程的原始链接文本。两个工程都要有 `template.json`，且两个目标文件都要存在。单独出现的路径字符串仍按普通文本输出。若需把单个工程带出仓库，先用 `make tpl` 打包，再解压对应的 zip。压缩包中每个链接位置都存放实际文件。
 
 ## `config.yaml` contract
 

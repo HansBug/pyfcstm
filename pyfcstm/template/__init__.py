@@ -58,7 +58,14 @@ def _source_links(directory):
     """Map shared files and component directories to like-named paths in a sibling."""
     root = Path(directory)
     manifest = root.parent / 'pyfcstm-links.json'
-    if not (root / 'template.json').is_file() or not manifest.is_file():
+    project = os.path.normcase(root.name)
+    if not manifest.is_file():
+        # Before the manifest, the packager knew exactly two C++ wrapper pairs.
+        peer = {'cpp': 'c', 'cpp_poll': 'c_poll'}.get(project)
+        if not peer:
+            return {}
+        return {name: root.parent / peer / name for name in ('machine.c.j2', 'machine.h.j2')}
+    if not (root / 'template.json').is_file():
         return {}
     try:
         projects = json.loads(manifest.read_text(encoding='utf-8'))
@@ -67,7 +74,6 @@ def _source_links(directory):
         raise ValueError('Invalid {}: {}'.format(manifest, error)) from error
     if not isinstance(projects, dict):
         raise ValueError('{} must map template names to links'.format(manifest))
-    project = os.path.normcase(root.name)
     entries = next((links for name, links in projects.items() if os.path.normcase(name) == project), {})
     if not isinstance(entries, dict):
         raise ValueError('{} must contain a link map for {}'.format(manifest, root.name))
@@ -89,9 +95,12 @@ def _source_links(directory):
 
 def _checkout_stubs(directory, entries=None):
     """Resolve Git text stubs, leaving symlinks and local copies untouched."""
+    root = Path(directory)
+    if entries is None:
+        entries = _source_links(root)
     links = {}
-    for name, target in (_source_links(directory) if entries is None else entries).items():
-        path = Path(directory) / name
+    for name, target in entries.items():
+        path = root / name
         if path.is_symlink() or not path.is_file():
             continue
         stub = Path(os.path.relpath(target, path.parent)).as_posix().encode('utf-8')
@@ -99,6 +108,14 @@ def _checkout_stubs(directory, entries=None):
             continue
         if path.read_bytes().rstrip(b'\r\n').replace(b'\\', b'/') == stub:
             links[name] = target
+    if links and not (root.parent / 'pyfcstm-links.json').is_file():
+        # Only recognize the intact legacy pair. A single path can be literal text.
+        wrapper = ('template.json', 'machine.cpp.j2', 'machine.hpp.j2')
+        if links != entries or not all((root / name).is_file() for name in wrapper):
+            return {}
+        core = next(iter(links.values())).parent
+        if not (core / 'template.json').is_file() or not all(target.is_file() for target in links.values()):
+            return {}
     return links
 
 

@@ -54,12 +54,6 @@ def _resolve_archive_source(source_dir, src_file, root_name, rel_file, links=Non
     if links is None:
         links = _source_links(source_dir)
     target = links.get(rel_file.replace(os.sep, "/"))
-    # Keep the original packaging contract for pre-manifest C++ checkouts.
-    # The renderer itself must leave arbitrary path-like text alone.
-    if not links and rel_file in ("machine.c.j2", "machine.h.j2"):
-        peer = {"cpp": "c", "cpp_poll": "c_poll"}.get(root_name)
-        if peer:
-            target = os.path.join(source_dir, "..", peer, rel_file)
     if target is None:
         return src_file
     target_file = os.path.abspath(target)

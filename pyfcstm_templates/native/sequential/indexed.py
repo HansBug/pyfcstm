@@ -4,17 +4,32 @@ Indexing only narrows the candidates. Guard and effect evaluation still
 follow the original order and preserve the outcome of an unsuccessful trial.
 """
 
-from pyfcstm.render.c_runtime import (
-    readonly_value_identifier,
-)
+from dataclasses import dataclass
+from typing import Tuple
+
+from pyfcstm.render.c_runtime import readonly_value_identifier
 
 from ...analysis.classify import action_body, guard_body
-from ...analysis.event_plan import Packet, dispatch_body, unique
+from ...analysis.event_plan import Packet, unique
 from ...analysis.layout import Unsupported, require
 from ...analysis.paths import code_test, skeleton
 from ..columns.arrays import data_column
 from ..lookup.row_pack import group_access, key_range
 from ..requirements import Requirements
+from .event_dispatch import complete_cycle, grid_lower, range_lower, sparse_lower
+
+
+@dataclass(frozen=True)
+class ResumeRows:
+    """Original state ids for transient hot starts, with the event prefix consumed."""
+
+    states: Tuple[int, ...]
+    table: str
+    choice: str
+
+    @property
+    def contiguous(self):
+        return self.states[-1] - self.states[0] + 1 == len(self.states)
 
 
 def integer_case(machine_layout, paths):
@@ -174,11 +189,8 @@ def event_case(machine_layout, paths, poll, pure, poll_once):
 
 
 def lower(machine_layout, poll):
-    from ..search.bounded import helpers
-
     events_block = None
     first, stable, pseudo = skeleton(machine_layout)
-    from .event_dispatch import sparse_lower
 
     try:
         return sparse_lower(machine_layout, first, stable, poll)
@@ -197,7 +209,6 @@ def lower(machine_layout, poll):
         )
         prefix[sid] = paths[:cut]
         stable[sid] = paths[cut:]
-    from .event_dispatch import grid_lower
 
     try:
         events_block, events, grid, grid_lines = grid_lower(
@@ -207,8 +218,6 @@ def lower(machine_layout, poll):
         # Non-rectangular event/guard sequences use ordinary ordered candidates.
         grid = None
     if grid is None:
-        from .event_dispatch import range_lower
-
         try:
             events_block, events, grid, grid_lines = range_lower(
                 machine_layout, stable, poll
@@ -228,27 +237,7 @@ def lower(machine_layout, poll):
     # Grids and range searches query a cached event several times. Only the
     # simple ordered lists can discard the cache after the uniqueness proof.
     poll_once = bool(poll and grid is None and plans and unique(machine_layout))
-    code = (
-        helpers(machine_layout, False, False)
-        + """
-static int @P@@DISPATCH@(@T@Priv *m)
-{
-    @M@ *machine = @P@pub(m);
-    @M@Vars *scope = &m->ctx.vars;
-    @T@Frame *top = &m->ctx.main.frames[m->ctx.main.size - 1];
-    (void)machine; (void)scope;
-    switch (top->state) {
-    case 0:
-        m->started = 1;
-        m->ctx.main.frames[0].mode = @MM@_K_ACTIVE;
-        m->ctx.main.frames[1].mode = @MM@_K_ACTIVE;
-        m->ctx.main.frames[1].plain_before_pending = 0;
-        m->ctx.main.frames[1].state = %d;
-        m->ctx.main.size = 2;
-        @ARRIVE@
-"""
-        % first
-    )
+    cases = {}
     for sid, paths in stable.items():
         if not paths:
             lines = ["@STAY@"]
@@ -281,32 +270,21 @@ static int @P@@DISPATCH@(@T@Priv *m)
                 "    }",
                 "}",
             ]
-        lines = early + lines
-        code += f"    case {sid}: {{\n        " + "\n        ".join(lines) + "\n    }\n"
+        cases[sid] = early + lines
+    resume = None
     if pseudo:
-        # A hot start can target the transient state itself. Its event prefix has already run.
         group = sorted(
             (p for rows in stable.values() for p in rows if p.intermediate >= 0),
             key=lambda p: p.intermediate,
         )
-        order = [p.intermediate for p in group]
         table, choice = group_access(machine_layout, group, [p.guard for p in group])
-        code += "    default: {\n        int k;\n        " + table + "\n"
-        if order == list(range(order[0], order[-1] + 1)):
-            code += f"        if (top->state < {order[0]} || top->state > {order[-1]}) return 0;\n        k = top->state - {order[0]};\n"
-        else:
-            code += "        switch (top->state) {\n"
-            for i, sid in enumerate(order):
-                code += f"        case {sid}: k = {i}; break;\n"
-            code += "        default: return 0;\n        }\n"
-        code += "        (void)k;\n        " + choice + "\n        @WAIT@\n    }\n"
-    else:
-        code += "    default: return 0;\n"
-    code += "    }\n}\n@WRAPPER@"
-    code = dispatch_body(machine_layout, code)
+        resume = ResumeRows(tuple(p.intermediate for p in group), table, choice)
+    code = machine_layout.sections.dispatch.indexed(
+        machine_layout.values, first, cases, resume, bool(machine_layout.plan.hooks)
+    )
     return (
         events_block,
-        machine_layout.fill(code),
+        complete_cycle(machine_layout, code),
         Requirements(
             event_mode="poll-once" if poll_once else events,
             unique_polls=poll_once,

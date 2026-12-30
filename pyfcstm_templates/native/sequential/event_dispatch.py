@@ -2,10 +2,10 @@
 
 from collections import Counter
 
-from pyfcstm.render.c_kernel import iter_action_items
+from pyfcstm.render.c_kernel import _fill, iter_action_items
 from pyfcstm.render.c_runtime import readonly_value_identifier
 
-from ...analysis.event_plan import Packet, dispatch_body, tune_events
+from ...analysis.event_plan import Packet, tune_events
 from ...analysis.layout import require
 from ...analysis.paths import code_test
 from ..columns.arrays import data_column
@@ -14,6 +14,15 @@ from ..lookup.row_pack import column as data
 from ..lookup.row_pack import group_access, key_range
 from ..requirements import Requirements
 from ..search.bounded import helpers
+
+
+def complete_cycle(layout, body):
+    """Bind the terminal operations of the lookup rows to their lifecycle actions."""
+    view = layout.sections.dispatch
+    stages = {group for _, group, _ in iter_action_items(layout.model)}
+    stay = view.stay(layout.values, "during" in stages)
+    arrive = view.arrive(layout.values, "enter" in stages, stay)
+    return layout.fill(helpers(layout, False, False) + _fill(body, {"STAY": stay, "ARRIVE": arrive}))
 
 
 def sparse_lower(machine_layout, first, stable, poll):
@@ -57,65 +66,21 @@ def sparse_lower(machine_layout, first, stable, poll):
         keys.append(len(paths))
         starts.append(len(runs))
     table, dispatch = group_access(machine_layout, paths, [None] * len(paths))
-    if not poll:
+    if poll:
+        # Each row has distinct events and a poll scans the selected row once.
+        decl, trigger = data_column([p.trigger for p in paths], "triggers", "k")
+    else:
         require(n < 65536, "range id overflow")
         events_block = Packet(
             "rank-ranges", bounds=tuple(starts), runs=tuple(map(tuple, runs))
         )
-        read = "k = m->events.ids[0];\n    if (k<0) return 1;"
-    else:
-        decl, trigger = data_column([p.trigger for p in paths], "triggers", "k")
-        # Each row has distinct events and a poll scans the selected row once.
-        read = (
-            """static const unsigned short ends[] = {"""
-            + ", ".join(map(str, keys))
-            + """};
-    """
-            + decl
-            + """
-    for (k=ends[top->state-1]; k<ends[top->state]; ++k) {
-        if (@P@poll_once(m, &m->ctx, """
-            + trigger
-            + """)) break;
-    }
-    if (k==ends[top->state]) return 1;"""
-        )
-    code = (
-        helpers(machine_layout, False, False)
-        + """
-static int @P@run_cycle(@T@Priv *m)
-{
-    @M@ *machine = @P@pub(m);
-    @M@Vars *scope = &m->ctx.vars;
-    @T@Frame *top = &m->ctx.main.frames[m->ctx.main.size-1];
-    int k;
-    (void)machine; (void)scope;
-    if (top->state == @ROOT_ID@) {
-        m->started=1;
-        m->ctx.main.frames[0].mode = @MM@_K_ACTIVE;
-        m->ctx.main.frames[1].mode = @MM@_K_ACTIVE;
-        m->ctx.main.frames[1].plain_before_pending=0;
-        m->ctx.main.frames[1].state="""
-        + str(first)
-        + """;
-        m->ctx.main.size=2;
-        return 1;
-    }
-    """
-        + read
-        + "\n    "
-        + table
-        + "\n    "
-        + dispatch
-        + """
-    return 1;
-}
-"""
+        decl = trigger = ""
+    code = machine_layout.sections.dispatch.sparse(
+        machine_layout.values, first, table, dispatch, keys if poll else (), decl, trigger
     )
-    code = dispatch_body(machine_layout, code)
     return (
         events_block,
-        machine_layout.fill(code),
+        complete_cycle(machine_layout, code),
         Requirements(
             event_mode="poll-once" if poll else "rank-ranges", unique_polls=poll
         ),

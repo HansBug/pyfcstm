@@ -22,6 +22,8 @@ def NativePlan(env, model, compact, poll, embed_source, cls, macro, reset):
     )
     if next(iter(model.walk_regions()), None) is not None:
         sections.region = view("native/region.c")
+    else:
+        sections.dispatch = view("native/dispatch.c")
     plan = Current(model, compact, poll, embed_source, cls, macro, reset, sections)
     checks = view("native/checks.c")
     plan.init_check = checks.finite(cls, macro, plan, "init")

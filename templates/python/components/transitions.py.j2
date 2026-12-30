@@ -1,0 +1,18 @@
+{% macro candidate(item) %}({{ item[0] }}, {{ item[1] }}, {{ item[2] }}){% endmacro %}
+{% macro candidates(rows) %}(
+{% for entries in rows %}{% if not entries %}        (),
+{% elif entries | length == 1 %}        ({{ candidate(entries[0]) }},),
+{% else %}        (
+{% for option in entries %}            {{ candidate(option) }},
+{% endfor %}        ),
+{% endif %}{% endfor %}    ){% endmacro %}
+
+{% macro tables(rows, indices) %}{% for tid, condition in rows.guards %}    def _candidate_{{ tid }}(self, values, events):
+{{ condition }}
+            return True
+        return False
+
+{% endfor %}    _ORDINARY = {{ candidates(rows.ordinary) }}
+    _INITIALS = {{ candidates(rows.initial) }}{% if indices %}
+
+{{ indices }}{% endif %}{% endmacro %}

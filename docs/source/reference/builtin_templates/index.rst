@@ -116,6 +116,96 @@ contract for that generated machine. They provide names and ids that cannot be
 fully known in this generic reference: class names, C prefixes, hook names,
 event ids, state ids, hot-start examples, and target build snippets.
 
+.. _sec-reference-template-storage:
+
+Storage and canonical model text
+--------------------------------
+
+These settings are required by the shipped template files. Each copy supplies
+the defaults below in ``config.yaml`` under ``globals``. The values are YAML
+booleans. Quoted strings such as ``"false"`` fail during rendering. The
+settings are independent of the generated program's build flags.
+
+.. list-table:: Generation settings in a private template copy
+   :header-rows: 1
+   :widths: 29 18 53
+
+   * - Setting
+     - Default
+     - Effect
+   * - ``compact_storage``
+     - ``false``
+     - ``c``, ``c_poll``, ``cpp`` and ``cpp_poll`` reserve the ordinary
+       workspace. ``true`` requests fixed bounds and may omit unused slots or
+       a snapshot. A search without a proven bound keeps the ordinary layout.
+       The Python template has no such setting.
+   * - ``embed_dsl_source``
+     - ``true``
+     - All five keep the canonical export and model documentation. With
+       ``false``, the C core's ``<Prefix>_dsl_source()`` or the Python class's
+       ``DSL_SOURCE`` yields an empty string. Model documentation blocks are
+       omitted. Names and diagnostic text can still identify the model.
+
+The C export uses UTF-8 for non-ASCII text. The export describes the parsed
+model, so it need not reproduce the original formatting or syntactic sugar.
+The two C++ targets ship the C export with their matching C core.
+
+.. list-table:: Choosing a generation profile
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Requirement
+     - Settings and resulting contract
+   * - Observe transitions or change limits
+     - Keep both defaults. The ordinary header supplies overridable capacities.
+       Compiled simulation uses this same built-in C output.
+   * - Keep model text on a small device
+     - Set only ``compact_storage`` to ``true``. A fixed
+       ``<PREFIX>_TRAIL_CAPACITY`` of zero identifies a compact header.
+       ``#ifndef`` defaults for both capacities indicate ordinary fallback.
+   * - Keep the ordinary layout without the model export
+     - Set only ``embed_dsl_source`` to ``false``. This also works for Python.
+   * - Request both reductions
+     - Set both values to their non-default settings. A fallback preserves
+       ordinary search storage and the export stays empty.
+
+**Build compatibility.** A compact header rejects predefined capacity macros
+and ``PYFCSTM_OBSERVE_TRANSITION``. Where an expression check can run ahead of
+execution it also rejects ``PYFCSTM_EXPRESSION_ERROR``. The diagnostic starts
+with ``Use the ordinary template``. Regenerate with ordinary storage and rebuild
+all translation units, including the C++ wrapper, libraries and application.
+Always use matching headers, sources and flags. A machine's private bytes are
+unsuitable as a persistent checkpoint. Save its configuration, persistent
+variables and parameters together.
+
+.. list-table:: Independent native build definitions, off unless defined
+   :header-rows: 1
+   :widths: 52 48
+
+   * - Definition
+     - Effect and remaining obligations
+   * - ``PYFCSTM_GENERATED_NO_HEAP``
+     - Removes the C allocation and release helpers. Check callbacks, standard
+       libraries and the final linked image separately.
+   * - ``PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT``
+     - Removes configuration parsing and formatting and reduces diagnostic text.
+       Value-based queries and restoration remain available. Model export follows
+       ``embed_dsl_source`` independently.
+   * - ``PYFCSTM_GENERATED_STATIC_DIAGNOSTICS``
+     - Uses a fixed-buffer diagnostic writer. If a diagnostic needs ``%.15g``,
+       a target with insufficient ``double`` precision fails with ``Requires
+       IEEE-754 binary64``. Verify the ABI and rounding mode. Using library
+       formatting does not increase arithmetic precision.
+
+Inspect ``sizeof`` on the target and budget static memory plus peak stack during
+initialization, execution and restoration. Include application tasks and nested
+interrupts. A smaller instance alone says little about code size or worst-case
+latency. The options come from ``templates/*/config.yaml`` and
+``pyfcstm_templates/``. Public generation and consumer checks are in
+``test/template/test_template_options.py`` and
+``test/template/test_generated_transactions.py``. See :ref:`sec-generation-compact`
+for a complete example and :doc:`/reference/template_config/index` for errors.
+
 .. _sec-reference-builtin-templates-regions:
 
 Models with regions
@@ -482,6 +572,8 @@ Two rules differ between ``c`` / ``cpp`` and ``c_poll`` / ``cpp_poll``:
   model without regions it also has ``current_state_id``, which does not exist
   for a model with regions.
 
+The following table and capacity overrides apply to ordinary storage only.
+
 .. list-table:: Capacity macros of the generated C-family runtime
    :header-rows: 1
 
@@ -500,7 +592,7 @@ Two rules differ between ``c`` / ``cpp`` and ``c_poll`` / ``cpp_poll``:
    * - ``<PREFIX>_STORAGE_BYTES``
      - 14272 (``944 + 108 * 108 + 52 * 32`` for ``c`` and ``cpp``; 976 as the constant term for ``c_poll`` and ``cpp_poll``)
      - ``848 + 8 * 68 + 4 * 32`` for ``c`` and ``cpp``; 880 as the constant term for ``c_poll`` and ``cpp_poll``
-     - Derived from both macros; the machine type is that many bytes of static, opaque storage.
+     - The two capacities determine the number of private workspace bytes. Use ``sizeof(machine)`` to include the alignment member and any padding.
 
 The macros replace ``MAX_STACK_DEPTH`` and ``MAX_DFS_STEPS``, which the runtime
 no longer defines. Define a changed value for ``machine.c`` and for every file
@@ -533,8 +625,11 @@ that can never stop reports ``Cannot reach a stoppable state in the same cycle; 
    :language: cpp
    :caption: region_cpp_poll_runtime.cpp (driver for the ``cpp_poll`` template)
 
-The header facts need no compiler. The next commands generate the ``c`` runtime for both models and read the capacity macros, the region count and the
-``current_state_`` functions from ``machine.h``:
+Generate the ``c`` runtime for both models and inspect ``machine.h`` without
+a compiler. The example prints the fixed size and the two multipliers in each
+``STORAGE_BYTES`` formula. The header uses ``long`` multipliers so a 16-bit ``int`` cannot overflow before the
+compiler checks the array bound. If the array is too large for the target,
+check the compact layout and the available RAM before changing capacities.
 
 .. code-block:: console
 
@@ -557,12 +652,12 @@ The header facts need no compiler. The next commands generate the ``c`` runtime 
 
    out_c/machine.h:#define CONTROLLER_MACHINE_ARENA_CAPACITY 108
    out_c/machine.h:#define CONTROLLER_MACHINE_TRAIL_CAPACITY 52
-   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108 + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32)
+   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108L + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32L)
    out_c/machine.h:#define CONTROLLER_MACHINE_REGION_COUNT 2
    out_c/machine.h declares current_state_ functions: False
    out_plain_c/machine.h:#define PLAIN_MACHINE_ARENA_CAPACITY 8
    out_plain_c/machine.h:#define PLAIN_MACHINE_TRAIL_CAPACITY 4
-   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68 + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32)
+   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68L + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32L)
    out_plain_c/machine.h:#define PLAIN_MACHINE_REGION_COUNT 0
    out_plain_c/machine.h declares current_state_ functions: True
 
@@ -697,7 +792,7 @@ Changed names for older integrations
    * - C ``<Prefix>_current_state_id`` on a model with regions
      - Not declared, so the call fails to compile; use ``get_configuration``.
    * - C machine as a transparent struct
-     - The machine is opaque storage of ``<PREFIX>_STORAGE_BYTES`` bytes; use the functions in ``machine.h``.
+     - Use the functions in ``machine.h``. Budget the complete instance with ``sizeof(machine)``.
 
 Template contracts
 ------------------

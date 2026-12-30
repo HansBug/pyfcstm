@@ -1,0 +1,14 @@
+{# Import with context so this binding is specific to one model and one entry. #}
+{% import 'components/native/positions.c.j2' as positions %}
+{% import 'components/native/checked.c.j2' as checked %}
+{% import 'components/native/probes.c.j2' as probes %}
+{% set sections = namespace(positions=positions, checked=checked, probes=probes) %}
+{% if model.walk_regions() | first is defined %}
+    {% import 'components/native/region.c.j2' as region %}
+    {% set sections.region = region %}
+{% else %}
+    {% import 'components/native/dispatch.c.j2' as dispatch %}
+    {% set sections.dispatch = dispatch %}
+{% endif %}
+{% set plan = plan_native(model, compact_storage, polling, embed_dsl_source,
+                          M, MM, render_c_reset_vars_body, sections) %}

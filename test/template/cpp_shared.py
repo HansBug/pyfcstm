@@ -36,7 +36,7 @@ import pytest
 from jinja2 import Environment, StrictUndefined
 
 from pyfcstm.render import StateMachineCodeRenderer
-from pyfcstm.template import extract_template
+from test.testings.template_options import configured_template
 from test.testings import simulate_semantics
 from test.testings.native_toolchain_alignment.harness import (
     INVALID_START_ERROR_PREFIX,
@@ -55,11 +55,12 @@ _NATIVE_HANDLE_CALL_RE = re.compile(r"\bnative_handle\s*\(")
 _TOKEN_PASTE_RE = re.compile(r"##")
 _DIRECT_C_TYPE_RE = re.compile(
     r"\b[A-Za-z_][A-Za-z0-9_]*Machine"
-    r"(Vars|VarsPresent|Parameters|ParametersPresent|Inputs|InputProvider|InitOptions|StateId|EventId|Int|Hooks|EventChecks|ExecutionContext|EventContext)?\b"
+    r"(Vars|VarsPresent|Parameters|ParametersPresent|Inputs|InputProvider|InitOptions|StateId|EventId|Int|Hooks|EventChecks|ExecutionContext|EventContext|Configuration|ConfigurationError)?\b"
 )
 _DIRECT_C_API_RE = re.compile(
     r"\b[A-Za-z_][A-Za-z0-9_]*Machine_"
     r"(create_uninitialized|create|destroy|init|init_with_options|hot_start|hot_start_with_parameters|set_hooks|set_input_provider|last_inputs|get_(?:param|input)_[A-Za-z_][A-Za-z0-9_]*|"
+    r"hot_start_at(?:_with_parameters)?|get_configuration|configuration_(?:parse|format|validate)|"
     r"set_event_checks|cycle|cycle_with_inputs|vars|is_ended|current_state_id|"
     r"current_state_path|current_state_name|last_error|dsl_source)\b"
 )
@@ -987,7 +988,7 @@ def _environment() -> Environment:
 
 
 def _render_generated_template(
-    template_name: str, case: SemanticCase, generated_dir: str
+    template_name: str, case: SemanticCase, generated_dir: str, compact: bool = False
 ) -> None:
     """
     Render a built-in C++ wrapper template for one semantic fixture case.
@@ -999,6 +1000,7 @@ def _render_generated_template(
     :type case: test.testings.simulate_semantics.SemanticCase
     :param generated_dir: Directory where generated template files are written.
     :type generated_dir: str
+    :param compact: Request compact storage in the extracted template.
     :return: ``None``.
     :rtype: None
 
@@ -1011,7 +1013,9 @@ def _render_generated_template(
     """
     model = simulate_semantics.build_state_machine_from_case(case)
     template_root = os.path.join(os.path.dirname(generated_dir), "template-src")
-    template_dir = extract_template(template_name, template_root)
+    template_dir = configured_template(
+        template_name, template_root, **({"compact_storage": True} if compact else {})
+    )
     StateMachineCodeRenderer(template_dir).render(model=model, output_dir=generated_dir)
 
 
@@ -1320,7 +1324,7 @@ def _render_cmake(artifacts: CppAlignmentArtifacts, harness_path: str) -> None:
 
 
 def _prepare_artifacts(
-    template_name: str, case: SemanticCase, artifact_root: str
+    template_name: str, case: SemanticCase, artifact_root: str, compact: bool = False
 ) -> CppAlignmentArtifacts:
     """
     Create generated sources, harness files, and build directories for a case.
@@ -1332,6 +1336,7 @@ def _prepare_artifacts(
     :type case: test.testings.simulate_semantics.SemanticCase
     :param artifact_root: Root directory for all run artifacts.
     :type artifact_root: str
+    :param compact: Request compact storage in the extracted template.
     :return: Paths for generated sources, harness files, build output, and
         observations.
     :rtype: CppAlignmentArtifacts
@@ -1352,7 +1357,7 @@ def _prepare_artifacts(
     os.makedirs(generated_dir, exist_ok=True)
     os.makedirs(harness_dir, exist_ok=True)
     os.makedirs(build_dir, exist_ok=True)
-    _render_generated_template(template_name, case, generated_dir)
+    _render_generated_template(template_name, case, generated_dir, compact)
     artifacts = CppAlignmentArtifacts(
         template_name,
         case.id,
@@ -1585,7 +1590,7 @@ def _build_and_run(artifacts: CppAlignmentArtifacts) -> None:
 
 
 def run_cpp_alignment_case(
-    template_name: str, case: SemanticCase, artifact_root: str
+    template_name: str, case: SemanticCase, artifact_root: str, compact: bool = False
 ) -> CppAlignmentArtifacts:
     """
     Execute one semantic fixture against a generated C++ wrapper template.
@@ -1604,6 +1609,7 @@ def run_cpp_alignment_case(
     :param artifact_root: Directory where generated sources, harness files,
         build logs, and observations are written.
     :type artifact_root: str
+    :param compact: Request compact storage in the extracted template.
     :return: Artifact paths for the completed run.
     :rtype: CppAlignmentArtifacts
     :raises AssertionError: If configure, build, run, or observation alignment
@@ -1618,7 +1624,7 @@ def run_cpp_alignment_case(
         'design_basic_simple_transition'
     """
     _validate_template_name(template_name)
-    artifacts = _prepare_artifacts(template_name, case, artifact_root)
+    artifacts = _prepare_artifacts(template_name, case, artifact_root, compact)
     _build_and_run(artifacts)
     observations = read_observations_jsonl(artifacts.observations_path)
     assert_observations_match_case(template_name, case, observations)

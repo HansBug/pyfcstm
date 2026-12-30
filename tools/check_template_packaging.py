@@ -12,6 +12,7 @@ The command contains the following checks:
 * C++ template reuse payload resolution for symlinks and Windows text stubs
 * rejection of unexpected C++ reuse text stubs
 * package/distribution metadata declarations for packaged template assets
+* dynamic renderer imports required by the standalone CLI
 
 Example::
 
@@ -28,6 +29,9 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Dict, Iterable, List, Optional, Tuple
+from unittest.mock import patch
+
+import yaml
 
 
 def _bootstrap_repo_imports() -> Path:
@@ -48,6 +52,7 @@ def _bootstrap_repo_imports() -> Path:
 
 _REPO_ROOT = _bootstrap_repo_imports()
 
+from tools.generate_spec import HIDDEN_IMPORTS  # noqa: E402
 from tools.package_templates import package_templates, _resolve_archive_source  # noqa: E402
 
 
@@ -286,6 +291,7 @@ def assert_packaging_output_preserves_metadata_and_archive_roots(
             repository_template_names(templates_dir)
         )
 
+        renderer_imports = set()
         for item in index["templates"]:
             name = item["name"]
             repo_metadata = load_template_metadata(templates_dir, name)
@@ -298,11 +304,22 @@ def assert_packaging_output_preserves_metadata_and_archive_roots(
             assert archive_path.is_file()
             with zipfile.ZipFile(str(archive_path), "r") as zf:
                 names = zf.namelist()
+                config = yaml.safe_load(zf.read(name + "/config.yaml"))
+            for section in ("globals", "filters", "tests"):
+                for setting in config.get(section, {}).values():
+                    if isinstance(setting, dict) and setting.get("type") == "import":
+                        module = setting["from"].rsplit(".", 1)[0]
+                        if module.startswith(("pyfcstm.render.", "pyfcstm_templates.")):
+                            renderer_imports.add(module)
             assert names
+            assert len(names) == len(set(names)), "Duplicate archive entry for " + name
             assert all(path.startswith(name + "/") for path in names)
             archived_rel_paths = {path[len(name) + 1 :] for path in names}
             assert REQUIRED_TEMPLATE_FILES[name] <= archived_rel_paths
             assert not any("__pycache__" in path for path in names)
+
+        missing = renderer_imports.difference(HIDDEN_IMPORTS)
+        assert not missing, "Missing frozen CLI template imports: %s" % sorted(missing)
 
 
 def assert_distribution_metadata_keeps_template_assets_declared(
@@ -432,17 +449,48 @@ def copy_templates_with_windows_symlink_text_stubs(
         >>> with TemporaryDirectory() as td:  # doctest: +SKIP
         ...     copy_templates_with_windows_symlink_text_stubs(repository_root() / 'templates', Path(td), ['c'])
     """
+    source_root.mkdir(parents=True, exist_ok=True)
+    manifest = "pyfcstm-links.json"
+    (source_root / manifest).write_bytes((templates_dir / manifest).read_bytes())
     for name in template_names:
         src_dir = templates_dir / name
         dst_dir = source_root / name
         dst_dir.mkdir(parents=True)
-        for item in src_dir.iterdir():
+        for item in src_dir.rglob("*"):
             if item.is_file() or item.is_symlink():
+                dest = dst_dir / item.relative_to(src_dir)
+                dest.parent.mkdir(exist_ok=True, parents=True)
                 if item.is_symlink():
                     target = Path(os.readlink(str(item))).as_posix()
-                    (dst_dir / item.name).write_text(target + "\n", encoding="utf-8")
+                    dest.write_text(target + "\n", encoding="utf-8")
                 else:
-                    (dst_dir / item.name).write_bytes(item.read_bytes())
+                    dest.write_bytes(item.read_bytes())
+
+
+def _check_source_renders(source_root: Path, output_dir: Path) -> None:
+    """Render the same model from a checkout, its no-zip fallback and its archives."""
+    from pyfcstm.model import load_state_machine_from_text
+    from pyfcstm.render import StateMachineCodeRenderer
+    from pyfcstm.template import extract_template
+
+    model = load_state_machine_from_text("state Light { [*] -> On; state On; }")
+    work = source_root.parent
+    package = work / "pyfcstm" / "template"
+    package.mkdir(parents=True)
+    (package / "index.json").write_bytes((output_dir / "index.json").read_bytes())
+
+    def render(project, target):
+        StateMachineCodeRenderer(str(project)).render(model, str(target))
+        return {item.name: item.read_bytes() for item in target.iterdir()}
+
+    for name in ("c", "c_poll", "cpp", "cpp_poll"):
+        with patch("pyfcstm.template._module_dir", return_value=str(output_dir)):
+            zipped = extract_template(name, str(work / "zipped"))
+        with patch("pyfcstm.template._module_dir", return_value=str(package)):
+            copied = extract_template(name, str(work / "copied"))
+        expected = render(zipped, work / "reference" / name)
+        assert render(source_root / name, work / "direct" / name) == expected
+        assert render(copied, work / "source" / name) == expected
 
 
 def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
@@ -472,6 +520,20 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
 
         package_templates(str(source_root), str(output_dir), verbose=False)
 
+        _check_source_renders(source_root, output_dir)
+
+        # Exercise every declared component library, including polling input
+        # and the wrapper shared by both C++ templates.
+        for target, entries in read_json(source_root / "pyfcstm-links.json").items():
+            for path, owner in entries.items():
+                if path.endswith("/"):
+                    components = list((source_root / owner / path).glob("*.j2"))
+                    assert components, (owner, path)
+                    for component in components:
+                        info, payload = zip_payload(output_dir, target, path + component.name)
+                        assert stat.S_IFMT(info.external_attr >> 16) != stat.S_IFLNK
+                        assert payload == component.read_bytes()
+
         _, cpp_c_payload = zip_payload(output_dir, "cpp", "machine.c.j2")
         _, cpp_h_payload = zip_payload(output_dir, "cpp", "machine.h.j2")
         _, cpp_poll_c_payload = zip_payload(output_dir, "cpp_poll", "machine.c.j2")
@@ -484,6 +546,14 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
         assert (
             cpp_poll_h_payload == (source_root / "c_poll" / "machine.h.j2").read_bytes()
         )
+
+        # Older checkouts shipped the C++ links before there was a manifest.
+        (source_root / "pyfcstm-links.json").unlink()
+        package_templates(str(source_root), str(output_dir), verbose=False)
+        for wrapper, kernel in (("cpp", "c"), ("cpp_poll", "c_poll")):
+            for entry in ("machine.c.j2", "machine.h.j2"):
+                _, content = zip_payload(output_dir, wrapper, entry)
+                assert content == (source_root / kernel / entry).read_bytes()
 
 
 def assert_cpp_template_packaging_rejects_unexpected_windows_symlink_text_stub(

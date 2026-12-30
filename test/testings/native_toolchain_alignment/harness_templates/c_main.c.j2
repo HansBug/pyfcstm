@@ -21,6 +21,9 @@ struct HandlerCall {
     int state_id;
     int stage_id;
     int active_leaf_id;
+{% if context.has_regions %}    int located;
+    {{ context.machine_class_name }}Configuration snapshot;
+{% endif %}
     int call_stage_id;
     int abstract_target_id;
     int named_ref_id;
@@ -78,6 +81,9 @@ static void write_vars(FILE *out, const {{ context.machine_class_name }}Vars *va
     fputc('}', out);
 }
 
+{% if context.has_regions %}
+{% include 'configuration.j2' %}
+{% endif %}
 static void write_handler_calls(FILE *out)
 {
     size_t i;
@@ -106,6 +112,9 @@ static void write_handler_calls(FILE *out)
         fputs("}", out);
         fputs(",\"active_leaf\":", out);
         json_string(out, lookup_string(state_paths, sizeof(state_paths) / sizeof(state_paths[0]), call->active_leaf_id));
+{% if context.has_regions %}        fputs(",\"configuration\":", out);
+        write_configuration(out, call->located ? &call->snapshot : NULL);
+{% endif %}
         fputs(",\"call_stage\":", out);
         json_string(out, lookup_string(stage_names, sizeof(stage_names) / sizeof(stage_names[0]), call->call_stage_id));
         fputs(",\"abstract_target\":", out);
@@ -130,6 +139,8 @@ static void write_handler_calls(FILE *out)
     call->state_id = ctx->state_id;
     call->stage_id = ctx->action_stage_id;
     call->active_leaf_id = ctx->active_leaf_state_id;
+{% if context.has_regions %}    call->located = {{ context.machine_class_name }}_get_configuration(machine_ptr, &call->snapshot);
+{% endif %}
     call->call_stage_id = ctx->call_stage_id;
     call->abstract_target_id = ctx->abstract_target_id;
     call->named_ref_id = ctx->named_ref_id;
@@ -151,8 +162,10 @@ static int run_cycle(const {{ context.machine_class_name }}EventId *events, size
 static void write_observation(FILE *out, int step_index, int cycle_index, const char **event_names, size_t event_count, int api_return, const char *last_error)
 {
     size_t i;
-    const char *state_path = {{ context.machine_class_name }}_current_state_path(&machine);
-    const {{ context.machine_class_name }}Vars *vars = {{ context.machine_class_name }}_vars(&machine);
+{% if context.has_regions %}    {{ context.machine_class_name }}Configuration current;
+    int located = !{{ context.machine_class_name }}_is_ended(&machine) && {{ context.machine_class_name }}_get_configuration(&machine, &current);
+{% else %}    const char *state_path = {{ context.machine_class_name }}_current_state_path(&machine);
+{% endif %}    const {{ context.machine_class_name }}Vars *vars = {{ context.machine_class_name }}_vars(&machine);
     fputc('{', out);
     fputs("\"case_id\":", out);
     json_string(out, {{ context.case_id | tojson }});
@@ -169,7 +182,9 @@ static void write_observation(FILE *out, int step_index, int cycle_index, const 
     }
     fputs("]", out);
     fputs(",\"current_state\":", out);
-    json_string(out, state_path);
+{% if context.has_regions %}    write_configuration(out, located ? &current : NULL);
+{% else %}    json_string(out, state_path);
+{% endif %}
     fputs(",\"is_ended\":", out);
     fputs({{ context.machine_class_name }}_is_ended(&machine) ? "true" : "false", out);
     fputs(",\"vars\":", out);
@@ -241,8 +256,18 @@ int main(int argc, char **argv)
         {{ context.machine_class_name }}Vars initial_vars;
         memset(&initial_vars, 0, sizeof(initial_vars));
 {% for assignment in context.initial.assignments %}        initial_vars.{{ assignment.field }} = {{ assignment.value }};
-{% endfor %}        if (!{{ context.machine_class_name }}_hot_start_with_parameters(&machine, {{ context.machine_macro_name }}_{{ context.initial.state_macro }}, &initial_vars, &options.parameters)) {
-{% if context.initial_expect %}            write_initial_error(out, {{ context.machine_class_name }}_last_error(&machine));
+{% endfor %}{% if context.initial.configuration %}        {{ context.machine_class_name }}Configuration start;
+        {{ context.machine_class_name }}ConfigurationError input_error;
+        if (!{{ context.machine_class_name }}_configuration_parse({{ context.initial.configuration | tojson }}, &start, &input_error)) {
+            char message[sizeof(input_error.message) + sizeof("invalid start: ")];
+            snprintf(message, sizeof(message), "invalid start: %s", input_error.message);
+            write_initial_error(out, message);
+            fclose(out);
+            return 0;
+        }
+        if (!{{ context.machine_class_name }}_hot_start_at_with_parameters(&machine, &start, &initial_vars, &options.parameters)) {
+{% else %}        if (!{{ context.machine_class_name }}_hot_start_with_parameters(&machine, {{ context.machine_macro_name }}_{{ context.initial.state_macro }}, &initial_vars, &options.parameters)) {
+{% endif %}{% if context.initial_expect %}            write_initial_error(out, {{ context.machine_class_name }}_last_error(&machine));
             fclose(out);
             return 0;
 {% else %}            fclose(out);

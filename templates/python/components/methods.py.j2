@@ -1,0 +1,102 @@
+{%- from 'components/actions.py.j2' import
+    render_enter, render_during, render_action_run, render_aspect_after,
+    render_pick, render_enabled, render_take, dispatch with context -%}
+{%- import 'components/operations.py.j2' as operations with context -%}
+{%- set emitted_hooks = {} -%}
+{%- set methods = [] -%}
+
+{# Declaration order is shared with action execution and transition selection. #}
+{%- for scope in symbols.scope_items -%}
+    {%- set sid = loop.index0 -%}
+    {%- set owner = 'state' if sid < symbols.state_count else 'region' -%}
+    {%- set actions = [
+        ('enter', scope.list_on_enters(with_ids=True)),
+        ('during', scope.list_on_durings(aspect=None, with_ids=True)),
+        ('exit', scope.list_on_exits(with_ids=True)),
+        ('during_before', scope.list_on_durings(aspect='before', with_ids=True)),
+        ('during_after', scope.list_on_durings(aspect='after', with_ids=True)),
+    ] if owner == 'state' else [] -%}
+    {%- set aspects = [
+        ('aspect_before', scope.list_on_during_aspects(aspect='before', with_ids=True)),
+        ('aspect_after', scope.list_on_during_aspects(aspect='after', with_ids=True)),
+    ] -%}
+    {%- for kind, group in actions + aspects -%}
+        {%- for idx, item in group -%}
+            {%- set resolved = plan.resolve(item) -%}
+            {%- if not resolved.is_abstract -%}
+                {%- set _ = methods.append(operations.action(scope, kind, idx, resolved)) -%}
+            {%- elif resolved.func_name not in emitted_hooks -%}
+                {%- set _ = emitted_hooks.update({resolved.func_name: true}) -%}
+                {%- set _ = methods.append(operations.hook(resolved)) -%}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endfor -%}
+    {%- for kind in ('init', 'out') -%}
+        {%- for item in plan.choices.get((sid, kind), ()) -%}
+            {%- set tr = item.tr -%}
+            {%- if plan.embed_source and (tr.guard is not none or tr.effects) -%}
+                {%- set fragment = tr.to_ast_node() | string | escape_python_docstring | indent(8, true) -%}
+            {%- else -%}
+                {%- set fragment = '' -%}
+            {%- endif -%}
+            {%- if tr.guard is not none -%}
+                {%- set _ = methods.append(operations.guard(item, owner, fragment)) -%}
+            {%- endif -%}
+            {%- if tr.effects -%}
+                {%- set _ = methods.append(operations.effect(item, owner, fragment)) -%}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- endfor -%}
+{%- endfor -%}
+
+{%- for scope in symbols.scope_items -%}
+{%- set sid = loop.index0 -%}
+{%- if scope.path not in plan.region_ids -%}
+{%- set state = scope -%}
+{%- set _ = methods.append(render_enter(state, sid)) -%}
+{%- if state.is_leaf_state and not (state.is_pseudo and not state.transitions_from and not state.init_transitions) -%}
+{%- set _ = methods.append(render_during(state, sid)) -%}
+{%- endif -%}
+{%- if state.list_on_exits(with_ids=True) -%}
+{%- set _ = methods.append(render_action_run(state, sid, 'exit', 'exit', 'Run the ``exit`` actions of ``' ~ (symbols.scope_names[state.path]) ~ '``.', state.list_on_exits(with_ids=True), '_PATH[%d]' % sid)) -%}
+{%- endif -%}
+{%- if state.list_on_durings(aspect='before', with_ids=True) -%}
+{%- set _ = methods.append(render_action_run(state, sid, 'plain_before', 'during_before', 'Run the ``during before`` actions of ``' ~ (symbols.scope_names[state.path]) ~ '``.', state.list_on_durings(aspect='before', with_ids=True), '_PATH[%d]' % sid)) -%}
+{%- endif -%}
+{%- if state.list_on_durings(aspect='after', with_ids=True) -%}
+{%- set _ = methods.append(render_action_run(state, sid, 'plain_after', 'during_after', 'Run the ``during after`` actions of ``' ~ (symbols.scope_names[state.path]) ~ '``.', state.list_on_durings(aspect='after', with_ids=True), '_PATH[%d]' % sid)) -%}
+{%- endif -%}
+{%- set _ = methods.extend([render_pick(state, sid, 'out'), render_enabled(state, sid, 'out')]) -%}
+{%- endif -%}
+{%- if scope.list_on_during_aspects(aspect='after', with_ids=True) -%}
+{%- set _ = methods.append(render_aspect_after(scope, sid)) -%}
+{%- endif -%}
+{%- if scope.init_transitions -%}
+{%- set _ = methods.extend([render_pick(scope, sid, 'init'), render_enabled(scope, sid, 'init')]) -%}
+{%- endif -%}
+{%- endfor -%}
+{%- for item in symbols.tr_items -%}
+{%- set _ = methods.append(render_take(item)) -%}
+{%- endfor -%}
+{%- set dsp = namespace(during=[], exit=[], plain_after=[], aspect_after=[], pick_out=[], enabled_out=[], pick_init=[], enabled_init=[], take=[]) -%}
+{%- for scope in symbols.scope_items -%}
+{%- set sid = loop.index0 -%}
+{%- set is_state = scope.path not in plan.region_ids -%}
+{%- set _ = dsp.during.append(('_during_%d' % sid) if (is_state and scope.is_leaf_state and not (scope.is_pseudo and not scope.transitions_from and not scope.init_transitions)) else 'None') -%}
+{%- set _ = dsp.exit.append(('_exit_%d' % sid) if (is_state and scope.list_on_exits(with_ids=True)) else 'None') -%}
+{%- set _ = dsp.plain_after.append(('_plain_after_%d' % sid) if (is_state and scope.list_on_durings(aspect='after', with_ids=True)) else 'None') -%}
+{%- set _ = dsp.aspect_after.append(('_after_%d' % sid) if scope.list_on_during_aspects(aspect='after', with_ids=True) else 'None') -%}
+{%- set _ = dsp.pick_out.append(('_pick_out_%d' % sid) if is_state else 'None') -%}
+{%- set _ = dsp.enabled_out.append(('_enabled_out_%d' % sid) if is_state else 'None') -%}
+{%- set _ = dsp.pick_init.append(('_pick_init_%d' % sid) if scope.init_transitions else 'None') -%}
+{%- set _ = dsp.enabled_init.append(('_enabled_init_%d' % sid) if scope.init_transitions else 'None') -%}
+{%- endfor -%}
+{%- for item in symbols.tr_items -%}
+{%- set _ = dsp.take.append('_take_%d' % item.tid) -%}
+{%- endfor -%}
+{%- set _ = methods.extend([dispatch('_DURING', dsp.during), dispatch('_EXIT', dsp.exit), dispatch('_PLAIN_AFTER', dsp.plain_after), dispatch('_ASPECT_AFTER', dsp.aspect_after), dispatch('_PICK_OUT', dsp.pick_out), dispatch('_ENABLED_OUT', dsp.enabled_out), dispatch('_PICK_INIT', dsp.pick_init), dispatch('_ENABLED_INIT', dsp.enabled_init), dispatch('_TAKE', dsp.take)]) -%}
+{%- if methods -%}
+{{ ('\n\n' ~ (methods | map('trim') | join('\n\n')) ~ '\n') | indent(4) }}
+{%- else -%}
+{{ '\n' }}
+{%- endif -%}

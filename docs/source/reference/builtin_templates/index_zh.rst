@@ -103,6 +103,61 @@
 
 每个内置模板都会生成 ``README.md`` 和 ``README_zh.md``。这些文件由模型生成，应视为该生成机器的具体集成契约。它们提供本通用参考无法完全预知的名称和编号：类名、C 前缀、钩子名、事件编号、状态编号、热启动例子和目标构建片段。
 
+.. _sec-reference-template-storage-zh:
+
+存储布局与规范化模型文本
+-------------------------
+
+随包模板在 ``config.yaml`` 的 ``globals`` 下提供所需的默认值。请使用 YAML 布尔值。带引号的 ``"false"`` 是字符串，渲染时会报错。下列设置与生成程序的编译选项各自独立。
+
+.. list-table:: 模板副本中的生成选项
+   :header-rows: 1
+   :widths: 29 18 53
+
+   * - 选项
+     - 默认值
+     - 效果
+   * - ``compact_storage``
+     - ``false``
+     - ``c``\ 、\ ``c_poll``\ 、\ ``cpp`` 和 ``cpp_poll`` 默认预留普通工作区。设为 ``true`` 请求紧凑布局（compact storage），固定容量并按需省去槽位或快照。无法证明搜索上界时保留普通布局。Python 模板没有这个选项。
+   * - ``embed_dsl_source``
+     - ``true``
+     - 五套模板都保留规范化模型全文和模型说明。设为 ``false`` 时，C 内核的 ``<Prefix>_dsl_source()`` 或 Python 类的 ``DSL_SOURCE`` 返回空字符串，省略模型说明块。名称和错误消息仍可能暴露模型信息。
+
+C 导出文本包含非 ASCII 字符时使用 UTF-8 编码。导出内容来自解析后的模型，书写格式和语法糖可能与输入文件不同。两套 C++ 模板随配套的 C 内核提供此导出接口。
+
+.. list-table:: 按需求选取配置
+   :header-rows: 1
+   :widths: 30 70
+
+   * - 需求
+     - 设置与效果
+   * - 观察转换或调整容量
+     - 保持两个默认值。普通头文件的容量允许覆盖，编译仿真使用同一份内置 C 生成物。
+   * - 在小设备上保留模型文本
+     - 只把 ``compact_storage`` 改成 ``true``\ 。头文件把 ``<PREFIX>_TRAIL_CAPACITY`` 固定为零表示实际采用紧凑布局。若两个容量都在 ``#ifndef`` 下提供默认值，表示已回退到普通布局。
+   * - 保留普通布局，省略全文
+     - 只把 ``embed_dsl_source`` 改成 ``false``\ 。Python 也能这样关闭导出。
+   * - 同时请求两项裁剪
+     - 两项均改为与默认值相反的值。即使回退到普通搜索工作区，导出仍为空。
+
+**构建兼容性。** 紧凑头文件禁止预定义容量宏或 ``PYFCSTM_OBSERVE_TRANSITION``\ 。会提前检查表达式的模型还禁止 ``PYFCSTM_EXPRESSION_ERROR``\ 。遇到以 ``Use the ordinary template`` 开头的诊断，请改用普通布局重新生成并全量编译，包括 C++ 封装、库和应用。始终使用配套的头文件、源码和编译选项。持久化时把配置、全部持久变量和参数一起保存，不要保存实例的私有字节。
+
+.. list-table:: 独立的原生编译宏，默认均未定义
+   :header-rows: 1
+   :widths: 52 48
+
+   * - 编译宏
+     - 效果和使用边界
+   * - ``PYFCSTM_GENERATED_NO_HEAP``
+     - 移除 C 的分配和释放接口。回调、标准库及最终链接镜像仍需单独检查。
+   * - ``PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT``
+     - 移除配置文本解析和格式化，缩减诊断文本。仍可按配置值查询和恢复。模型全文导出单独由 ``embed_dsl_source`` 控制。
+   * - ``PYFCSTM_GENERATED_STATIC_DIAGNOSTICS``
+     - 在定长缓冲区中格式化运行时诊断。当诊断需要 ``%.15g`` 且目标平台的 ``double`` 精度不足时，编译报 ``Requires IEEE-754 binary64``\ 。请核实目标的二进制接口和舍入模式。使用标准库格式化无法提高运算精度。
+
+请在目标平台检查 ``sizeof``\ ，核算静态内存和初始化、执行、恢复时的栈峰值，并为其他任务和中断嵌套留出余量。实例缩小后的代码体积和最慢周期延迟仍要实测。配置来源是 ``templates/*/config.yaml`` 和 ``pyfcstm_templates/``\ 。公开生成与下游验证见 ``test/template/test_template_options.py`` 和 ``test/template/test_generated_transactions.py``\ 。完整操作见 :ref:`sec-generation-compact-zh`\ ，配置错误见 :doc:`/reference/template_config/index_zh`\ 。
+
 .. _sec-reference-builtin-templates-regions-zh:
 
 含区域的模型
@@ -420,6 +475,8 @@ C 家族运行时
 * ``c``：``<Prefix>_cycle(machine, event_ids, count)`` 与 ``<Prefix>_cycle_with_inputs(machine, event_ids, count, &inputs)``；``cpp``：``cycle()``、``cycle(event_id)``、``cycle(ids, count)`` 与 ``cycle_with_inputs(inputs, ids, count)``；
 * ``c_poll``：``<Prefix>_set_event_checks(machine, &checks, user_data)`` 配一张 ``<Prefix>EventChecks`` 表（每个事件一个 ``check_<event>`` 函数，对本模型用 ``CONTROLLERMACHINE_EVENT_CHECKS_INIT`` 初始化，即大写的类型名，不带分隔符），再用 ``<Prefix>_cycle(machine)`` 与 ``<Prefix>_cycle_with_inputs(machine, &inputs)``；``cpp_poll``：``set_event_checks`` 与 ``cycle_with_inputs(inputs)``。检查函数拿到的 ``<Prefix>EventContext`` 有 ``event_id`` 和 ``vars``；不含区域的模型还有 ``current_state_id``，含区域的模型没有它。
 
+下表和覆盖容量的操作仅适用于普通布局。
+
 .. list-table:: C 家族生成运行时的容量宏
    :header-rows: 1
 
@@ -438,7 +495,7 @@ C 家族运行时
    * - ``<PREFIX>_STORAGE_BYTES``
      - 14272（``c`` 与 ``cpp`` 是 ``944 + 108 * 108 + 52 * 32``；``c_poll`` 与 ``cpp_poll`` 的常数项是 976）
      - ``c`` 与 ``cpp`` 是 ``848 + 8 * 68 + 4 * 32``；``c_poll`` 与 ``cpp_poll`` 的常数项是 880
-     - 由前两个宏推出；机器类型就是这么多字节的静态、不透明存储。
+     - 两项容量决定私有工作区的字节数。用 ``sizeof(machine)`` 计算完整实例的大小，其中还包括对齐成员和可能的填充字节。
 
 这些宏取代了运行时不再定义的 ``MAX_STACK_DEPTH`` 与 ``MAX_DFS_STEPS``。机器的大小取决于它们，所以改动后的值要对 ``machine.c`` 和每个包含 ``machine.h`` 的文件一致地定义，例如 ``-DCONTROLLER_MACHINE_ARENA_CAPACITY=480``。某个周期需要更多空间时会失败，``last_error()`` 以 ``Speculative search exceeded the capacity safety limit`` 开头并点出要调大的宏。由模型决定的深度和步数上限（``Speculative DFS exceeded the structural stack-depth safety limit``、``Group initialization nested deeper than the structural safety limit``、``Speculative DFS exceeded the step safety limit``）是固定的。永远停不下来的闭环报告 ``Cannot reach a stoppable state in the same cycle; suspected loop.``
 
@@ -462,7 +519,7 @@ C 家族运行时
    :language: cpp
    :caption: region_cpp_poll_runtime.cpp（``cpp_poll`` 模板的驱动程序）
 
-头文件里的事实不需要编译器。下面的命令为两个模型生成 ``c`` 运行时，并从 ``machine.h`` 读出容量宏、区域个数和 ``current_state_`` 函数：
+为两个模型生成 ``c`` 运行时后，无须编译器就能查看 ``machine.h`` 中的容量、区域个数和 ``current_state_`` 函数。示例打印每个 ``STORAGE_BYTES`` 公式的固定字节数和两个乘数。头文件使用 ``long`` 乘数，避免在编译器检查数组大小之前发生 16 位 ``int`` 溢出。若数组超过目标平台的上限，请先核对紧凑布局和可用 RAM，再决定是否调整容量。
 
 .. code-block:: console
 
@@ -485,12 +542,12 @@ C 家族运行时
 
    out_c/machine.h:#define CONTROLLER_MACHINE_ARENA_CAPACITY 108
    out_c/machine.h:#define CONTROLLER_MACHINE_TRAIL_CAPACITY 52
-   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108 + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32)
+   out_c/machine.h:#define CONTROLLER_MACHINE_STORAGE_BYTES (944 + (CONTROLLER_MACHINE_ARENA_CAPACITY) * 108L + (CONTROLLER_MACHINE_TRAIL_CAPACITY) * 32L)
    out_c/machine.h:#define CONTROLLER_MACHINE_REGION_COUNT 2
    out_c/machine.h declares current_state_ functions: False
    out_plain_c/machine.h:#define PLAIN_MACHINE_ARENA_CAPACITY 8
    out_plain_c/machine.h:#define PLAIN_MACHINE_TRAIL_CAPACITY 4
-   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68 + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32)
+   out_plain_c/machine.h:#define PLAIN_MACHINE_STORAGE_BYTES (848 + (PLAIN_MACHINE_ARENA_CAPACITY) * 68L + (PLAIN_MACHINE_TRAIL_CAPACITY) * 32L)
    out_plain_c/machine.h:#define PLAIN_MACHINE_REGION_COUNT 0
    out_plain_c/machine.h declares current_state_ functions: True
 
@@ -604,7 +661,7 @@ C 家族运行时
    * - 含区域的模型上的 C ``<Prefix>_current_state_id``
      - 没有声明，调用无法通过编译；用 ``get_configuration``。
    * - 把 C 机器当作透明结构体
-     - 机器是 ``<PREFIX>_STORAGE_BYTES`` 字节的不透明存储；用 ``machine.h`` 里的函数。
+     - 用 ``machine.h`` 里的函数操作机器。按 ``sizeof(machine)`` 为完整实例预留空间。
 
 模板契约
 --------

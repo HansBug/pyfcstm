@@ -72,7 +72,7 @@ import jinja2
 import pathspec
 import yaml
 
-from .env import create_env
+from .env import _bind_legacy_filters, create_env
 from .expr import (
     create_expr_render_template,
     fn_expr_render,
@@ -89,6 +89,7 @@ from .statement import (
 from .func import process_item_to_object
 from ..dsl import node as dsl_nodes
 from ..model import StateMachine
+from ..template import _checkout_links
 from ..utils import auto_decode
 
 
@@ -210,6 +211,28 @@ class StateMachineCodeRenderer:
         self.config_file = os.path.join(self.template_dir, config_file)
 
         self.env = create_env()
+        # Ignore rules select outputs. Includes and imports use the whole project.
+        self.env.loader = jinja2.FileSystemLoader(self.template_dir)
+        self._links = _checkout_links(self.template_dir)
+        if self._links:
+            links = self._links
+
+            def linked_source(name):
+                path = links.get(name)
+                if path is None or not path.is_file():
+                    return None
+                # Let Jinja recheck a shared file's timestamp on subsequent renders.
+                modified = path.stat().st_mtime_ns
+                source = auto_decode(path.read_bytes())
+
+                def up_to_date():
+                    return path.is_file() and path.stat().st_mtime_ns == modified
+
+                return source, str(path), up_to_date
+
+            self.env.loader = jinja2.ChoiceLoader(
+                [jinja2.FunctionLoader(linked_source), self.env.loader]
+            )
         self._ignore_patterns = [".git"]
         self._prepare_for_configs()
 
@@ -296,6 +319,7 @@ class StateMachineCodeRenderer:
         with open(self.config_file, "r") as f:
             config_info = yaml.safe_load(f)
         config_info = self._validate_config_info(config_info)
+        _bind_legacy_filters(self.env, config_info)
 
         expr_styles = config_info.pop("expr_styles", None) or {}
         expr_styles["default"] = expr_styles.get("default") or {"base_lang": "dsl"}
@@ -444,6 +468,8 @@ class StateMachineCodeRenderer:
                 sep=sep,
             )
 
+        # Environment-aware helpers can check and reuse the configured formats.
+        self.env.extend(_pyfcstm_stmt_styles=d_stmt_templates, _pyfcstm_expr_styles=d_templates)
         self.env.globals["stmt_render"] = _fn_stmt_render
         self.env.filters["stmt_render"] = _fn_stmt_render
         self.env.globals["stmts_render"] = _fn_stmts_render
@@ -684,6 +710,7 @@ class StateMachineCodeRenderer:
                 if self._path_spec.match_file(rel_file):
                     continue
                 if ext == ".j2":
+                    current_file = self._links.get(rel_file.replace(os.sep, "/"), current_file)
                     rel_file = os.path.splitext(rel_file)[0]
                     self._file_mappings[rel_file] = partial(
                         self.render_one_file,

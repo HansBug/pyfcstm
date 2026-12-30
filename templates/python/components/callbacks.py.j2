@@ -1,0 +1,91 @@
+{# Validate on scratch frames. Replay only accepted ids with live callbacks. #}
+{% macro search(local) %}{% if local %}    def _finish_local_path(self, stack, values, events, tid, selected, left, parent):
+        self._TAKE[tid](self, stack, values, True)
+        selected.append(tid)
+        frame = stack[-1]
+        if _IS_REGION[frame.state] and frame.mode == _POST_CHILD_EXIT:
+            if left != 1:
+                return (2, ())
+            owner = [_Frame(parent[-1].state, _POST_CHILD_EXIT)]
+            for test, edge, kind in self._ORDINARY[owner[0].state]:
+                if test is not None and not test(self, values, events):
+                    continue
+                if kind == 0:
+                    return (3, (edge,))
+                tail = []
+                if self._finish_local_path(
+                    _clone_stack(owner), values.copy(), events, edge, tail, 0, None
+                ):
+                    return (3, tuple(tail))
+            selected.pop()
+            return None
+        if frame.mode == _AFTER_ENTRY:
+            frame.mode = _ACTIVE
+            if _IS_STOPPABLE[frame.state]:
+                return (1, ())
+        table = self._INITIALS if frame.mode == _INIT_WAIT else self._ORDINARY
+        for test, edge, kind in table[frame.state]:
+            if test is not None and not test(self, values, events):
+                continue
+            if kind == 0:
+                selected.append(edge)
+                return (1, ())
+            chosen = self._finish_local_path(
+                _clone_stack(stack), values.copy(), events, edge, selected, left, parent
+            )
+            if chosen is not None:
+                return chosen
+        selected.pop()
+        return None{% else %}    def _decide_transient(self, stack, values, events, tid, result):
+        self._TAKE[tid](self, stack, values, True)
+        result.append(tid)
+        if not stack:
+            return True
+        frame = stack[-1]
+        if frame.mode == _AFTER_ENTRY:
+            frame.mode = _ACTIVE
+            if _IS_STOPPABLE[frame.state]:
+                return True
+        candidates = self._INITIALS if frame.mode == _INIT_WAIT else self._ORDINARY
+        for guard, child, kind in candidates[frame.state]:
+            if guard and not guard(self, values, events):
+                continue
+            if kind == 0:
+                result.append(child)
+                return True
+            if self._decide_transient(
+                _clone_stack(stack), values.copy(), events, child, result
+            ):
+                return True
+        result.pop()
+        return False{% endif %}{% endmacro %}
+
+{% macro replay(local) %}{% if local %}            selected = []
+            before = self._ledger
+            self._ledger = self._copy_ledger(before) if before else {}
+            try:
+                chosen = self._finish_local_path(
+                    _clone_stack(stack), values.copy(), events, tid, selected, left, parent
+                )
+            finally:
+                self._ledger = before
+            if chosen is not None:
+                status, onward = chosen
+                for edge in selected:
+                    self._TAKE[edge](self, stack, values, False)
+                    if stack[-1].mode == _AFTER_ENTRY:
+                        stack[-1].mode = _ACTIVE
+                if status == 3:
+                    parent[-1].mode = _POST_CHILD_EXIT
+                    for edge in onward:
+                        self._TAKE[edge](self, parent, values, False)
+                    parent[-1].mode = _ACTIVE
+                return status{% else %}            selected = []
+            if self._decide_transient(
+                _clone_stack(stack), values.copy(), events, tid, selected
+            ):
+                for chosen in selected:
+                    self._TAKE[chosen](self, stack, values, False)
+                    if stack and stack[-1].mode == _AFTER_ENTRY:
+                        stack[-1].mode = _ACTIVE
+                return 1{% endif %}{% endmacro %}

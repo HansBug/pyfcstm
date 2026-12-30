@@ -331,17 +331,17 @@ _SOURCE = Template("""\
 
 /* Configuration tables: one row per state id, then one owner per region id. */
 typedef struct ${M}ConfigurationStateInfo {
-    int parent; /* containing state; a state directly in a region is contained by its owner */
-    int scope; /* nearest enclosing region, -1 outside every region */
-    int first_region; /* first owned region */
-    int region_count; /* number of owned regions */
-    int is_leaf; /* no child states and no regions */
+    ${state_type} parent; /* containing state; a state directly in a region is contained by its owner */
+    ${region_type} scope; /* nearest enclosing region, -1 outside every region */
+    ${region_type} first_region; /* first owned region */
+    ${region_type} region_count; /* number of owned regions */
+    ${flag_type} is_leaf; /* no child states and no regions */
 } ${M}ConfigurationStateInfo;
 
 static const ${M}ConfigurationStateInfo ${M}_configuration_states[${MM}_STATE_COUNT] = {
 ${state_rows}};
 
-static const int ${M}_configuration_region_owners[${slot_count}] = {
+static const ${state_type} ${M}_configuration_region_owners[${slot_count}] = {
 ${region_owner_rows}};
 
 static int ${M}_configuration_slot_holds_state(${M}StateId value)
@@ -1140,6 +1140,16 @@ def render_c_configuration_source(
         >>> 'ROOT_MACHINE_API int RootMachine_configuration_parse(' in source
         True
     """
+    return _configuration_source(model, machine_class_name, machine_macro_name, narrow=False)
+
+
+def _configuration_source(model, machine_class_name, machine_macro_name, *, narrow):
+    """Choose storage for the private table columns, including the -1 sentinel."""
+    def column_type(count):
+        if not narrow or count > 32767:
+            return "int"
+        return "signed char" if count <= 127 else "short"
+
     _check_names(machine_class_name, machine_macro_name)
     states, regions = _layout(model)
     macro = machine_macro_name
@@ -1204,6 +1214,9 @@ def render_c_configuration_source(
             "    }\n" % (macro, machine_class_name, macro)
         )
     return _SOURCE.substitute(
+        state_type=column_type(len(states)),
+        region_type=column_type(len(regions)),
+        flag_type=column_type(1),
         M=machine_class_name,
         MM=machine_macro_name,
         slot_count=max(1, len(regions)),

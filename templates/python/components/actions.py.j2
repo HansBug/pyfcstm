@@ -1,0 +1,245 @@
+{#- A call of one lifecycle action: a concrete action runs in both the trial and
+    the real pass, an abstract one only in the real pass, through its hook. -#}
+{%- macro act_call(item, method_name, path_expr) -%}
+{%- set resolved = plan.resolve(item) -%}
+{%- if resolved.is_abstract -%}
+if not v:
+    self._hook(
+        self.{{ symbols.abstract_hook_method_name(resolved) }},
+        vars_,
+        {{ path_expr }},
+        {{ path_expr }},
+        (
+            {{ resolved.func_name | tojson }},
+            {{ item.stage | tojson }},
+            {{ item.stage | tojson }},
+            {{ resolved.func_name | tojson }},
+            {{ (item.func_name | tojson) if item.name is not none and item.ref is not none else 'None' }},
+        ),
+    )
+{%- else -%}
+self.{{ method_name }}(vars_)
+{%- endif -%}
+{%- endmacro -%}
+{%- macro has_abstract(items) -%}
+{%- set found = namespace(value=false) -%}
+{%- for id_, item in items -%}
+{%- set resolved = plan.resolve(item) -%}
+{%- if resolved.is_abstract -%}{%- set found.value = true -%}{%- endif -%}
+{%- endfor -%}
+{{ 'yes' if found.value else '' }}
+{%- endmacro -%}
+{%- macro aspect_scope(scope) -%}
+{{ 'yes' if (scope.list_on_during_aspects(aspect='before', with_ids=True) or scope.list_on_during_aspects(aspect='after', with_ids=True)) else '' }}
+{%- endmacro -%}
+{%- macro render_enter(state, sid) -%}
+def _enter_{{ sid }}(self, stack, vars_, v):
+    """Enter ``{{ symbols.scope_names[state.path] }}``: push its frame and run what entering it runs."""
+    stack.append(_Frame({{ sid }}, _ACTIVE))
+{%- if state.is_pseudo and not state.transitions_from and not state.init_transitions %}
+    # A pseudo state without a way on keeps its frame and runs no action.
+{%- else %}
+{%- for id_, item in state.list_on_enters(with_ids=True) %}
+{{ act_call(item, symbols.action_method_name(state, 'enter', id_), '_PATH[%d]' % sid) | indent(4, true) }}
+{%- endfor %}
+{%- if state.is_leaf_state %}
+    self._during_{{ sid }}(vars_, v)
+    stack[-1].mode = _AFTER_ENTRY
+{%- else %}
+    frame = stack[-1]
+    frame.mode = _INIT_WAIT
+    frame.plain_before_pending = True
+{%- if state.regions %}
+    frame.branches = [
+{%- for region in state.regions.values() %}
+        _Branch({{ symbols.scope_id(region) }}, []),
+{%- endfor %}
+    ]
+{%- endif %}
+{%- endif %}
+{%- endif %}
+{%- endmacro -%}
+{%- macro render_during(state, sid) -%}
+{%- set tracked = namespace(items=[]) -%}
+{%- if not state.is_pseudo -%}
+{%- for scope in plan.ancestors(state) -%}
+{%- if aspect_scope(scope) -%}{%- set tracked.items = tracked.items + [scope] -%}{%- endif -%}
+{%- endfor -%}
+{%- endif -%}
+def _during_{{ sid }}(self, vars_, v):
+    """Run the ``during`` step of ``{{ symbols.scope_names[state.path] }}``: the aspects around it, then its own actions."""
+{%- if tracked.items %}
+    ledger = self._ledger
+{%- endif %}
+{%- for scope in tracked.items %}
+{%- set aid = symbols.scope_id(scope) %}
+    entry = ledger.get({{ aid }})
+    if entry is None:
+        entry = ledger[{{ aid }}] = [False, False]
+    if not entry[0]:
+        entry[0] = True
+{%- set before = scope.list_on_during_aspects(aspect='before', with_ids=True) %}
+{%- if has_abstract(before) %}
+        wrapped = _PATH[{{ sid }}] if v else self._wrapped_state_path({{ aid }})
+{%- endif %}
+{%- for id_, item in before %}
+{{ act_call(item, symbols.scope_action_name(scope, 'aspect_before', id_), 'wrapped') | indent(8, true) }}
+{%- endfor %}
+{%- endfor %}
+{%- for id_, item in state.list_on_durings(aspect=None, with_ids=True) %}
+{{ act_call(item, symbols.action_method_name(state, 'during', id_), '_PATH[%d]' % sid) | indent(4, true) }}
+{%- endfor %}
+{%- for scope in tracked.items %}
+    ledger[{{ symbols.scope_id(scope) }}][1] = True
+{%- endfor %}
+{%- endmacro -%}
+{%- macro render_action_run(scope, sid, fname, kind, doc, items, path_expr) -%}
+def _{{ fname }}_{{ sid }}(self, vars_, v):
+    """{{ doc }}"""
+{%- for id_, item in items %}
+{{ act_call(item, symbols.scope_action_name(scope, kind, id_), path_expr) | indent(4, true) }}
+{%- endfor %}
+{%- endmacro -%}
+{%- macro render_aspect_after(scope, sid) -%}
+{%- set after = scope.list_on_during_aspects(aspect='after', with_ids=True) -%}
+def _after_{{ sid }}(self, vars_, v):
+    """Run the ``>> during after`` aspects declared on ``{{ symbols.scope_names[scope.path] }}``."""
+{%- if has_abstract(after) %}
+    wrapped = _PATH[{{ sid }}] if v else self._wrapped_state_path({{ sid }})
+{%- endif %}
+{%- for id_, item in after %}
+{{ act_call(item, symbols.scope_action_name(scope, 'aspect_after', id_), 'wrapped') | indent(4, true) }}
+{%- endfor %}
+{%- endmacro -%}
+{%- macro tr_candidate_cond(item) -%}
+{%- set tr = item.tr -%}
+{%- if tr.event is not none and tr.guard is not none -%}
+{{ tr.event.path_name | tojson }} in d_events and self.{{ symbols.edge_name(item, 'guard') }}(vars_)
+{%- elif tr.event is not none -%}
+{{ tr.event.path_name | tojson }} in d_events
+{%- elif tr.guard is not none -%}
+self.{{ symbols.edge_name(item, 'guard') }}(vars_)
+{%- else -%}
+True
+{%- endif -%}
+{%- endmacro -%}
+{%- macro render_pick(scope, sid, kind) -%}
+{%- set candidates = plan.choices.get((sid, kind), ()) -%}
+def _pick_{{ kind }}_{{ sid }}(self, stack, vars_, d_events, validator):
+    """Pick the first {{ 'initial transition of' if kind == 'init' else 'transition leaving' }} ``{{ symbols.scope_names[scope.path] }}`` that is enabled and, when asked, viable."""
+{%- if not candidates %}
+    return None
+{%- else %}
+    loop_error = None
+{%- for item in candidates %}
+{%- set cond = tr_candidate_cond(item) %}
+{%- set body -%}
+if validator is None:
+    return {{ item.tid }}
+try:
+{% if item.tid in plan.terminals %}    if self._normal_limits():
+        return {{ item.tid }}
+{% endif %}    if self._judge(stack, vars_, d_events, {{ item.tid }}, validator):
+        return {{ item.tid }}
+except _SimulationRuntimeLivelockError as error:
+    # _SimulationRuntimeLivelockError: the check proved a loop with no stable
+    # continuation; a later candidate may still work.
+    loop_error = error
+{%- endset %}
+{%- if cond == 'True' %}
+{{ body | indent(4, true) }}
+{%- else %}
+{{ plan.test_condition(cond) }}
+{{ body | indent(8, true) }}
+{%- endif %}
+{%- endfor %}
+    if loop_error is not None:
+        raise loop_error
+    return None
+{%- endif %}
+{%- endmacro -%}
+{%- macro render_enabled(scope, sid, kind) -%}
+{%- set candidates = plan.choices.get((sid, kind), ()) -%}
+def _enabled_{{ kind }}_{{ sid }}(self, vars_, d_events):
+    """Yield the {{ 'initial transitions of' if kind == 'init' else 'transitions leaving' }} ``{{ symbols.scope_names[scope.path] }}`` that are enabled, last declared first."""
+{%- if not candidates %}
+    return ()
+{%- else %}
+{%- for item in (candidates | reverse | list) %}
+{%- set cond = tr_candidate_cond(item) %}
+{%- if cond == 'True' %}
+    yield {{ item.tid }}
+{%- else %}
+{{ plan.test_condition(cond) }}
+        yield {{ item.tid }}
+{%- endif %}
+{%- endfor %}
+{%- endif %}
+{%- endmacro -%}
+{%- macro plain_before_call(owner) -%}
+{%- if owner.list_on_durings(aspect='before', with_ids=True) -%}self._plain_before_{{ symbols.scope_id(owner) }}(vars_, v){%- else -%}pass{%- endif -%}
+{%- endmacro -%}
+{%- macro render_take(item) -%}
+{%- set tr = item.tr -%}
+{%- set scope = symbols.scope_items[item.sid] -%}
+{%- if item.kind == 'init' -%}
+{%- set target = scope.substates[tr.to_state] -%}
+{%- set owner = scope.parent if scope.path in plan.region_ids else scope -%}
+def _take_{{ item.tid }}(self, stack, vars_, v):
+    """Take the initial transition ``{{ symbols.scope_names[scope.path] }}`` -> ``{{ symbols.scope_names[target.path] }}``."""
+    composite_frame = stack[-1]
+{%- if tr.effects %}
+    self.{{ symbols.edge_name(item, 'effect') }}(vars_)
+{%- endif %}
+{%- if not target.is_pseudo and owner.list_on_durings(aspect='before', with_ids=True) %}
+    if composite_frame.plain_before_pending:
+        self._plain_before_{{ symbols.scope_id(owner) }}(vars_, v)
+        composite_frame.plain_before_pending = False
+{%- elif not target.is_pseudo %}
+    composite_frame.plain_before_pending = False
+{%- endif %}
+    self._enter_{{ symbols.scope_id(target) }}(stack, vars_, v)
+    if composite_frame in stack:
+        composite_frame.mode = _ACTIVE
+{%- else -%}
+{%- set parent = scope.parent -%}
+{%- set pid = symbols.scope_id(parent) if parent is not none else -1 -%}
+def _take_{{ item.tid }}(self, stack, vars_, v):
+    """Take the transition ``{{ symbols.scope_names[scope.path] }}`` -> ``{{ '[*]' if tr.to_state == EXIT_STATE else (symbols.scope_names[parent.substates[tr.to_state].path]) }}``."""
+{%- if scope.list_on_exits(with_ids=True) %}
+    self._exit_{{ symbols.scope_id(scope) }}(vars_, v)
+{%- endif %}
+{%- if tr.effects %}
+    self.{{ symbols.edge_name(item, 'effect') }}(vars_)
+{%- endif %}
+    stack.pop()
+{%- if tr.to_state == EXIT_STATE %}
+{%- if scope.is_pseudo and (parent is none or parent.path not in plan.region_ids) %}
+    if stack and stack[-1].state == {{ pid }} and stack[-1].plain_before_pending:
+        stack[-1].plain_before_pending = False
+{%- endif %}
+    return self._finalize_exit_to_parent(stack, vars_, v)
+{%- else %}
+{%- set target = parent.substates[tr.to_state] %}
+{%- set owner = parent.parent if parent.path in plan.region_ids else parent %}
+{%- if scope.is_pseudo and not target.is_pseudo %}
+    if stack and stack[-1].state == {{ pid }}:
+        frame = stack[-1]
+        if frame.plain_before_pending:
+{%- if owner.list_on_durings(aspect='before', with_ids=True) %}
+            self._plain_before_{{ symbols.scope_id(owner) }}(vars_, v)
+{%- endif %}
+            frame.plain_before_pending = False
+{%- endif %}
+    self._enter_{{ symbols.scope_id(target) }}(stack, vars_, v)
+    return False
+{%- endif %}
+{%- endif %}
+{%- endmacro -%}
+{%- macro dispatch(name, entries) -%}
+{{ name }} = (
+{%- for entry in entries %}
+    {{ entry }},
+{%- endfor %}
+)
+{%- endmacro -%}

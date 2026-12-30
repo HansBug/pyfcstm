@@ -1,0 +1,132 @@
+/*
+ * Generated machine instance.
+ *
+ * The members are deliberately unnamed: a machine is storage for the runtime,
+ * not data to read or write. Declare one, pass its address to `..._init(...)`,
+ * and use the functions below to read it. The storage is statically sized from
+ * the model, so no heap is needed.
+ */
+struct {{ M }} {
+    union {
+        double real;
+        PYFCSTM_GENERATED_INT64 integer;
+        void *pointer;
+    } _align;
+    unsigned char _private[{{ MM }}_STORAGE_BYTES];
+};
+
+/* The position of the machine, as a value; see the functions at the end of this section. */
+{{ render_c_configuration_header(model, M, MM) }}
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#if !defined(PYFCSTM_GENERATED_NO_HEAP)
+/* Allocate a zeroed machine instance without evaluating DSL defaults. */
+{{ MM }}_API {{ M }} *{{ M }}_create_uninitialized(void);
+/* Allocate a machine instance and initialize it to cold-start state. */
+{{ MM }}_API {{ M }} *{{ M }}_create(void);
+/* Free an instance previously returned by `..._create()`. */
+{{ MM }}_API void {{ M }}_destroy({{ M }} *machine);
+#endif
+/* Reinitialize an existing instance to the generated DSL defaults. */
+{{ MM }}_API int {{ M }}_init({{ M }} *machine);
+/* Initialize with owned parameter values and optional persistent overrides. */
+{{ MM }}_API int {{ M }}_init_with_options(
+    {{ M }} *machine,
+    const {{ M }}InitOptions *options);
+/* Read getters require an initialized instance; input getters require an active cycle. */
+{% for prefix, declarations in [('param', model.parameters), ('input', model.inputs)] %}
+{% for item in declarations.values() %}{{ MM }}_API {% if item.type == 'int' %}{{ M }}Int{% else %}double{% endif %} {{ M }}_get_{{ prefix }}_{{ item.name | readonly_value_identifier }}(const {{ M }} *machine);
+{% endfor %}{% endfor %}
+{{ MM }}_API void {{ M }}_set_input_provider(
+    {{ M }} *machine,
+    const {{ M }}InputProvider *provider,
+    void *user_data);
+{{ MM }}_API int {{ M }}_cycle_with_inputs(
+    {{ M }} *machine,
+{% if not polling %}    const {{ M }}EventId *event_ids,
+    size_t event_count,
+{% endif %}    const {{ M }}Inputs *inputs);
+/* NULL until the first successful cycle, then the last committed input snapshot. */
+{{ MM }}_API const {{ M }}Inputs *{{ M }}_last_inputs(
+    const {{ M }} *machine);
+/* Hot start from a generated state id plus a complete DSL variable snapshot. */
+{{ MM }}_API int {{ M }}_hot_start(
+    {{ M }} *machine,
+    {{ M }}StateId initial_state_id,
+    const {{ M }}Vars *initial_vars);
+/* Hot start with a complete parameter snapshot, copied into the instance. */
+{{ MM }}_API int {{ M }}_hot_start_with_parameters(
+    {{ M }} *machine,
+    {{ M }}StateId initial_state_id,
+    const {{ M }}Vars *initial_vars,
+    const {{ M }}Parameters *parameters);
+/* Hot start from a configuration value and a complete DSL variable snapshot. */
+{{ MM }}_API int {{ M }}_hot_start_at(
+    {{ M }} *machine,
+    const {{ M }}Configuration *configuration,
+    const {{ M }}Vars *initial_vars);
+/* Hot start from a configuration with a complete parameter snapshot, copied into the instance. */
+{{ MM }}_API int {{ M }}_hot_start_at_with_parameters(
+    {{ M }} *machine,
+    const {{ M }}Configuration *configuration,
+    const {{ M }}Vars *initial_vars,
+    const {{ M }}Parameters *parameters);
+/* Write the current configuration; FAILURE once the machine has ended. */
+{{ MM }}_API int {{ M }}_get_configuration(
+    const {{ M }} *machine,
+    {{ M }}Configuration *configuration);
+/* Install the abstract hook table and an opaque user-data pointer. */
+{{ MM }}_API void {{ M }}_set_hooks(
+    {{ M }} *machine,
+    const {{ M }}Hooks *hooks,
+    void *user_data);
+{% if polling %}/*
+ * Install the event-check table used by the `c_poll` runtime.
+ *
+ * For machines that declare events, callers must provide a complete event-
+ * check table before `..._cycle(...)` can execute.
+ */
+{{ MM }}_API void {{ M }}_set_event_checks(
+    {{ M }} *machine,
+    const {{ M }}EventChecks *event_checks,
+    void *user_data);
+/* Execute one runtime cycle using the installed event-check table. */
+{% else %}/* Execute one runtime cycle using generated event ids declared above. */
+{% endif %}{{ MM }}_API int {{ M }}_cycle(
+{% if polling %}    {{ M }} *machine);
+{% else %}    {{ M }} *machine,
+    const {{ M }}EventId *event_ids,
+    size_t event_count);
+{% endif %}/* Read the current persistent DSL variable snapshot. */
+{{ MM }}_API const {{ M }}Vars *{{ M }}_vars(
+    const {{ M }} *machine);
+/* Return non-zero after the machine has reached runtime end. */
+{{ MM }}_API int {{ M }}_is_ended(
+    const {{ M }} *machine);
+/* Return non-zero when the most recent successful cycle was a Delta step. */
+{{ MM }}_API int {{ M }}_last_cycle_was_delta(
+    const {{ M }} *machine);
+{% if not model.has_regions %}
+/* Return the current leaf-state id, or `..._INVALID_STATE_ID` after runtime end. */
+{{ MM }}_API {{ M }}StateId {{ M }}_current_state_id(
+    const {{ M }} *machine);
+/* Return the current leaf-state DSL path, or `NULL` after runtime end. Diagnostic helper. */
+{{ MM }}_API const char *{{ M }}_current_state_path(
+    const {{ M }} *machine);
+/* Return the current leaf-state DSL short name, or `NULL` after runtime end. */
+{{ MM }}_API const char *{{ M }}_current_state_name(
+    const {{ M }} *machine);
+{% endif %}
+/* Return the last runtime error message generated by the C runtime. */
+{{ MM }}_API const char *{{ M }}_last_error(
+    const {{ M }} *machine);
+{% if plan.embed_source %}/* Return the canonical model export embedded into the generated runtime. */{% else %}/* Model export disabled. This function returns an empty string. */{% endif %}
+{{ MM }}_API const char *{{ M }}_dsl_source(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif{{ '\n' }}

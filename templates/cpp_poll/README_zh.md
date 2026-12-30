@@ -10,6 +10,8 @@
 | `machine.c.j2` | 指向 `../c_poll/machine.c.j2` 的文件级符号链接 | `machine.c` |
 | `machine.hpp.j2` | C++ poll-wrapper header | `machine.hpp` |
 | `machine.cpp.j2` | C++ poll-wrapper implementation | `machine.cpp` |
+| `components/native/`、`components/input/` | 复用 `c` 的公共实现和 `c_poll` 的事件接口 | 由 C 入口引用 |
+| `components/wrapper/` | 在 `cpp/` 维护的共用 C++98 转发代码 | 由两个 C++ 入口引用 |
 | `README.md.j2` | 英文生成物使用说明 | `README.md` |
 | `README_zh.md.j2` | 中文生成物使用说明 | `README_zh.md` |
 | `config.yaml` | 独立渲染配置，显式导入 C 系列辅助函数 | 不复制 |
@@ -20,11 +22,11 @@
 
 | 改动 | 修改与同步位置 |
 | --- | --- |
-| 生成指南 | 两份 README Jinja 模板、实际渲染示例和可执行文档测试 |
+| 生成指南 | 两份 README 入口、`components/docs/`、实际渲染示例和可执行文档测试 |
 | 角色接口或生命周期行为 | 运行时源码、生成指南/API 表、角色测试和语义对齐 |
 | 表达式/getter 生成 | `../../pyfcstm/render/c_runtime.py`、`config.yaml` 显式导入、C 与轮询内核及两套 C++ 封装 |
 | input/param 标识符 | `readonly_value_identifier`；同步声明、getter、输入提供器、README 示例和 ABI 测试 |
-| 执行内核、配置类型或容量宏 | `../../pyfcstm/render/c_kernel.py`、`c_kernel_engine.py`、`c_configuration.py`，两个 C 模板的 `machine.h.j2` / `machine.c.j2`，两套封装，生成指南，`test/render/test_c_kernel.py`、`test/render/test_c_configuration.py` 以及区域和对齐测试 |
+| 执行内核、配置类型或容量宏 | `../../pyfcstm_templates/`、`c_kernel.py`、`c_kernel_engine.py`、`c_configuration.py`，两个 C 模板的 `machine.h.j2` / `machine.c.j2`，两套封装，生成指南，`test/render/test_c_kernel.py`、`test/render/test_c_configuration.py` 以及区域和对齐测试 |
 | 共享 C 内核 | 修改 `../c_poll/machine.c.j2` / `machine.h.j2`，本目录通过符号链接复用；同时运行内核和封装测试 |
 
 ## 运行时契约
@@ -50,7 +52,7 @@
 
 ## 共享内核
 
-执行核来自符号链接的 C 内核模板，由 `../../pyfcstm/render/c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型生成；其不变量见 `c_poll` 的维护手册。封装还要承担以下义务：
+执行内核通过符号链接复用配套的 C 模板。`config.yaml` 与 C 模板同步注册 `pyfcstm_templates.native.NativePlan`，保持 `compact_storage: false` 和 `embed_dsl_source: true`。请求紧凑布局时仍可能回退。头文件、C 内核、封装和下游程序须配套生成并全量编译。共享约束见 `c_poll` 维护手册。
 
 - 封装转发到的每个公开 C 函数都必须保持签名不变。生成指南记录的新 C 函数需要在 `machine.hpp.j2` / `machine.cpp.j2` 中有对应的封装方法，并在两份生成指南中各有一行。
 - 配置查询函数是静态的封装方法；`operator==` 与 `operator!=` 位于封装的命名空间中，用户只有在写出 using 声明之后才能使用它们。

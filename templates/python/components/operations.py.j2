@@ -1,0 +1,104 @@
+{# The planner proves the write set. The macro owns Python tuple syntax and indentation. #}
+{% macro writeback(names) -%}
+{% set values = names | map('tojson') | list -%}
+{% set fields = '(' ~ (values | join(', ')) ~ (',' if names | length == 1 else '') ~ ')' -%}
+{% set args = 'operations, scope, "operation block writeback"' ~ (', ' ~ fields if names else '') -%}
+{% set call = 'self._execute_operation_block(' ~ args ~ ')' -%}
+{% if call | length + 8 <= 88 %}    {{ call }}
+{%- else %}    self._execute_operation_block(
+{% if args | length + 12 <= 88 %}        {{ args }}
+{% else %}        operations,
+        scope,
+        "operation block writeback",
+{% if fields | length + 13 <= 88 %}        {{ fields }},
+{% else %}        (
+{% for value in values %}            {{ value }},
+{% endfor %}        ),
+{% endif %}{% endif %}    )
+{%- endif %}
+{%- endmacro %}
+
+{% macro block(operations) %}    scope = vars_ if vars_ is not None else self._vars
+
+{% if plan.integer %}    if scope is not self._vars and self._active_inputs is not None:
+        _v = scope
+{{ plan.statements(operations, 'python_integer', stmts_render) }}
+        return
+
+{% endif %}    def operations(local_scope):
+        _v = local_scope
+        _s = self._sign
+        _p = self._power
+        _c = self._cbrt
+{{ plan.statements(operations, 'python_runtime', stmts_render) }}
+
+{{ writeback(plan.write_set(operations)) }}
+{%- endmacro %}
+
+{%- macro hook(item) -%}
+def {{ symbols.abstract_hook_method_name(item) }}(self, ctx):
+    """
+    Protected extension hook for DSL abstract action ``{{ item.func_name }}``.
+
+    Owning state path: ``{{ item | action_owner_path }}``
+    Lifecycle stage: ``{{ item.stage }}``
+{% if item.aspect %}    Aspect: ``{{ item.aspect }}``
+{% endif %}
+    Override this method in a subclass when you want generated code
+    extension by inheritance. ``ctx`` contains a read-only snapshot of
+    variables at the time the abstract action is executed.
+{% if plan.embed_source and item.doc is not none %}
+    DSL documentation::
+
+{{ (item.doc | escape_python_docstring) | indent(8, true) }}
+{% endif %}
+{% if plan.embed_source %}    DSL fragment::
+
+{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
+    """
+    return None
+{%- endmacro %}
+{%- macro action(scope, method_kind, idx, item) -%}
+def {{ symbols.scope_action_name(scope, method_kind, idx) }}(self, vars_=None):
+    """
+    Execute the concrete DSL action block for ``{{ item | action_owner_path }}``.
+
+    Lifecycle stage: ``{{ item.stage }}``
+{% if item.aspect %}    Aspect: ``{{ item.aspect }}``
+{% endif %}
+{% if plan.embed_source %}    DSL fragment::
+
+{{ ((item.to_ast_node() | string) | escape_python_docstring) | indent(8, true) }}{% endif %}
+    """
+{% if item.operations %}{{ block(item.operations) }}
+{% else %}    pass
+{% endif -%}
+{%- endmacro %}
+{%- macro guard(item, owner, fragment) -%}
+def {{ symbols.edge_name(item, 'guard') }}(self, vars_=None):
+    """
+    Evaluate the {{ 'initial-transition guard for' if item.kind == 'init' else 'transition guard from' }} {{ owner }} ``{{ symbols.scope_names[symbols.scope_items[item.sid].path] }}``.
+
+{% if plan.embed_source %}    DSL fragment::
+
+{{ fragment }}{% endif %}
+    """
+    scope = vars_ if vars_ is not None else self._vars
+    return bool(
+        self._evaluate_runtime_expr(
+{{ plan.guard_lambda(item.tr.guard, expr_render) }}
+            "transition guard",
+        )
+    )
+{%- endmacro %}
+{%- macro effect(item, owner, fragment) -%}
+def {{ symbols.edge_name(item, 'effect') }}(self, vars_=None):
+    """
+    Execute the {{ 'initial-transition effect for' if item.kind == 'init' else 'transition effect from' }} {{ owner }} ``{{ symbols.scope_names[symbols.scope_items[item.sid].path] }}``.
+
+{% if plan.embed_source %}    DSL fragment::
+
+{{ fragment }}{% endif %}
+    """
+{{ block(item.tr.effects) }}
+{%- endmacro %}

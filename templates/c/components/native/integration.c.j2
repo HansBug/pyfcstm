@@ -1,0 +1,43 @@
+void {{ M }}_set_hooks(
+    {{ M }} *machine,
+    const {{ M }}Hooks *hooks,
+    void *user_data)
+{
+    _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return;
+    }
+    p = _{{ M }}_priv(machine);
+    p->hooks = hooks;
+    p->hook_user_data = user_data;
+}
+
+{% for prefix, declarations, storage in [('param', model.parameters, 'parameters.'), ('input', model.inputs, 'active_inputs->')] %}
+{% for item in declarations.values() %}{% if item.type == 'int' %}{{ M }}Int{% else %}double{% endif %} {{ M }}_get_{{ prefix }}_{{ item.name | readonly_value_identifier }}(const {{ M }} *machine)
+{
+    return _{{ M }}_priv_const(machine)->{{ storage }}{{ item.name | readonly_value_identifier }};
+}
+{% endfor %}{% endfor %}
+void {{ M }}_set_input_provider(
+    {{ M }} *machine,
+    const {{ M }}InputProvider *provider,
+    void *user_data)
+{
+    _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return;
+    }
+    p = _{{ M }}_priv(machine);
+    if (provider != NULL) {
+        p->input_provider = *provider;
+    } else {
+        memset(&p->input_provider, 0, sizeof(p->input_provider));
+    }
+    p->input_user_data = user_data;
+}
+
+const {{ M }}Inputs *{{ M }}_last_inputs(
+    const {{ M }} *machine)
+{
+    return machine != NULL && _{{ M }}_priv_const(machine)->has_last_inputs ? &_{{ M }}_priv_const(machine)->last_inputs : NULL;
+}

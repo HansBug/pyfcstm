@@ -1,0 +1,40 @@
+{%- set state_items = plan.states -%}
+{%- set define_items = model.persistent_variables.values() | list -%}
+{%- set input_items = model.inputs.values() | list -%}
+{%- set parameter_items = model.parameters.values() | list -%}
+{%- set abstract_actions = plan.abstract_actions(model) -%}
+{%- macro action_method_name(state, kind, idx) -%}_action_state_{{ plan.scope_ids[state.path] }}_{{ kind }}_{{ idx }}{%- endmacro %}
+{%- macro abstract_hook_method_name(action) -%}{{ action | action_hook_name }}{%- endmacro %}
+{%- set region_items = plan.regions -%}
+{%- macro region_action_method_name(region, kind, idx) -%}_action_region_{{ plan.region_ids[region.path] }}_{{ kind }}_{{ idx }}{%- endmacro %}
+{%- set scope_items = state_items + region_items -%}
+{%- set scope_names = {} -%}
+{%- for scope in scope_items -%}
+{%- set _ = scope_names.update({scope.path: scope | state_path}) -%}
+{%- endfor -%}
+{%- set canonical = (model.to_ast_node() | string) if plan.embed_source else "" -%}
+{%- set state_count = state_items | length -%}
+{%- macro scope_id(scope) -%}{{ plan.scope_ids[scope.path] }}{%- endmacro -%}
+{%- macro scope_action_name(scope, kind, idx) -%}
+{%- if scope.path in plan.region_ids -%}{{ region_action_method_name(scope, kind, idx) }}{%- else -%}{{ action_method_name(scope, kind, idx) }}{%- endif -%}
+{%- endmacro -%}
+{%- set tr_items = plan.transitions -%}
+{# State IDs precede region IDs. Region method names use their local indices. #}
+{%- macro edge_name(item, role) -%}
+{%- set stage = 'init' if item.kind == 'init' else 'transition' -%}
+{%- if item.sid < state_count -%}
+_{{ role }}_{{ stage }}_state_{{ item.sid }}_{{ item.idx }}
+{%- else -%}
+_{{ role }}_{{ stage }}_region_{{ item.sid - state_count }}_{{ item.idx }}
+{%- endif -%}
+{%- endmacro -%}
+{%- macro path_entry(path) -%}
+{%- set flat = '(' ~ (path | map('tojson') | join(', ')) ~ (',' if path | length == 1 else '') ~ ')' -%}
+{%- if (flat | length) + 5 <= 88 -%}
+{{ '    ' }}{{ flat }},
+{%- else -%}
+{{ '    (' }}
+{% for part in path %}{{ '        ' }}{{ part | tojson }},
+{% endfor %}{{ '    ),' }}
+{%- endif -%}
+{%- endmacro -%}

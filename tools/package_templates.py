@@ -11,18 +11,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import zipfile
+from pathlib import Path
 
 
-# These files intentionally reuse another repository template by symlink;
-# packaging must archive the target payload so built-in template zips stay
-# self-contained and renderers never need to understand repository symlinks.
-_REUSED_TEMPLATE_TARGETS = {
-    ("cpp", "machine.c.j2"): "../c/machine.c.j2",
-    ("cpp", "machine.h.j2"): "../c/machine.h.j2",
-    ("cpp_poll", "machine.c.j2"): "../c_poll/machine.c.j2",
-    ("cpp_poll", "machine.h.j2"): "../c_poll/machine.h.j2",
-}
+if not __package__:  # Direct invocation as python tools/package_templates.py
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from pyfcstm.template import _checkout_stubs, _library_members, _source_links  # noqa: E402
 
 
 def _iter_template_dirs(source_dir):
@@ -53,23 +50,13 @@ def _load_template_metadata(template_dir, name):
     return metadata
 
 
-def _normalized_archive_path(path):
-    return path.replace(os.sep, "/")
-
-
-def _reused_template_target(source_dir, root_name, rel_file):
-    target = _REUSED_TEMPLATE_TARGETS.get(
-        (root_name, _normalized_archive_path(rel_file))
-    )
+def _resolve_archive_source(source_dir, src_file, root_name, rel_file, links=None):
+    if links is None:
+        links = _source_links(source_dir)
+    target = links.get(rel_file.replace(os.sep, "/"))
     if target is None:
-        return None
-    return os.path.abspath(os.path.join(source_dir, target))
-
-
-def _resolve_archive_source(source_dir, src_file, root_name, rel_file):
-    target_file = _reused_template_target(source_dir, root_name, rel_file)
-    if target_file is None:
         return src_file
+    target_file = os.path.abspath(target)
 
     if not os.path.isfile(target_file):
         raise FileNotFoundError(
@@ -80,9 +67,11 @@ def _resolve_archive_source(source_dir, src_file, root_name, rel_file):
             )
         )
 
-    expected_stub = _REUSED_TEMPLATE_TARGETS[
-        (root_name, _normalized_archive_path(rel_file))
-    ].encode("utf-8")
+    expected_stub = (
+        os.path.relpath(target_file, os.path.dirname(src_file))
+        .replace(os.sep, "/")
+        .encode("utf-8")
+    )
 
     if os.path.islink(src_file):
         # os.path.realpath does not resolve repository symlinks reliably on all
@@ -125,10 +114,40 @@ def _resolve_archive_source(source_dir, src_file, root_name, rel_file):
     )
 
 
+def _shared_components(source_dir, folders):
+    """Verify links, Git text placeholders or materialized copies before archiving."""
+    stubs = _checkout_stubs(source_dir, folders)
+    for name, target in folders.items():
+        link = Path(source_dir) / name
+        members = list(_library_members(target))
+        if link.is_symlink():
+            expected = Path(os.path.relpath(target, link.parent)).as_posix()
+            if os.readlink(str(link)).replace("\\", "/") != expected:
+                raise ValueError("Unexpected shared directory link {}".format(link))
+        elif name not in stubs:
+            if {m.name: m.read_bytes() for m in _library_members(link)} != {
+                m.name: m.read_bytes() for m in members
+            }:
+                raise ValueError("Different component directory {}".format(link))
+        for member in members:
+            yield member, name + member.name
+
+
 def _package_one_template(source_dir, output_file, root_name):
     archived_files = []
+    links = _source_links(source_dir)
+    folders = {name: path for name, path in links.items() if name.endswith("/")}
     with zipfile.ZipFile(output_file, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for member, relative in _shared_components(source_dir, folders):
+            entry = os.path.join(root_name, relative)
+            zf.write(member, entry)
+            archived_files.append((str(member), entry))
         for root, dirs, files in os.walk(source_dir):
+            # A directory may appear in either list on a checkout without symlinks.
+            if folders:
+                prefix = Path(root).relative_to(source_dir)
+                dirs[:] = [d for d in dirs if (prefix / d).as_posix() + "/" not in folders]
+                files = [f for f in files if (prefix / f).as_posix() + "/" not in folders]
             dirs[:] = [item for item in dirs if item != "__pycache__"]
             for file in sorted(files):
                 src_file = os.path.join(root, file)
@@ -139,6 +158,7 @@ def _package_one_template(source_dir, output_file, root_name):
                     src_file,
                     root_name,
                     rel_file,
+                    links,
                 )
                 zf.write(archive_src_file, arcname)
                 archived_files.append((archive_src_file, arcname))

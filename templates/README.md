@@ -81,6 +81,23 @@ A template directory is consumed by `pyfcstm.render.StateMachineCodeRenderer` wi
 
 The core rendering call currently renders templates as `tp.render(model=model)`. Template authors must not assume additional context variables unless they are added deliberately to the renderer and documented here, in template-level README files, and in tests.
 
+### Entry files and components
+
+Keep one entry file per output, such as `machine.c.j2`. Group reusable macros and fragments by responsibility under the same template's `components/`. Add `'/components/'` to `ignores` in `config.yaml`. This rule controls the output list only. Components ship in the archive. Existing templates can keep their directories and ignore rules.
+
+- Reference UTF-8 components from the template root with `{% include 'components/native/model.c.j2' %}`. Set shared variables in the entry. Assignments in an included template stay local.
+- For explicit inputs or repeated calls, use `{% import 'components/native/storage.j2' as storage %}` and call `storage.capacities(model, plan, polling)`. Keep model state out of the imported module's top level.
+- Use `with context` for a binding that depends on the current model, as in `{% from 'components/native/plan.j2' import plan with context %}`. The next render reloads an edited component when its modification time changes. Create a new renderer after changing the configuration or adding an output entry.
+- In Python, `components/cycle.py.j2` composes candidate tables and callbacks. `components/leaves.py.j2` handles stable branches. Test the actual output directory and runtime behavior.
+
+### Sharing files in the source checkout
+
+Each project is independently usable once packaged. Keep ordinary component imports within the project. For shared native files, `templates/pyfcstm-links.json` maps a project and a relative path to the sibling that owns the same path. For example, the entry `"machine.c.j2": "c"` under `cpp` corresponds to the Git link from `cpp/machine.c.j2` to `c/machine.c.j2`. The registry lives alongside the projects and stays out of their archives.
+
+A trailing slash marks a directory, as in `"components/native/": "c"`. All four native projects share `c/components/native/`. Each event interface owns its `components/input/`, and the two C++ projects share `cpp/components/wrapper/`. The registry lists six directory links and four entry links. Keep ordinary `.j2` files directly in each shared directory. Adding a file requires no new registration. For a new shared directory, update the Git links and registry together and run `make template_packaging_check`.
+
+For checkouts with `core.symlinks=false`, `-t` resolves Git link text using the manifest. An empty manifest disables text link resolution. Older checkouts without a manifest have one compatibility rule. In a complete `cpp` or `cpp_poll` wrapper, both `machine.c.j2` and `machine.h.j2` must contain the original links to the matching C project. Both projects must have `template.json` and both targets must exist. An isolated path string stays literal. To move a project without its siblings, run `make tpl` and extract its zip. Each linked path in the archive contains the actual files.
+
 ## `config.yaml` contract
 
 `config.yaml` is the renderer configuration file for a template. Its known top-level keys are defined by `pyfcstm/render/render.py`, `pyfcstm/render/env.py`, `pyfcstm/render/expr.py`, `pyfcstm/render/statement.py`, and `pyfcstm/render/func.py`.
@@ -100,6 +117,16 @@ Most keys are optional and default to an empty configuration. Generation-time de
 Target-language-specific helpers should be loaded by the owning template through `type: import`. C-family helpers such as `to_c_identifier`, `to_c_path_identifier`, `render_c_action_body`, and `render_c_condition_body` belong to `c` / `c_poll` / `cpp` / `cpp_poll` configs rather than the default renderer environment.
 
 When a new `config.yaml` key is added in code, update this handbook, the affected template-level README files, and the structure checks together.
+
+### Execution and storage planning
+
+All five templates import generation helpers from `pyfcstm_templates` through `globals` in `config.yaml`. One `StateMachineCodeRenderer.render()` call writes the complete output set. Scope planning to the current model and file. Keep it independent of cross-model caches, extra caller context and postprocessing.
+
+The same wheel installs `pyfcstm_templates` and `pyfcstm`. The `analysis/` package computes model structure, candidate order and write sets. The `native/` and `python/` packages select execution paths and supply tables, local expressions and code fragments. Jinja entries compose files from components that define declarations, interfaces and execution steps. Custom projects can use components without importing a planner.
+
+- `embed_dsl_source` defaults to `true`. Setting it to `false` drops the canonical export and related documentation. The accessor remains and yields an empty string. Identifiers and diagnostics remain visible.
+- `compact_storage` defaults to `false` in the four native targets. Setting it to `true` permits reducing the instance workspace when search bounds are known. Otherwise the ordinary layout remains. Use YAML booleans. Python does not read this setting.
+- Use ordinary storage for compiled simulation and transition observation. Regenerate matching headers and sources and rebuild all users after changing layouts. Refresh assets with `make tpl`, then run `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`. See the full semantic and toolchain commands below.
 
 ### Declaring model features
 
@@ -232,11 +259,11 @@ The four C-family templates (`c`, `c_poll`, `cpp`, `cpp_poll`) declare `features
 | --- | --- | --- |
 | The machine type exposed frame, stack and scratch members | `<M>` is opaque: an alignment member plus `unsigned char _private[<MACRO>_STORAGE_BYTES]` | Read a machine only through the public functions; storage stays caller-owned and heap-free |
 | `<MACRO>_MAX_STACK_DEPTH` and `<MACRO>_MAX_DFS_STEPS` | Removed | The simulator limits (nesting depth 64, group nesting 64, 1000 steps) are fixed and not configurable |
-| No capacity macros | `<MACRO>_ARENA_CAPACITY`, `<MACRO>_TRAIL_CAPACITY` and the derived `<MACRO>_STORAGE_BYTES` | Defaults suit the model; override before including `machine.h` with the same value in every translation unit. A search that exceeds a capacity fails with a `capacity safety limit` message naming the macro |
+| No capacity macros | `<MACRO>_ARENA_CAPACITY`, `<MACRO>_TRAIL_CAPACITY` and the derived `<MACRO>_STORAGE_BYTES` | In ordinary storage, override before including `machine.h` with the same value in every translation unit. A search that exceeds a capacity fails with a `capacity safety limit` message naming the macro |
 | Position readable only as one current state | `<M>Configuration`, `<M>_get_configuration`, `<M>_hot_start_at`, `<M>_hot_start_at_with_parameters` and the `<M>_configuration_region_status` / `_is_active` / `_leaves` / `_validate` queries | `<M>_configuration_format` / `_parse` read and write the simulator's text form and can be removed with `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` |
 | `<M>_current_state_id`, `_current_state_path` and `_current_state_name` always generated | Generated only for models without regions | A model with regions (refused by these templates before) has no single current state: capture with `get_configuration`, restore with `hot_start_at`. The plain `hot_start` still accepts one state outside every region |
 | A closed loop through pseudo states ended in a Delta cycle | The cycle fails with a `suspected loop` error | Add an exit, a terminating guard or separate the events |
-| Internal layout of generated `machine.c` | Specialized per model by `pyfcstm/render/c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
+| Internal layout of generated `machine.c` | Specialized per model by `pyfcstm_templates/`, `c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py` | Do not depend on any internal name or layout |
 
 The behavior of models without regions is unchanged apart from these rows.
 

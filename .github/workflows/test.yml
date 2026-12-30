@@ -558,7 +558,8 @@ jobs:
           python -m pytest -q -n 3 --disable-warnings --run-native-toolchain \
             --junitxml=compiled-tests.xml --cov=pyfcstm --cov-branch --cov-report=json:compiled-coverage.json \
             test/simulate/compiled test/simulate/test_event_inputs.py test/simulate/test_region_event_names.py \
-            test/template/c/test_transition_observation.py test/render/test_c_runtime.py "${options[@]}"
+            test/template/c/test_transition_observation.py test/template/c/test_region_dispatch.py \
+            test/render/test_c_kernel.py test/render/test_c_runtime.py "${options[@]}"
           python tools/check_compiled_install.py --tests compiled-tests.xml
       - name: Collect driver and generated adapter coverage
         if: runner.os != 'macOS'
@@ -1122,15 +1123,15 @@ jobs:
         id: msys2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-cairo
+            mingw-w64-ucrt-x86_64-cairo
       - name: Expose Cairo runtime on Windows
         if: ${{ env.OS_NAME == 'Windows' }}
         shell: bash
         run: |
-          echo "${{ steps.msys2.outputs.msys2-location }}\\mingw64\\bin" >> "$GITHUB_PATH"
+          echo "${{ steps.msys2.outputs.msys2-location }}\\ucrt64\\bin" >> "$GITHUB_PATH"
       - name: Set up system dependencies on MacOS
         if: ${{ env.OS_NAME == 'MacOS' }}
         shell: bash

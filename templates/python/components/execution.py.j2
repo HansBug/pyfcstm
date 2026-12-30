@@ -1,0 +1,113 @@
+{% raw %}    # -- one cycle ---------------------------------------------------------------------------
+
+    def _initialize_context(self, stack, vars_, d_events, is_validation_mode=False):
+        stack.clear()
+        if not is_validation_mode:
+            self._root_stack = stack
+        self._enter_0(stack, vars_, is_validation_mode)
+        return len(stack) == 0
+
+    def _run_cycle_on_context(
+        self,
+        stack,
+        vars_,
+        d_events,
+        validate_post_child_exit=True,
+        is_validation_mode=False,
+    ):
+        run = _Run(
+            is_validation_mode=is_validation_mode,
+            validate_post_child_exit=validate_post_child_exit,
+        )
+        self._outer_chain = []
+        if not is_validation_mode:
+            self._root_stack = stack
+        outcome = self._advance_stack(stack, vars_, d_events, run)
+        if outcome == _STABLE:
+            # Work is always followed by a stable boundary, so a cycle that
+            # ends the machine owes no aspect.
+            self._flush_after_aspects(vars_, is_validation_mode)
+            return True, False
+        if outcome == _ENDED:
+            return True, True
+        return False, False
+
+    def _advance_stack(self, stack, vars_, d_events, run):
+        is_validation_mode = run.is_validation_mode
+        validate_post_child_exit = run.validate_post_child_exit
+        while True:
+            if not _LOOP_FREE:
+                signature = _create_execution_signature(stack, vars_)
+                if signature in run.seen_signatures:
+                    return _FAILED
+                run.seen_signatures.add(signature)
+            self._check_structural_limit(stack)
+            self._check_step_limit(run.steps_taken)
+            frame = stack[-1]
+            state = frame.state
+            if _IS_REGION[state]:
+                if frame.mode == _POST_CHILD_EXIT:
+                    return _REGION_DONE
+                progressed = self._attempt_init_transition(
+                    stack, vars_, d_events, is_validation_mode=is_validation_mode
+                )
+                run.steps_taken += 1
+                if not progressed:
+                    return _FAILED
+                continue
+            if _NO_OUTGOING_PSEUDO[state]:
+                return _FAILED
+            if frame.branches is not None and frame.mode == _AFTER_ENTRY:
+                frame.mode = _ACTIVE
+                return _STABLE
+            if frame.branches is not None and frame.mode != _POST_CHILD_EXIT:
+                outcome = self._advance_owner(stack, vars_, d_events, run)
+                run.steps_taken += 1
+                if outcome == _CONTINUE:
+                    continue
+                return outcome
+            if _IS_LEAF[state]:
+                if frame.mode == _AFTER_ENTRY:
+                    frame.mode = _ACTIVE
+                    if _IS_STOPPABLE[state]:
+                        return _STABLE
+                    run.steps_taken += 1
+                    continue
+                transition = self._select_transition(
+                    stack,
+                    vars_,
+                    d_events,
+                    force_validate=not _IS_STOPPABLE[state],
+                )
+                if transition is not None:
+                    ended = self._TAKE[transition](
+                        self, stack, vars_, is_validation_mode
+                    )
+                    run.steps_taken += 1
+                    if ended:
+                        return _ENDED
+                    continue
+                self._DURING[state](self, vars_, is_validation_mode)
+                frame.mode = _AFTER_ENTRY
+                run.steps_taken += 1
+                continue
+            if frame.mode == _POST_CHILD_EXIT:
+                transition = self._select_transition(
+                    stack,
+                    vars_,
+                    d_events,
+                    validate_stoppable=validate_post_child_exit,
+                    force_validate=validate_post_child_exit,
+                )
+                ended = self._TAKE[transition](self, stack, vars_, is_validation_mode)
+                run.steps_taken += 1
+                if ended:
+                    return _ENDED
+                continue
+            # A composite that is waiting for its initial transition.
+            progressed = self._attempt_init_transition(
+                stack, vars_, d_events, is_validation_mode=is_validation_mode
+            )
+            run.steps_taken += 1
+            if not progressed:
+                return _FAILED{% endraw %}

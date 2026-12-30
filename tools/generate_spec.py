@@ -19,11 +19,16 @@ HIDDEN_IMPORTS = [
     # the CI Build matrix green across the rename / refactor.
     'pyfcstm.diagnostics',
     'pyfcstm.diagnostics.codes',
-    # Built-in C/C++ templates load this renderer through Jinja configuration
-    # strings, so PyInstaller cannot discover it from a static import graph.
+    # Built-in template globals are resolved from config.yaml, outside the
+    # static import graph. Keep the list aligned with the packaged archives.
     'pyfcstm.render.c_runtime',
     'pyfcstm.render.c_kernel',
     'pyfcstm.render.c_configuration',
+    'pyfcstm_templates.native',
+    'pyfcstm_templates.python',
+    # Directly mounted projects may still use the former helper imports.
+    'pyfcstm.render.emit.native',
+    'pyfcstm.render.emit.python_plan',
     # pyfcstm.bmc exposes model-aware layers through importlib-based lazy
     # exports. PyInstaller cannot discover those module names statically.
     'pyfcstm.bmc.binding',

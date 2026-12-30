@@ -1,0 +1,167 @@
+{% raw %}    def _normal_limits(self):
+        return self._DFS_STRUCTURAL_DEPTH_LIMIT >= 64 and self._DFS_STEP_LIMIT >= 1000
+
+    def _judge(self, stack, vars_, d_events, transition, validator):
+        """Ask whether taking an enabled candidate can end in a stable position."""
+        memo_key = self._memo_key(
+            ("candidate", stack[-1].state, transition),
+            stack,
+            vars_,
+            self._current_outer(),
+        )
+        # A check that is under way owns the point it started from. Coming
+        # back to that point further in is a loop, whichever candidate is
+        # asked about there: taking it for real would arrive here again and
+        # choose the same way.
+        origin = ("origin",) + memo_key[1:]
+        if self._memo_deps:
+            self._memo_deps[-1].add(origin)
+        if origin in self._continuation_trail:
+            # A region is not a state: a loop met while it picks its
+            # initial transition is reported at its owner.
+            where = stack
+            if _IS_REGION[stack[-1].state]:
+                where = self._current_outer().stack
+            signature = _create_execution_signature(where, vars_)
+            raise _SimulationRuntimeLivelockError((signature, signature))
+        accepted = self._memo_get(memo_key)
+        if accepted is None:
+            self._continuation_trail.append(origin)
+            self._memo_deps.append(set())
+            try:
+                accepted = validator(stack, vars_, transition, d_events)
+            finally:
+                positions = self._memo_close()
+                self._continuation_trail.pop()
+            self._memo_put(memo_key, accepted, positions)
+        return accepted
+
+    def _memo_key(self, tag, stack, vars_, outer):
+        enclosing = []
+        while outer is not None:
+            enclosing.append(_stack_shape(outer.stack, outer.index))
+            outer = outer.parent
+        ledger = tuple(
+            sorted((scope, entry[0], entry[1]) for scope, entry in self._ledger.items())
+        )
+        return (
+            tag,
+            _stack_shape(stack),
+            tuple(sorted(vars_.items())),
+            tuple(enclosing),
+            ledger,
+        )
+
+    def _memo_get(self, key):
+        entry = self._memo.get(key)
+        if entry is None:
+            return None
+        result, positions, on_trail = entry
+        if positions.intersection(self._continuation_trail) != on_trail:
+            return None
+        if self._memo_deps:
+            self._memo_deps[-1].update(positions)
+        return result
+
+    def _memo_close(self):
+        positions = self._memo_deps.pop()
+        if self._memo_deps:
+            self._memo_deps[-1].update(positions)
+        return positions
+
+    def _memo_put(self, key, result, positions):
+        self._memo[key] = (
+            result,
+            frozenset(positions),
+            frozenset(positions.intersection(self._continuation_trail)),
+        )
+
+    # -- transitions -----------------------------------------------------------------
+
+    def _validate_initial_transition(self, stack, vars_, transition, d_events):
+        sim_stack = _clone_stack(stack)
+        sim_vars = dict(vars_)
+        saved = self._ledger
+        self._ledger = self._copy_ledger(saved)
+        try:
+            self._TAKE[transition](self, sim_stack, sim_vars, True)
+            return self._validation_search_reaches_stable(
+                sim_stack,
+                sim_vars,
+                d_events,
+                trail=(_create_execution_signature(stack, vars_),),
+            )
+        finally:
+            self._ledger = saved
+
+    def _finalize_exit_to_parent(self, stack, vars_, is_validation_mode=False):
+        if not stack:
+            return True
+        parent = stack[-1].state
+        if _IS_REGION[parent]:
+            # The child left through ``[*]`` directly under a region: the region
+            # is done. It has no ``during after`` action to run.
+            stack[-1].mode = _POST_CHILD_EXIT
+            return False
+        self._run_owner_plain_after(parent, vars_, is_validation_mode)
+        if _PARENT[parent] < 0:
+            leave = self._EXIT[parent]
+            if leave is not None:
+                leave(self, vars_, is_validation_mode)
+            stack.clear()
+            return True
+        stack[-1].mode = _POST_CHILD_EXIT
+        return False
+
+    def _select_transition(
+        self,
+        stack,
+        vars_,
+        d_events,
+        validate_stoppable=True,
+        force_validate=False,
+    ):
+        current = stack[-1].state
+        validator = (
+            self._validate_transition
+            if validate_stoppable and (_IS_STOPPABLE[current] or force_validate)
+            else None
+        )
+        return self._PICK_OUT[current](self, stack, vars_, d_events, validator)
+
+    def _validate_transition(self, stack, vars_, transition, d_events):
+        saved = self._ledger
+        self._ledger = self._copy_ledger(saved)
+        try:
+            sim_stack = _clone_stack(stack)
+            sim_vars = dict(vars_)
+            ended = self._TAKE[transition](self, sim_stack, sim_vars, True)
+            if ended:
+                return True
+            return self._validation_search_reaches_stable(
+                sim_stack,
+                sim_vars,
+                d_events,
+                trail=(_create_execution_signature(stack, vars_),),
+            )
+        finally:
+            self._ledger = saved
+
+    def _check_structural_limit(self, stack):
+        if len(stack) > self._DFS_STRUCTURAL_DEPTH_LIMIT:
+            raise SimulationRuntimeDfsError(
+                "Speculative DFS exceeded the structural stack-depth safety limit "
+                "(%s) without reaching a stoppable state or pruning; "
+                "the state machine likely contains an invalid unbounded nesting chain."
+                % (self._DFS_STRUCTURAL_DEPTH_LIMIT,)
+            )
+
+    def _check_step_limit(self, steps_taken):
+        if steps_taken >= self._DFS_STEP_LIMIT:
+            raise SimulationRuntimeDfsError(
+                "Speculative DFS exceeded the step safety limit "
+                "(%s) without reaching a stoppable state or pruning; "
+                "the state machine likely contains an invalid unbounded pseudo-state "
+                "or transition chain." % (self._DFS_STEP_LIMIT,)
+            )
+{% endraw %}

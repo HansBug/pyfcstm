@@ -1,0 +1,24 @@
+void {{ M }}_set_event_checks(
+    {{ M }} *machine,
+    const {{ M }}EventChecks *event_checks,
+    void *user_data)
+{
+    _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return;
+    }
+    p = _{{ M }}_priv(machine);
+
+    p->event_checks = NULL;
+    p->event_check_user_data = NULL;
+    p->event_checks_mounted = 0;
+
+    if (_{{ M }}_validate_event_checks(machine, event_checks) != {{ MM }}_SUCCESS) {
+        return;
+    }
+
+    p->event_checks = event_checks;
+    p->event_check_user_data = user_data;
+    p->event_checks_mounted = 1;
+    _{{ M }}_clear_error(machine);
+}

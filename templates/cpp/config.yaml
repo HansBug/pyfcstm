@@ -17,194 +17,129 @@ stmt_styles:
     temp_type_fallback: double
 
 globals:
-  event_paths:
-    type: import
-    from: pyfcstm.render.c_kernel.event_paths
-  action_rows:
-    type: import
-    from: pyfcstm.render.c_kernel.action_rows
-  hook_rows:
-    type: import
-    from: pyfcstm.render.c_kernel.hook_rows
-  render_c_storage_macros:
-    type: import
-    from: pyfcstm.render.c_kernel.render_c_storage_macros
-  render_c_kernel_types:
-    type: import
-    from: pyfcstm.render.c_kernel.render_c_kernel_types
-  render_c_kernel_code:
-    type: import
-    from: pyfcstm.render.c_kernel.render_c_kernel_code
-  render_c_configuration_header:
-    type: import
-    from: pyfcstm.render.c_configuration.render_c_configuration_header
-  render_c_configuration_source:
-    type: import
-    from: pyfcstm.render.c_configuration.render_c_configuration_source
-  readonly_value_identifier:
-    type: import
-    from: pyfcstm.render.c_runtime.readonly_value_identifier
-  render_c_action_body:
-    type: import
-    from: pyfcstm.render.c_runtime.render_c_action_body
-  render_c_condition_body:
-    type: import
-    from: pyfcstm.render.c_runtime.render_c_condition_body
-  render_c_reset_vars_body:
-    type: import
-    from: pyfcstm.render.c_runtime.render_c_reset_vars_body
-  to_c_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_identifier
-  to_c_path_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_path_identifier
-  to_c_public_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_public_identifier
-  to_c_public_macro_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_public_macro_identifier
-  is_c_public_identifier_reserved:
-    type: import
-    from: pyfcstm.utils.is_c_public_identifier_reserved
+  # Keep the built-in canonical model export in the runtime and documentation.
+  embed_dsl_source: true
+  # Request a bounded layout when supported. Use false for observer or capacity overrides.
+  compact_storage: false
+  plan_header: {type: import, from: pyfcstm_templates.native.plan_header}
+  plan_native: {type: import, from: pyfcstm_templates.native.NativePlan}
+  utf8_rows: {type: import, from: pyfcstm_templates.native.utf8_rows}
+  event_paths: {type: import, from: pyfcstm.render.c_kernel.event_paths}
+  action_rows: {type: import, from: pyfcstm.render.c_kernel.action_rows}
+  hook_rows: {type: import, from: pyfcstm.render.c_kernel.hook_rows}
+  private_storage_bytes: {type: import, from: pyfcstm.render.c_kernel.private_storage_bytes}
+  render_c_configuration_header: {type: import, from: pyfcstm.render.c_configuration.render_c_configuration_header}
+  readonly_value_identifier: {type: import, from: pyfcstm.render.c_runtime.readonly_value_identifier}
+  render_c_action_body: {type: import, from: pyfcstm.render.c_runtime.render_c_action_body}
+  render_c_condition_body: {type: import, from: pyfcstm.render.c_runtime.render_c_condition_body}
+  render_c_reset_vars_body: {type: import, from: pyfcstm.render.c_runtime.render_c_reset_vars_body}
+  to_c_identifier: {type: import, from: pyfcstm.utils.to_c_identifier}
+  to_c_path_identifier: {type: import, from: pyfcstm.utils.to_c_path_identifier}
+  to_c_public_identifier: {type: import, from: pyfcstm.utils.to_c_public_identifier}
+  to_c_public_macro_identifier: {type: import, from: pyfcstm.utils.to_c_public_macro_identifier}
+  is_c_public_identifier_reserved: {type: import, from: pyfcstm.utils.is_c_public_identifier_reserved}
   machine_class_name:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ to_c_public_identifier(model.root_state.name, 'Machine') }}"
   machine_macro_name:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ to_c_public_macro_identifier(model.root_state.name, '_MACHINE') }}"
   machine_header_guard:
     type: template
-    params:
-      - model
+    params: [model]
     template: "PYFCSTM_GENERATED_{{ machine_macro_name(model) }}_H"
   state_path:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ state.path | join('.') }}"
   state_slug:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ to_c_path_identifier(state.path) }}"
   state_enum_name:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ machine_macro_name(model) }}_STATE_{{ state_slug(state) }}"
   hook_field_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "on_{{ to_c_identifier(action.func_name) }}"
   hook_field_id_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "on_{{ to_c_path_identifier(action.func_name.split('.')) }}"
   hook_enum_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ machine_macro_name(model) }}_HOOK_{{ to_c_identifier(action.func_name) | upper }}"
   hook_enum_id_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ machine_macro_name(model) }}_HOOK_{{ to_c_path_identifier(action.func_name.split('.')) }}"
   action_owner_path:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ action.parent.path | join('.') }}"
 
 filters:
-  readonly_value_identifier:
-    type: import
-    from: pyfcstm.render.c_runtime.readonly_value_identifier
-  to_c_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_identifier
-  to_c_path_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_path_identifier
-  to_c_public_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_public_identifier
-  to_c_public_macro_identifier:
-    type: import
-    from: pyfcstm.utils.to_c_public_macro_identifier
-  is_c_public_identifier_reserved:
-    type: import
-    from: pyfcstm.utils.is_c_public_identifier_reserved
+  readonly_value_identifier: {type: import, from: pyfcstm.render.c_runtime.readonly_value_identifier}
+  to_c_identifier: {type: import, from: pyfcstm.utils.to_c_identifier}
+  to_c_path_identifier: {type: import, from: pyfcstm.utils.to_c_path_identifier}
+  to_c_public_identifier: {type: import, from: pyfcstm.utils.to_c_public_identifier}
+  to_c_public_macro_identifier: {type: import, from: pyfcstm.utils.to_c_public_macro_identifier}
+  is_c_public_identifier_reserved: {type: import, from: pyfcstm.utils.is_c_public_identifier_reserved}
   machine_class_name:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ machine_class_name(model) }}"
   machine_macro_name:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ machine_macro_name(model) }}"
   machine_header_guard:
     type: template
-    params:
-      - model
+    params: [model]
     template: "{{ machine_header_guard(model) }}"
   state_path:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ state_path(state) }}"
   state_slug:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ state_slug(state) }}"
   state_enum_name:
     type: template
-    params:
-      - state
+    params: [state]
     template: "{{ state_enum_name(state) }}"
   hook_field_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ hook_field_name(action) }}"
   hook_field_id_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ hook_field_id_name(action) }}"
   hook_enum_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ hook_enum_name(action) }}"
   hook_enum_id_name:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ hook_enum_id_name(action) }}"
   action_owner_path:
     type: template
-    params:
-      - action
+    params: [action]
     template: "{{ action_owner_path(action) }}"
 
 tests:
-  c_public_identifier_reserved:
-    type: import
-    from: pyfcstm.utils.is_c_public_identifier_reserved
+  c_public_identifier_reserved: {type: import, from: pyfcstm.utils.is_c_public_identifier_reserved}
 
 ignores:
+  - '/components/'
   - 'config.yaml'
   - 'README.md'
   - 'README_zh.md'

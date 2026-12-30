@@ -597,17 +597,17 @@ class _GeneratedNativeAlignmentRuntime:
         return sim_result
 
 
-def _build_native_runtime(runner: str, case: SemanticCase) -> Any:
+def _build_native_runtime(runner: str, case: SemanticCase, compact: bool = False) -> Any:
     native_utils = _native_utils_for_runner(runner)
     return native_utils.build_c_runtime(
-        case.dsl_code, parameters=case.data.get("parameters"), path=case.fcstm_path,
+        case.dsl_code, parameters=case.data.get("parameters"), path=case.fcstm_path, compact=compact,
         **simulate_semantics._initial_kwargs(case)
     )
 
 
-def _capture_native_construction(runner: str, case: SemanticCase):
+def _capture_native_construction(runner: str, case: SemanticCase, compact: bool = False):
     try:
-        return _build_native_runtime(runner, case), None
+        return _build_native_runtime(runner, case, compact), None
     except _PARSE_RENDER_LOAD_EXCEPTIONS as err:
         # OSError covers shared-library load failures; CalledProcessError covers
         # cmake/build failures; AttributeError covers missing exported symbols.
@@ -664,7 +664,7 @@ def _hard_failure_result(result: NativeAlignmentResult) -> NativeAlignmentResult
 
 
 def _raw_native_alignment_case(
-    runner: str, case: SemanticCase
+    runner: str, case: SemanticCase, compact: bool = False
 ) -> NativeAlignmentResult:
     _validate_runner_name(runner)
     if runner == COMPILED_SIMULATION_ALIGNMENT:
@@ -681,7 +681,7 @@ def _raw_native_alignment_case(
     simulation_runtime, simulation_err = simulate_semantics._capture_construction(
         lambda: simulate_semantics._build_simulation_runtime(case)
     )
-    native_runtime, native_err = _capture_native_construction(runner, case)
+    native_runtime, native_err = _capture_native_construction(runner, case, compact)
     initial_expect = simulate_semantics._initial_constructor_expect(case)
     try:
         simulate_semantics._assert_aligned_constructor_outcome(
@@ -811,7 +811,7 @@ def _worker_failure_message(completed: subprocess.CompletedProcess) -> str:
 
 
 def run_native_alignment_case_subprocess(
-    runner: str, case_id: str, timeout: int = 240
+    runner: str, case_id: str, timeout: int = 240, *, compact: bool = False
 ) -> NativeAlignmentResult:
     """
     Execute one native alignment case in a child Python process.
@@ -823,6 +823,7 @@ def run_native_alignment_case_subprocess(
     :type runner: str
     :param case_id: Semantic fixture id.
     :type case_id: str
+    :param compact: Request compact storage in the worker before rendering.
     :param timeout: Child-process timeout in seconds, defaults to ``240``.
     :type timeout: int, optional
     :return: Serializable native alignment result.
@@ -845,6 +846,8 @@ def run_native_alignment_case_subprocess(
         "--case-id",
         case_id,
     ]
+    if compact:
+        cmd.append("--compact")
     try:
         completed = subprocess.run(
             cmd,
@@ -968,6 +971,7 @@ def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser.add_argument("--runner", choices=NATIVE_ALIGNMENT_RUNNERS, required=True)
     parser.add_argument("--case-id", action="append", dest="case_ids")
     parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--compact", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--in-process", action="store_true")
     return parser.parse_args(argv)
 
@@ -998,7 +1002,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not args.case_ids or len(args.case_ids) != 1:
             raise SystemExit("--worker requires exactly one --case-id")
         result = _raw_native_alignment_case(
-            args.runner, load_semantic_case(args.case_ids[0])
+            args.runner, load_semantic_case(args.case_ids[0]), compact=args.compact
         )
         print(json.dumps(result.to_dict(), sort_keys=True))
         return 0

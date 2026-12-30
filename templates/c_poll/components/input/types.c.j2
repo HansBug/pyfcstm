@@ -1,0 +1,13 @@
+/* Bookkeeping constants of the per-cycle event set. */
+enum {
+    {{ MM }}_EVENT_COUNT_INTERNAL = {{ event_list | length }},
+    {{ MM }}_EVENTSET_WORD_BITS_INTERNAL = (int)(sizeof(unsigned long) * 8u),
+    {{ MM }}_EVENTSET_BITSET_WORDS_INTERNAL =
+        {{ [1, ((event_list | length) + 31) // 32] | max }}
+};
+
+/* Events of one cycle: which ones were asked for and what the check answered; one answer per cycle. */
+typedef struct _{{ M }}EventSet {
+    unsigned long active_bitset[{{ plan.words }}];
+    unsigned long evaluated_bitset[{{ plan.words }}];
+} _{{ M }}EventSet;

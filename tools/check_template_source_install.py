@@ -4,8 +4,8 @@ Validate source-install access to packaged built-in templates.
 This maintenance command checks the source-install smoke path that is
 intentionally outside the pytest unit-test boundary. It installs the current
 checkout into a temporary target directory without dependencies, runs a probe
-outside the checkout, and verifies that :func:`pyfcstm.template.extract_template`
-can still extract a packaged built-in template.
+outside the checkout, and renders each packaged template with its installed
+generation helpers.
 
 Example::
 
@@ -91,7 +91,7 @@ def probe_environment(install_dir: Path) -> Dict[str, str]:
 
 def run_extract_probe(build_root: Path, install_dir: Path) -> None:
     """
-    Run the installed-package built-in template extraction probe.
+    Extract and render the installed templates in an isolated directory.
 
     :param build_root: Temporary working directory outside the checkout.
     :type build_root: pathlib.Path
@@ -107,23 +107,36 @@ def run_extract_probe(build_root: Path, install_dir: Path) -> None:
         >>> with TemporaryDirectory() as td:  # doctest: +SKIP
         ...     run_extract_probe(Path(td), Path(td) / 'install')
     """
-    probe_code = (
-        "import os\n"
-        "from tempfile import TemporaryDirectory\n"
-        "from pyfcstm.template import extract_template\n"
-        "with TemporaryDirectory() as td:\n"
-        "    path = extract_template('python', td)\n"
-        "    assert os.path.basename(path) == 'python', path\n"
-        "    assert os.path.isfile(os.path.join(path, 'config.yaml')), path\n"
-        "    assert os.path.isfile(os.path.join(path, 'machine.py.j2')), path\n"
-        "    print('ok')\n"
-    )
+    probe_code = """
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pyfcstm
+from pyfcstm.model import load_state_machine_from_text
+from pyfcstm.render import StateMachineCodeRenderer
+from pyfcstm.template import extract_template
+
+assert Path(pyfcstm.__file__).resolve().parent.parent == Path(sys.argv[1]).resolve()
+model = load_state_machine_from_text('state Light { [*] -> Off; state Off; }')
+with TemporaryDirectory() as td:
+    for name in ('python', 'c', 'c_poll', 'cpp', 'cpp_poll'):
+        path = Path(extract_template(name, td))
+        assert path.name == name and (path / 'config.yaml').is_file(), path
+        output = Path(td) / 'output' / name
+        StateMachineCodeRenderer(str(path)).render(model, str(output))
+        extensions = ['py'] if name == 'python' else ['h', 'c']
+        if name.startswith('cpp'):
+            extensions.extend(['hpp', 'cpp'])
+        for suffix in extensions:
+            assert (output / ('machine.' + suffix)).stat().st_size, name
+print('ok')
+"""
     probe = subprocess.run(
-        [sys.executable, "-c", probe_code],
+        [sys.executable, "-c", probe_code, str(install_dir)],
         cwd=str(build_root),
         check=True,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
         text=True,
         env=probe_environment(install_dir),
     )

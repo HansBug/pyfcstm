@@ -81,6 +81,23 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 核心渲染调用当前形态是 `tp.render(model=model)`。模板作者不能假定存在额外 context variables；除非 renderer 明确新增，并同步更新本手册、单模板 README 和测试。
 
+### 入口和组件
+
+每个输出文件保留一个入口，例如 `machine.c.j2`。将可复用的宏和实现片段按职责放到同一个模板的 `components/`，在 `config.yaml` 的 `ignores` 里加 `'/components/'`。这条规则只控制哪些文件进入输出，组件仍随模板打包。老模板可以保留原来的目录和规则。
+
+- 用相对模板根目录的路径引用 UTF-8 组件，例如 `{% include 'components/native/model.c.j2' %}`。入口准备多个组件共用的变量。组件内部的赋值只在本组件可见。
+- 需要显式参数或多次调用时，用 `{% import 'components/native/storage.j2' as storage %}` 导入宏，再调用 `storage.capacities(model, plan, polling)`。避免把当前模型保存在导入模块的顶层。
+- 只有绑定当前模型的导入需要 `with context`，例如 `{% from 'components/native/plan.j2' import plan with context %}`。更改已引用的组件并更新修改时间后，下次渲染会重新加载它。新增输出入口或改配置后，请重新创建渲染器。
+- Python 模板的 `components/cycle.py.j2` 组合候选表和回调，`components/leaves.py.j2` 负责稳定分支。测试应检查真实输出目录和执行行为。
+
+### 源码仓库里的文件复用
+
+每个模板打包后都能独立使用。普通组件只引用工程内的文件。需要跨原生模板共享文件时，`templates/pyfcstm-links.json` 按工程名和相对路径登记拥有同名文件的同级模板。例如 `cpp` 下的 `"machine.c.j2": "c"` 对应从 `cpp/machine.c.j2` 到 `c/machine.c.j2` 的 Git 链接。清单与各工程同级，不进入单个模板压缩包。
+
+目录名以 `/` 结尾，例如 `"components/native/": "c"`。四套原生模板共用 `c/components/native/`，两种事件接口各自维护 `components/input/`，两套 C++ 模板共用 `cpp/components/wrapper/`。清单登记了六个目录链接和四个入口链接。共享目录直接存放普通 `.j2` 文件，新增成员无需逐个登记。新增共享目录时同步 Git 链接和清单，再运行 `make template_packaging_check`。
+
+当 Git 使用 `core.symlinks=false` 检出源码时，`-t` 按清单解析内容匹配的链接文本。空清单会关闭文本链接解析。没有清单的旧检出有一条例外。完整的 `cpp` 或 `cpp_poll` 封装中，`machine.c.j2` 和 `machine.h.j2` 必须同时保留指向对应 C 工程的原始链接文本。两个工程都要有 `template.json`，且两个目标文件都要存在。单独出现的路径字符串仍按普通文本输出。若需把单个工程带出仓库，先用 `make tpl` 打包，再解压对应的 zip。压缩包中每个链接位置都存放实际文件。
+
 ## `config.yaml` contract
 
 `config.yaml` 是模板的 renderer configuration file。已知 top-level keys 由 `pyfcstm/render/render.py`、`pyfcstm/render/env.py`、`pyfcstm/render/expr.py`、`pyfcstm/render/statement.py`、`pyfcstm/render/func.py` 定义。
@@ -102,6 +119,16 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 `features` 声明模板能渲染的模型特性，取值是字符串列表，目前唯一的成员是 `region`。没有声明 `region` 的模板遇到含 region 的模型会在写出任何文件之前被拒绝：内置模板报 `generate with built-in template '<name>' does not support region models yet.`，`-t` 指定的目录会写出该目录，诊断码为 `E_UNSUPPORTED_FEATURE`。不含 region 的模型不受声明影响，所以没有声明 `region` 的模板行为和生成物都不变。`pyfcstm generate` 的拒绝信息面向两类读者：写明模型声明了几个 region、第一个在哪里，列出支持 region 的内置模板并给出可直接复制的命令，也建议把 region 从模型里拿掉；对模板目录还会告诉模板作者该声明什么、什么时候声明。内置模板的使用者不会去改它，所以它的拒绝信息没有后面这一段。未知或重复的成员在构造渲染器时报错，`StateMachineCodeRenderer.features` 给出已声明的集合。声明 `region` 的模板要自己承担目标语言上的全部 region 语义，并在所有共享的 `regions` 用例上与 `SimulationRuntime` 对齐；原生 C 系 runner 按这个声明选取这些用例。
 
 当代码新增 `config.yaml` key 时，必须同时更新本手册、受影响的单模板 README 和结构检查。
+
+### 执行与存储规划
+
+五套模板都通过 `config.yaml` 的 `globals` 导入 `pyfcstm_templates` 下的生成函数。一次 `StateMachineCodeRenderer.render()` 直接输出一整套可用文件。保持规划局限在当前模型和文件内，不要依赖跨模型缓存、额外的调用上下文或生成后的改写。
+
+`pyfcstm_templates` 与 `pyfcstm` 随同一个 wheel 安装。`analysis/` 计算模型结构、候选顺序和写集。`native/` 与 `python/` 分别选择执行路径，提供表、局部表达式和所需的代码片段。Jinja 入口组织文件，组件定义声明、接口和执行步骤。自定义工程可以单独使用 Jinja 组件，无需导入规划器。
+
+- `embed_dsl_source` 默认为 `true`。设为 `false` 会省去规范化的模型全文和相关说明，保留返回空字符串的接口、标识符和运行时诊断。
+- 四套原生模板的 `compact_storage` 默认为 `false`。设为 `true` 时，能证明搜索上界的模型可裁剪实例工作区，其余保留普通布局。只接受 YAML 布尔值。Python 不读取这个选项。
+- 编译仿真和逐转换观察使用普通布局。更改布局后要重新生成配套头源并全量编译。用 `make tpl` 更新内置包，再运行 `python -m pytest test/template/test_template_options.py test/template/test_generated_transactions.py test/template/python/test_transaction.py`。语义和工具链全套命令见下文。
 
 ### 严格 config keys 和声明式条目形式
 
@@ -224,11 +251,11 @@ C/C++ 生成指南必须在相关用法和构建说明中讲清集成边界。�
 | --- | --- | --- |
 | 状态机类型公开帧、栈和临时存储成员 | `<M>` 是不透明类型：一个对齐成员加上 `unsigned char _private[<MACRO>_STORAGE_BYTES]` | 只通过公开函数读取状态机；存储仍由调用方拥有，不使用堆 |
 | `<MACRO>_MAX_STACK_DEPTH` 与 `<MACRO>_MAX_DFS_STEPS` | 已删除 | 仿真器的限制（嵌套深度 64、组嵌套 64、1000 步）固定不变，不可配置 |
-| 没有容量宏 | `<MACRO>_ARENA_CAPACITY`、`<MACRO>_TRAIL_CAPACITY` 以及由它们推导的 `<MACRO>_STORAGE_BYTES` | 默认值适合模型；在包含 `machine.h` 之前覆盖，并在所有编译单元使用相同的值。搜索超出容量时以点名对应宏的 `capacity safety limit` 消息失败 |
+| 没有容量宏 | `<MACRO>_ARENA_CAPACITY`、`<MACRO>_TRAIL_CAPACITY` 以及由它们推导的 `<MACRO>_STORAGE_BYTES` | 普通布局允许在包含 `machine.h` 之前覆盖，并在所有编译单元使用相同的值。搜索超出容量时以点名对应宏的 `capacity safety limit` 消息失败 |
 | 位置只能读成唯一的当前状态 | `<M>Configuration`、`<M>_get_configuration`、`<M>_hot_start_at`、`<M>_hot_start_at_with_parameters`，以及 `<M>_configuration_region_status` / `_is_active` / `_leaves` / `_validate` 查询 | `<M>_configuration_format` / `_parse` 读写仿真器的文本形式，可用 `PYFCSTM_GENERATED_NO_CONFIGURATION_TEXT` 去掉 |
 | `<M>_current_state_id`、`_current_state_path`、`_current_state_name` 总是生成 | 只为不含区域的模型生成 | 含区域的模型（这些模板此前会拒绝它）没有唯一的当前状态：用 `get_configuration` 获取，用 `hot_start_at` 恢复；普通的 `hot_start` 仍接受一个位于所有区域之外的状态 |
 | 经过伪状态的闭环以 Delta 周期结束 | 周期以 `suspected loop` 错误失败 | 增加退出、能终止的守卫，或把驱动事件分开 |
-| 生成的 `machine.c` 的内部布局 | 由 `pyfcstm/render/c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
+| 生成的 `machine.c` 的内部布局 | 由 `pyfcstm_templates/`、`c_kernel.py`、`c_kernel_engine.py` 和 `c_configuration.py` 按模型专用化生成 | 不要依赖任何内部名字或布局 |
 
 除上表之外，不含区域的模型行为不变。
 

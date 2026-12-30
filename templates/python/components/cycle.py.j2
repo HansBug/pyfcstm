@@ -1,0 +1,211 @@
+{% import 'components/callbacks.py.j2' as callbacks -%}
+{% import 'components/transitions.py.j2' as transitions -%}
+{% set rows = plan.rows -%}
+{% if plan.flat_owner is not none %}    def _advance_leaves(self, events):
+        """Share unchanged branches, publish replacements after all actions succeed."""
+        if (
+            not self._entered_root
+            or not self._stack
+            or self._DFS_STRUCTURAL_DEPTH_LIMIT != 64
+            or self._DFS_STEP_LIMIT != 1000
+        ):
+            return False
+        owner = self._stack[-1]
+        if (
+            owner.state != {{ plan.flat_owner }}
+            or owner.mode != _ACTIVE
+            or not owner.branches
+            or any(
+                len(b.stack) != 2 or b.stack[1].mode != _ACTIVE for b in owner.branches
+            )
+        ):
+            return False
+        self._last_cycle_was_delta = False
+        active = set(events) if events else ()
+        values = self._vars.copy()
+        branches = list(owner.branches)
+        during = self._DURING
+        take = self._TAKE
+        options = self._ORDINARY
+        for index, branch in enumerate(branches):
+            frames = branch.stack
+            source = frames[1].state
+            for guard, tid, _ in options[source]:
+                if guard is None or guard(self, values, active):
+                    break
+            else:
+                during[source](self, values, False)
+                continue
+            local = list(frames)
+            take[tid](self, local, values, False)
+            local[1].mode = _ACTIVE
+            branches[index] = _Branch(branch.region, local)
+        stack = list(self._stack)
+        stack[-1] = _Frame(owner.state, _ACTIVE, False, branches)
+        self._stack = self._root_stack = stack
+        self._vars = values
+        self.cycle_count += 1
+        return True
+
+{% endif %}{% if rows.local or rows.observers %}{{ callbacks.search(rows.local) }}
+
+{% endif %}{{ transitions.tables(rows, tables) }}
+
+    def _try_rows(self, stack, values, events, left=0, parent=None):
+        if not stack:
+            return 1
+        frame = stack[-1]
+        sid = frame.state
+        if frame.mode == _AFTER_ENTRY:
+            frame.mode = _ACTIVE
+            if _IS_STOPPABLE[sid]:
+                return 1
+        if frame.branches is not None and frame.mode != _POST_CHILD_EXIT:
+            frame.mode = _ACTIVE
+            frame.plain_before_pending = False
+            count = sum(branch.status != "done" for branch in frame.branches)
+            for branch in frame.branches:
+                local = branch.stack
+                if local and len(local) == 1 and local[0].mode == _POST_CHILD_EXIT:
+                    continue
+                if not local:
+                    local.append(_Frame(branch.region, _INIT_WAIT))
+                result = self._try_rows(local, values, events, count, stack)
+                if result == 3:
+                    return 1
+                if result == 2:
+                    count -= 1
+                if not result:
+                    return 0
+                if self._ledger:
+                    self._finish_branch(branch.region, values)
+            return 1
+        initial = frame.mode == _INIT_WAIT
+        options = self._INITIALS[sid] if initial else self._ORDINARY[sid]
+{% if selector %}{{ selector }}
+{% endif %}        for guard, tid, kind in options:
+            if guard and not guard(self, values, events):
+                continue
+            if kind == 0:
+                self._TAKE[tid](self, stack, values, False)
+                stack[-1].mode = _ACTIVE
+                return 1
+            if kind == 3:
+                self._TAKE[tid](self, stack, values, False)
+                return self._try_rows(stack, values, events)
+            if kind == 2 and left > 1:
+                self._TAKE[tid](self, stack, values, False)
+                return 2
+{% if rows.local or rows.observers %}{{ callbacks.replay(rows.local) }}
+{% else %}{% if rows.join %}            if kind == 2:
+                trial = values.copy()
+                self._TAKE[tid](self, _clone_stack(stack), trial, True)
+                for test, onward, _ in self._ORDINARY[parent[-1].state]:
+                    if test is None or test(self, trial, events):
+                        self._TAKE[tid](self, stack, values, False)
+                        parent[-1].mode = _POST_CHILD_EXIT
+                        self._TAKE[onward](self, parent, values, False)
+                        parent[-1].mode = _ACTIVE
+                        return 3
+                continue
+{% endif %}            prior = _clone_stack(stack)
+            old_values = values.copy()
+            before = self._copy_ledger(self._ledger) if self._ledger else {}
+            self._TAKE[tid](self, stack, values, False)
+            if kind == 2:
+                # A rejected continuation must leave the current branch attached.
+                outer = _clone_stack(parent)
+                outer[-1].mode = _POST_CHILD_EXIT
+                if self._try_rows(outer, values, events):
+                    parent[:] = outer
+                    return 3
+            elif self._try_rows(stack, values, events, left, parent):
+                return 1
+            stack[:] = prior
+            values.clear()
+            values.update(old_values)
+            self._ledger = before
+{% endif %}        if _IS_STOPPABLE[sid]:
+            self._DURING[sid](self, values, False)
+            return 1
+        return 0
+
+    def _cycle(self, events=None):
+{% if rows.mod_guard %}        if (
+            {{ rows.mod_guard | join('\n            or ') }}
+            or self._DFS_STRUCTURAL_DEPTH_LIMIT != 64
+            or self._DFS_STEP_LIMIT != 1000
+        ):
+{% else %}        if self._DFS_STRUCTURAL_DEPTH_LIMIT != 64 or self._DFS_STEP_LIMIT != 1000:
+{% endif %}            return self._checked_cycle(events)
+{% if rows.observers %}        if not self._entered_root or not _IS_STOPPABLE[self._stack[-1].state]:
+            return self._checked_cycle(events)
+{% endif %}{% if rows.enclosed %}        if not self._entered_root or not self._stack or not self._stack[-1].branches:
+            return self._checked_cycle(events)
+        for branch in self._stack[-1].branches:
+            if (
+                not branch.stack
+                or branch.stack[-1].mode != _ACTIVE
+                or not _IS_STOPPABLE[branch.stack[-1].state]
+            ):
+                return self._checked_cycle(events)
+{% endif %}{% if rows.guard_entry %}        if (
+            not self._entered_root
+            or not self._stack
+            or not self._stack[-1].branches
+            or any(
+                not b.stack or len(b.stack) == 1 and b.stack[0].mode != _POST_CHILD_EXIT
+                for b in self._stack[-1].branches
+            )
+        ):
+            return self._checked_cycle(events)
+{% endif %}{% if rows.waiting %}{% if rows.local %}        if self._entered_root and self._stack and self._stack[-1].state in {{ rows.waiting }}:
+            return self._checked_cycle(events)
+{% endif %}        if self._entered_root and self._stack and self._stack[-1].branches:
+            for branch in self._stack[-1].branches:
+                if branch.stack and branch.stack[-1].state in {{ rows.waiting }}:
+                    return self._checked_cycle(events)
+{% endif %}{% if rows.check_pseudo %}        if self._entered_root and self._stack:
+            current = self._stack[-1]
+            if _IS_PSEUDO[current.state]:
+                return self._checked_cycle(events)
+{% if plan.regions %}            if current.branches:
+                for branch in current.branches:
+                    if branch.stack and _IS_PSEUDO[branch.stack[-1].state]:
+                        return self._checked_cycle(events)
+{% endif %}{% endif %}        self._last_cycle_was_delta = False
+        active = set(events) if events else ()
+        values = self._vars.copy()
+        stack = _clone_stack(self._stack)
+        self._root_stack = stack
+        self._ledger = {}
+        if not self._entered_root:
+            self._initialize_context(stack, values, active)
+        outcome = self._try_rows(stack, values, active)
+        if not outcome:
+            stack = self._stack
+            self._root_stack = stack
+            self._ledger = {}
+            if self._entered_root and _IS_STOPPABLE[stack[-1].state]:
+                values = self._vars.copy()
+                self._DURING[stack[-1].state](self, values, False)
+            else:
+                self._last_cycle_was_delta = True
+                self.cycle_count += 1
+                return None
+        if self._ledger:
+            self._flush_after_aspects(values, False)
+        self._stack = stack
+        self._root_stack = stack
+        self._vars = values
+        self._entered_root = True
+        self._ended = not stack
+        self.cycle_count += 1
+        return None
+
+    def _finish_branch(self, number, values):
+        item = self._ledger.pop(number, None)
+        if item and item[1]:
+            flush = self._ASPECT_AFTER[number]
+            if flush is not None:
+                flush(self, values, False)

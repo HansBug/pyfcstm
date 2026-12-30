@@ -1,0 +1,201 @@
+{% macro candidates(g, M, MM) %}static int _{{ M }}_choose_candidate(_{{ M }}Priv *m, _{{ M }}Ctx *c, int s)
+{
+    const _{{ M }}StateInfo *row = &_{{ M }}_states[s];
+    int i;
+    for (i = 0; i < row->outgoing_count; ++i) {
+        int tid = row->outgoing[i];
+        int matched = _{{ M }}_check_candidate(m, c, -1, tid, {{ MM }}_K_V_NONE);
+        if (matched == {{ MM }}_K_B_TRUE) {% if g.gates %}{
+            int dest = _{{ M }}_transitions[tid].to;
+            if (dest < 0 || !_{{ M }}_is_pseudo[dest]) return tid;
+            matched = _{{ M }}_check_candidate(m, c, -1, _{{ M }}_states[dest].outgoing[0], {{ MM }}_K_V_NONE);
+            if (matched == {{ MM }}_K_B_TRUE) return tid;
+        }{% else %}return tid;{% endif %}
+        if (matched != {{ MM }}_K_B_FALSE) return -2;
+    }
+    return -1;
+}
+{% endmacro %}
+
+{% macro complete(g, M, MM, owner) %}const _{{ M }}StateInfo *row = &_{{ M }}_states[s];
+            int i;
+            for (i = 0; i < row->outgoing_count; ++i) {
+                int tid = row->outgoing[i];
+                const _{{ M }}Transition *t = &_{{ M }}_transitions[tid];
+                int test = _{{ M }}_check_candidate(m, c, region, tid, {{ MM }}_K_V_NONE);
+                if (test == {{ MM }}_K_B_FALSE) continue;
+                if (test != {{ MM }}_K_B_TRUE) return 0;
+                if (t->to == -2) {
+                    if (remaining == 1) {
+                        /* Only the last accepted exit needs a continuation. */
+                        _{{ M }}Ctx *probe = &m->arena[0].ctx;
+                        int viable, next;
+                        probe->vars = c->vars;
+                        ++m->speculation;
+                        viable = _{{ M }}_run_action(m, probe, row->exit) == 0 && _{{ M }}_run_action(m, probe, t->effect) == 0;
+                        --m->speculation;
+                        if (!viable) return 0;
+                        next = _{{ M }}_choose_candidate(m,probe,{{ owner }});
+                        if (next == -2) return 0;
+                        if (next == -1) continue;
+                        if (_{{ M }}_execute_transition(m,c,region,tid) < 0) return 0;
+                        if (_{{ M }}_execute_transition(m,c,-1,next) < 0) return 0;{% if g.gates %}
+                        if ((unsigned)_{{ M }}_transitions[next].to >= (unsigned){{ g.states }}) return 0;
+                        if (_{{ M }}_is_pseudo[_{{ M }}_transitions[next].to]) {
+                            int gate = _{{ M }}_transitions[next].to;
+                            if (_{{ M }}_execute_transition(m,c,-1,_{{ M }}_states[gate].outgoing[0]) < 0) return 0;
+                        }{% endif %}
+                        c->main.frames[1].mode = {{ MM }}_K_ACTIVE;
+                        return 1;
+                    }
+                    --remaining;
+                }
+                if (_{{ M }}_execute_transition(m,c,region,tid) < 0) return 0;
+                break;
+            }
+            if (i == row->outgoing_count && _{{ M }}_run_leaf_during(m,c,s) < 0) return 0;{% endmacro %}
+
+{% macro entry(g, M, MM) %}{% if g.guarded %}const _{{ M }}RegionInfo *info = &_{{ M }}_regions_info[region];
+            int i;
+            for (i=0; i<info->initial_count; ++i) {
+                int ok = _{{ M }}_check_candidate(m,c,region,info->initial[i],{{ MM }}_K_V_NONE);
+                if (ok == {{ MM }}_K_B_FALSE) continue;
+                if (ok != {{ MM }}_K_B_TRUE) return 0;
+                if (_{{ M }}_execute_initial(m,c,region,info->initial[i]) < 0) return 0;
+                break;
+            }
+            if (i==info->initial_count) return -1;{% else %}int tid = _{{ M }}_regions_info[region].initial[0];
+            if (_{{ M }}_execute_initial(m,c,region,tid) < 0) return 0;{% endif %}{% endmacro %}
+
+{% macro cycle(g, M, MM) %}{% if g.guarded %}static int _{{ M }}_run_cycle(_{{ M }}Priv *m)
+{
+    int state = m->ctx.main.frames[m->ctx.main.size-1].state;
+    int need = state != {{ g.owner }};
+    int result;
+    if (!need) {
+        int r;
+        for (r=0; r<{{ g.regions }}; ++r) if (_{{ M }}_region_pending(&m->ctx,r)) { need=1; break; }
+    }
+    if (need) m->snapshot = m->ctx;
+    result = _{{ M }}_advance_flat(m);
+    if (result > 0) { m->started=1; return 1; }
+    if (!need) return 0;
+    m->ctx=m->snapshot;
+    if (result==0) return 0;
+    if (state=={{ g.root }} || state=={{ g.owner }}) { m->delta=1; return 1; }
+    return _{{ M }}_run_leaf_during(m,&m->ctx,state)==0;
+}{% else %}static int _{{ M }}_run_cycle(_{{ M }}Priv *m)
+{
+    int ok;
+    m->ctx.before_done[0] = 0;
+    m->hooks_live = 1;
+    ok = _{{ M }}_advance_flat(m);
+    m->hooks_live = 0;
+    if (ok) m->started = 1;
+    return ok;
+}{% endif %}{% endmacro %}
+
+{% macro flat(g, M, MM) %}{% set owner = 'owner' if g.owner is none else g.owner %}static int _{{ M }}_advance_flat(_{{ M }}Priv *m)
+{
+    _{{ M }}Ctx *c = &m->ctx;
+    int state = c->main.frames[c->main.size-1].state, region;
+    {% if g.owner is none %}int owner, index{% if g.done %}, remaining = 0{% endif %};{% elif g.done %}{{ 'int remaining=0;' if g.guarded else 'int remaining = 0;' }}{% endif %}
+    if (state == {{ g.root }}) {
+        int tid = _{{ M }}_states[{{ g.root }}].initial[0];
+        if (_{{ M }}_execute_initial(m, c, -1, tid) < 0) return 0;
+        if ({% if g.owner is none %}_{{ M }}_states[_{{ M }}_transitions[tid].to].kind != 2{% else %}_{{ M }}_transitions[tid].to != {{ owner }}{% endif %}) {
+            c->main.frames[1].mode = {{ MM }}_K_ACTIVE;
+            return 1;
+        }
+    } else if ({% if g.owner is none %}_{{ M }}_states[state].kind != 2{% else %}state != {{ owner }}{% endif %}) {
+        int tid = _{{ M }}_choose_candidate(m, c, state);
+        if (tid == -2) return 0;
+        {% if g.gates %}if (tid == -1 && _{{ M }}_is_pseudo[state]) { m->delta = 1; return 1; }
+        {% endif %}if (tid == -1) return _{{ M }}_run_leaf_during(m,c,state) == 0;
+        if (_{{ M }}_execute_transition(m,c,-1,tid) < 0) return 0;
+        if ({% if g.owner is none %}_{{ M }}_states[_{{ M }}_transitions[tid].to].kind != 2{% else %}_{{ M }}_transitions[tid].to != {{ owner }}{% endif %}) {
+            c->main.frames[1].mode = {{ MM }}_K_ACTIVE;
+            return 1;
+        }
+    }
+    c->main.frames[1].mode = {{ MM }}_K_ACTIVE;
+    c->main.frames[1].plain_before_pending = 0;
+    {% if g.owner is none %}owner = c->main.frames[1].state;
+    {% if g.done %}for (index=0; index<_{{ M }}_states[owner].region_count; ++index) remaining += c->regions[_{{ M }}_states[owner].regions[index]].region_mode != {{ MM }}_K_POST_CHILD_EXIT;{% endif %}{% elif g.done %}{% if g.guarded %}for (region=0;region<{{ g.regions }};++region) remaining+= !_{{ M }}_region_done(c,region);{% else %}for (region = 0; region < {{ g.regions }}; ++region) remaining += c->regions[region].region_mode != {{ MM }}_K_POST_CHILD_EXIT;{% endif %}{% endif %}
+    {% if g.owner is none %}for (index=0; index<_{{ M }}_states[owner].region_count; ++index) {
+        region = _{{ M }}_states[owner].regions[index];{% else %}for (region = 0; region < {{ g.regions }}; ++region) {{ '{' }}{% endif %}
+        _{{ M }}RegionStack *slot = &c->regions[region];
+        if (slot->region_mode == {{ MM }}_K_POST_CHILD_EXIT) continue;
+        if (slot->size == 0) {
+            {{ entry(g, M, MM) }}
+        } else {
+            int s = slot->frames[0].state;
+            {% if g.done %}{{ complete(g, M, MM, owner) }}{% else %}int tid = _{{ M }}_choose_candidate(m, c, s);
+            if (tid == -2) return 0;
+            if (tid < 0) {
+                if (_{{ M }}_run_leaf_during(m,c,s) < 0) return 0;
+            } else if (_{{ M }}_execute_transition(m,c,region,tid) < 0) return 0;{% endif %}
+        }
+        if (slot->size) slot->frames[0].mode = {{ MM }}_K_ACTIVE;
+    }
+    return _{{ M }}_flush_after(m,c,-1) == 0;
+}
+
+{{ cycle(g, M, MM) }}{% endmacro %}
+
+{% macro tree(g, M, MM) %}static int _{{ M }}_run_cycle(_{{ M }}Priv *m)
+{
+    _{{ M }}Ctx *c = &m->ctx;
+    int index;
+    {% if g.order %}static const unsigned short order[] = { {{- g.order | join(', ') -}} };
+    static const unsigned short last[] = { {{- g.last | join(', ') -}} };{% endif %}
+    c->main.frames[0].mode = {{ MM }}_K_ACTIVE;
+    for (index=0; index<{{ g.regions }}; ++index) {
+        int r = {{ 'order[index]' if g.order else 'index' }};
+        _{{ M }}RegionStack *slot = &c->regions[r];
+        if (slot->region_mode == {{ MM }}_K_POST_CHILD_EXIT) { {% if g.order %}index = last[index];{% endif %} continue; }
+        if (!slot->size) {
+            if (_{{ M }}_execute_initial(m,c,r,_{{ M }}_regions_info[r].initial[0]) < 0) return 0;
+        } else {
+            int s = slot->frames[slot->size-1].state;
+            if (_{{ M }}_is_stoppable(s)) {
+                {% if g.composite %}const _{{ M }}StateInfo *row = &_{{ M }}_states[s];
+                int i;
+                for (i=0; i<row->outgoing_count; ++i) {
+                    int tid = row->outgoing[i];
+                    int result = _{{ M }}_check_candidate(m,c,r,tid,{{ MM }}_K_V_NONE);
+                    if (result == {{ MM }}_K_B_FALSE) continue;
+                    if (result != {{ MM }}_K_B_TRUE) return 0;
+                    if (_{{ M }}_transitions[tid].to == -2) {
+                        int parent = slot->frames[slot->size-2].state, next;
+                        {% if g.trial %}_{{ M }}Ctx *probe = &m->arena[0].ctx;
+                        probe->vars = c->vars;
+                        if (_{{ M }}_run_action(m,probe,row->exit) < 0 ||
+                            _{{ M }}_run_action(m,probe,_{{ M }}_transitions[tid].effect) < 0) return 0;
+                        next = _{{ M }}_choose_candidate(m,probe,parent);{% else %}next = _{{ M }}_choose_candidate(m,c,parent);{% endif %}
+                        if (next == -2) return 0;
+                        if (next == -1) continue;
+                        if (_{{ M }}_execute_transition(m,c,r,tid) < 0) return 0;
+                        tid = next;
+                    }
+                    if (_{{ M }}_execute_transition(m,c,r,tid) < 0) return 0;
+                    break;
+                }
+                if (i==row->outgoing_count && _{{ M }}_run_leaf_during(m,c,s) < 0) return 0;{% else %}int tid = _{{ M }}_choose_candidate(m,c,s);
+                if (tid == -2) return 0;
+                if (tid < 0) {
+                    if (_{{ M }}_run_leaf_during(m,c,s) < 0) return 0;
+                } else if (_{{ M }}_execute_transition(m,c,r,tid) < 0) return 0;{% endif %}
+            }
+        }
+        {% if g.composite %}while (_{{ M }}_states[slot->frames[slot->size-1].state].kind == 1) {
+            int s = slot->frames[slot->size-1].state;
+            if (_{{ M }}_execute_initial(m,c,r,_{{ M }}_states[s].initial[0]) < 0) return 0;
+        }{% endif %}
+        slot->frames[slot->size-1].mode = {{ MM }}_K_ACTIVE;
+    }
+    m->started = 1;
+    return 1;
+}{% endmacro %}
+
+{% macro render(g, M, MM) %}{{ candidates(g, M, MM) }}{% if g.tree %}{{ tree(g, M, MM) }}{% else %}{{ flat(g, M, MM) }}{% endif %}{% endmacro %}

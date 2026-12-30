@@ -285,6 +285,168 @@ class TestRenderRender:
             _ensure_output_parent_dir(output_file)
             _ensure_output_parent_dir("bare-file.txt")
 
+    def test_renderer_uses_local_partials_without_exporting_them(self, tmp_path, sample_model):
+        for name in ("first", "second"):
+            template = tmp_path / name
+            parts = template / "components"
+            parts.mkdir(parents=True)
+            (template / "config.yaml").write_text("ignores: ['/components/']\n", encoding="utf-8")
+            (template / "main.txt.j2").write_text(
+                "{% include 'components/line.j2' %}", encoding="utf-8"
+            )
+            (parts / "line.j2").write_text(
+                "{% import 'components/names.j2' as names %}{{ names.title(model) }}", encoding="utf-8"
+            )
+            (parts / "names.j2").write_text(
+                "{% macro title(model) %}" + name + " {{ model.root_state.name }}{% endmacro %}",
+                encoding="utf-8",
+            )
+            output = tmp_path / (name + "_out")
+            StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
+            assert list(output.iterdir()) == [output / "main.txt"]
+            assert (output / "main.txt").read_text(encoding="utf-8") == name + " TrafficLight"
+
+    def test_component_directory_is_an_ordinary_output_without_ignores(self, tmp_path, sample_model):
+        template = tmp_path / "template"
+        folder = template / "components"
+        folder.mkdir(parents=True)
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (folder / "message.j2").write_text("{{ model.root_state.name }}", encoding="utf-8")
+        (folder / "asset.txt").write_bytes(b"static")
+        output = tmp_path / "out"
+        StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
+        assert (output / "components" / "message").read_text(encoding="utf-8") == "TrafficLight"
+        assert (output / "components" / "asset.txt").read_bytes() == b"static"
+
+    def test_old_template_can_emit_literal_paths_matching_repository_links(self, tmp_path, sample_model):
+        root = tmp_path / "templates"
+        template = root / "cpp"
+        template.mkdir(parents=True)
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (root / "c").mkdir()
+        (root / "c" / "machine.c.j2").write_text("unrelated", encoding="utf-8")
+        literal = "../c/machine.c.j2"
+        (template / "machine.c.j2").write_text(literal, encoding="utf-8")
+
+        output = tmp_path / "out"
+        StateMachineCodeRenderer(str(template)).render(sample_model, str(output))
+        assert (output / "machine.c").read_text(encoding="utf-8") == literal
+
+    @pytest.mark.parametrize("wrapper, core", [("cpp", "c"), ("cpp_poll", "c_poll")])
+    def test_pre_manifest_wrapper_uses_both_git_placeholders(self, tmp_path, sample_model, wrapper, core):
+        project = tmp_path / wrapper
+        sibling = tmp_path / core
+        for folder in (project, sibling):
+            folder.mkdir()
+            (folder / "config.yaml").write_text("{}\n", encoding="utf-8")
+            (folder / "template.json").write_text('{"name": "%s"}' % folder.name, encoding="utf-8")
+        for name in ("machine.cpp.j2", "machine.hpp.j2"):
+            (project / name).write_text("wrapper", encoding="utf-8")
+        for name in ("machine.c.j2", "machine.h.j2"):
+            (sibling / name).write_text(name + " {{ model.root_state.name }}", encoding="utf-8")
+            (project / name).write_bytes(("../" + core + "/" + name).encode("ascii"))
+
+        out = tmp_path / "output"
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        assert (out / "machine.c").read_text(encoding="utf-8") == "machine.c.j2 TrafficLight"
+        assert (out / "machine.h").read_text(encoding="utf-8") == "machine.h.j2 TrafficLight"
+
+        # Explicit link declarations take priority, including an empty map.
+        manifest = tmp_path / "pyfcstm-links.json"
+        manifest.write_text("{}", encoding="utf-8")
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        literal = "../" + core + "/machine.c.j2"
+        assert (out / "machine.c").read_text(encoding="utf-8") == literal
+
+        # A literal path beside a custom header is not a pair of Git links.
+        manifest.unlink()
+        (project / "machine.h.j2").write_text("custom", encoding="utf-8")
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        assert (out / "machine.c").read_text(encoding="utf-8") == literal
+        assert (out / "machine.h").read_text(encoding="utf-8") == "custom"
+
+        # A neighboring directory with matching filenames need not be a template.
+        (project / "machine.h.j2").write_bytes(("../" + core + "/machine.h.j2").encode("ascii"))
+        (sibling / "template.json").unlink()
+        StateMachineCodeRenderer(str(project)).render(sample_model, str(out))
+        assert (out / "machine.c").read_text(encoding="utf-8") == literal
+
+    @pytest.mark.parametrize("manifest", ["{", "[]", '{"board": []}'])
+    def test_malformed_checkout_manifest_names_the_file(self, tmp_path, manifest):
+        template = tmp_path / "board"
+        template.mkdir()
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "pyfcstm-links.json").write_text(manifest, encoding="utf-8")
+        with pytest.raises(ValueError, match="pyfcstm-links.json"):
+            StateMachineCodeRenderer(str(template))
+
+    @pytest.mark.skipif(os.name != "nt", reason="Windows checkout paths ignore case")
+    def test_case_insensitive_checkout_project_name(self, tmp_path, sample_model):
+        template = tmp_path / "board"
+        template.mkdir()
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "shared").mkdir()
+        (tmp_path / "shared" / "message.j2").write_text("{{ model.root_state.name }}", encoding="utf-8")
+        (template / "message.j2").write_text("../shared/message.j2", encoding="utf-8")
+        (tmp_path / "pyfcstm-links.json").write_text(
+            '{"board": {"message.j2": "shared"}}', encoding="utf-8"
+        )
+        output = tmp_path / "out"
+        StateMachineCodeRenderer(str(tmp_path / "BOARD")).render(sample_model, str(output))
+        assert (output / "message").read_text(encoding="utf-8") == "TrafficLight"
+
+    @pytest.mark.parametrize("link", ["components/shared/title.j2", "components/shared/"])
+    def test_checkout_component_edits_reach_reused_renderer(self, tmp_path, sample_model, link):
+        template = tmp_path / "board"
+        source = tmp_path / "common" / "components" / "shared" / "title.j2"
+        source.parent.mkdir(parents=True)
+        stub = template / link
+        stub.parent.mkdir(parents=True)
+        stub.write_bytes(os.path.relpath(tmp_path / "common" / link, stub.parent).encode() + b"\r\n")
+        (tmp_path / "pyfcstm-links.json").write_text(
+            '{"board": {"%s": "common"}}' % link, encoding="utf-8"
+        )
+        (template / "config.yaml").write_text(
+            "ignores: ['/components/', 'template.json']\n", encoding="utf-8"
+        )
+        (template / "template.json").write_text("{}", encoding="utf-8")
+        (template / "main.j2").write_text(
+            "{% include 'components/shared/title.j2' %}", encoding="utf-8"
+        )
+        source.write_text("first", encoding="utf-8")
+        renderer = StateMachineCodeRenderer(str(template))
+        output = tmp_path / "out"
+        renderer.render(sample_model, str(output))
+        assert list(output.iterdir()) == [output / "main"]
+        assert (output / "main").read_text(encoding="utf-8") == "first"
+
+        # Advance the timestamp explicitly even on coarse filesystems.
+        timestamp = source.stat().st_mtime
+        source.write_text("{% if %}", encoding="utf-8")
+        os.utime(str(source), (timestamp + 2, timestamp + 2))
+        with pytest.raises(jinja2.TemplateSyntaxError) as error:
+            renderer.render(sample_model, str(output))
+        assert error.value.name == "components/shared/title.j2"
+        source.write_text("{{ model.root_state.name }}", encoding="utf-8")
+        os.utime(str(source), (timestamp + 4, timestamp + 4))
+        renderer.render(sample_model, str(output))
+        assert (output / "main").read_text(encoding="utf-8") == "TrafficLight"
+
+    @pytest.mark.parametrize("path", ["components/missing.j2", "../outside.j2"])
+    def test_component_lookup_reports_missing_or_parent_path(self, tmp_path, sample_model, path):
+        template = tmp_path / "template"
+        template.mkdir()
+        (tmp_path / "outside.j2").write_text("other project", encoding="utf-8")
+        (template / "config.yaml").write_text("{}\n", encoding="utf-8")
+        (template / "main.j2").write_text("{% include '" + path + "' %}", encoding="utf-8")
+        with pytest.raises(jinja2.TemplateNotFound) as error:
+            StateMachineCodeRenderer(str(template)).render(sample_model, str(tmp_path / "out"))
+        assert error.value.name == path
+        assert not (tmp_path / "out" / "main").exists()
+
     def test_renderer_has_no_template_file_name_postprocessing(self):
         import ast
 

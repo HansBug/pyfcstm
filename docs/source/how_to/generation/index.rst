@@ -99,6 +99,62 @@ The ``--clear`` option deletes the previous contents of the output directory
 before rendering. Use it for repeatable examples and CI scratch directories.
 Do not use it on a directory that contains files you want to keep.
 
+.. _sec-generation-compact:
+
+Generate a smaller C instance for a board
+-----------------------------------------
+
+Start with the same ``simple_machine.fcstm``, a Python installation of pyfcstm
+and three unused directory names. Extract a private copy of the installed
+``c`` template and change only two values under ``globals``. Leave its helper
+imports in place. One call writes the source, matching header and both guides.
+
+.. testcode::
+
+   from pathlib import Path
+   import yaml
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.render import StateMachineCodeRenderer
+   from pyfcstm.template import extract_template
+
+   template = Path(extract_template("c", "board_templates"))
+   config = template / "config.yaml"
+   settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+   settings["globals"].update(compact_storage=True, embed_dsl_source=False)
+   config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+
+   source = Path("simple_machine.fcstm").read_text(encoding="utf-8")
+   model = load_state_machine_from_text(source)
+   StateMachineCodeRenderer(str(template)).render(model, "board_api")
+   header = Path("board_api/machine.h").read_text(encoding="utf-8")
+   print(next(line for line in header.splitlines()
+              if line.startswith("#define SIMPLEMACHINE_MACHINE_TRAIL_CAPACITY")))
+
+.. testoutput::
+
+   #define SIMPLEMACHINE_MACHINE_TRAIL_CAPACITY 0
+
+The fixed zero means this model needs no trail. A model that needs the full
+search keeps ordinary storage, with capacity defaults under ``#ifndef``.
+Turning off the model export separately makes ``SimpleMachineMachine_dsl_source()``
+return an empty string. Check that the CLI produces the same four files from
+the copy. The following POSIX commands produce no differences and exit with zero.
+
+.. code-block:: console
+
+   $ pyfcstm generate -i simple_machine.fcstm -t board_templates/c -o board_cli
+   $ diff -r board_api board_cli
+   $ echo $?
+   0
+
+If you still see the default text, check the template directory passed to
+``-t``. Using ``--template c`` selects the installed defaults. For an observer
+or a capacity override, set ``compact_storage`` back to ``false``. Regenerate
+into a fresh directory and rebuild the application and any wrapper from that
+same set of files. Measure ``sizeof`` and peak stack on the target before
+choosing the layout. See :ref:`sec-reference-template-storage` for the build
+flags and the limits of each setting.
+
 Read the generated README first
 -------------------------------
 
@@ -118,6 +174,7 @@ The generated top-level files are:
 
 .. list-table:: Generated file summary
    :header-rows: 1
+   :widths: 16 40 44
 
    * - Template
      - Files

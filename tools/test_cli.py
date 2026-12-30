@@ -120,6 +120,19 @@ class CLITester:
             print(f"  [OK] Generated {len(generated_files)} file(s)")
             self.test_results.append(('generate', True))
 
+    def test_builtin_native_template_generation(self):
+        """Exercise dynamic template imports in the standalone executable."""
+        with tempfile.TemporaryDirectory() as td:
+            model = Path(td) / 'light.fcstm'
+            model.write_text('state Light { [*] -> Off; state Off; }', encoding='utf-8')
+            for name in ('c', 'c_poll', 'cpp', 'cpp_poll'):
+                output = Path(td) / name
+                self.run_command(['generate', '--template', name, '-i', str(model), '-o', str(output)])
+                extensions = ('h', 'c', 'hpp', 'cpp') if name.startswith('cpp') else ('h', 'c')
+                for suffix in extensions:
+                    assert (output / ('machine.' + suffix)).stat().st_size, name
+                self.test_results.append(('builtin_' + name + '_template', True))
+
     def test_builtin_python_template_generation(self):
         """Test built-in python template generation and basic generated runtime behavior"""
         print("Testing built-in python template generation...")
@@ -461,6 +474,7 @@ print('builtin_python_template_ok')
             ('Version flag', self.test_version),
             ('Help flag', self.test_help),
             ('Built-in python template generation', self.test_builtin_python_template_generation),
+            ('Built-in native template generation', self.test_builtin_native_template_generation),
             ('Error handling', self.test_error_handling),
         ]
 

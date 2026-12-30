@@ -84,7 +84,50 @@ pyfcstm 当前打包五个内置模板：``python``、``c``、``c_poll``、``cpp
    README_zh.md
    machine.py
 
-The ``--clear`` 会在渲染前删除输出目录旧内容。它适合可重复示例和持续集成临时目录；不要对包含需保留文件的目录使用它。
+``--clear`` 会在渲染前删除输出目录旧内容。它适合可重复示例和持续集成临时目录；不要对包含需保留文件的目录使用它。
+
+.. _sec-generation-compact-zh:
+
+为开发板生成较小的 C 实例
+-------------------------
+
+沿用上面的 ``simple_machine.fcstm``\ ，准备好安装了 pyfcstm 的 Python 环境和三个尚未使用的目录名。先解压已安装的 ``c`` 模板，保留副本里已有的函数导入，只改 ``globals`` 下的两个值。一次调用会写出源码、配套头文件和两份指南。
+
+.. testcode::
+
+   from pathlib import Path
+   import yaml
+   from pyfcstm.model import load_state_machine_from_text
+   from pyfcstm.render import StateMachineCodeRenderer
+   from pyfcstm.template import extract_template
+
+   template = Path(extract_template("c", "board_templates"))
+   config = template / "config.yaml"
+   settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+   settings["globals"].update(compact_storage=True, embed_dsl_source=False)
+   config.write_text(yaml.safe_dump(settings, sort_keys=False), encoding="utf-8")
+
+   source = Path("simple_machine.fcstm").read_text(encoding="utf-8")
+   model = load_state_machine_from_text(source)
+   StateMachineCodeRenderer(str(template)).render(model, "board_api")
+   header = Path("board_api/machine.h").read_text(encoding="utf-8")
+   print(next(line for line in header.splitlines()
+              if line.startswith("#define SIMPLEMACHINE_MACHINE_TRAIL_CAPACITY")))
+
+.. testoutput::
+
+   #define SIMPLEMACHINE_MACHINE_TRAIL_CAPACITY 0
+
+固定的零值表示这个模型无需保存嵌套检查记录，采用了紧凑布局（compact storage）。需要完整搜索的模型会保留普通布局，头文件在 ``#ifndef`` 下提供容量默认值。单独关闭模型全文导出后，\ ``SimpleMachineMachine_dsl_source()`` 返回空字符串。再让命令行用同一份副本生成四个文件。下面的命令适用于带 ``diff`` 的终端，比较时没有差异输出，退出状态为零。
+
+.. code-block:: console
+
+   $ pyfcstm generate -i simple_machine.fcstm -t board_templates/c -o board_cli
+   $ diff -r board_api board_cli
+   $ echo $?
+   0
+
+若仍能读到全文，先检查 ``-t`` 指向的目录。\ ``--template c`` 使用安装包里的默认值。需要观察转换或调整容量时，把 ``compact_storage`` 改回 ``false``\ ，在新目录重新生成，用同一套文件重新编译应用和封装层。最终选型前要在目标平台测量 ``sizeof`` 和栈峰值。各项编译选项的限制见 :ref:`sec-reference-template-storage-zh`\ 。
 
 先读生成 README
 ---------------
@@ -97,6 +140,7 @@ The ``--clear`` 会在渲染前删除输出目录旧内容。它适合可重复�
 
 .. list-table:: 生成文件摘要
    :header-rows: 1
+   :widths: 16 40 44
 
    * - 模板
      - 文件

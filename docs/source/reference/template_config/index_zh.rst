@@ -625,6 +625,8 @@ Jinja 环境辅助对象
    * - ``clear-other-warning``
      - 其他文件类型走防御性警告路径。
 
+``ignores`` 决定哪些文件出现在输出目录里。Jinja 仍可通过 ``include`` 和 ``import`` 加载 UTF-8 文件，路径从模板根目录起算。例如，``ignores: ['/components/']`` 会排除组件的独立输出。没有这条规则时，同名目录按原规则输出。完整示例见 :ref:`sec-how-to-templates-zh`\ 。
+
 ``.git`` 输入忽略不会保护输出目录。如果 ``--clear`` 指向某个工作树，渲染器会按输出清理规则处理该目录。
 
 内置配置例子
@@ -635,6 +637,18 @@ Jinja 环境辅助对象
 * ``python`` 定义 Python 表达式和语句样式，以及生成钩子命名辅助。
 * ``c`` 和 ``c_poll`` 定义 C 作用域表达式渲染、C 运行时语句渲染、C 标识符过滤器和 C 运行时代码体辅助。
 * ``cpp`` 和 ``cpp_poll`` 复用 C 家族辅助层，同时增加包装层文件；它们的 ``ignores`` 还冗余列出 ``config.yaml``，这是无害的，因为渲染器已经跳过实际配置文件。
+
+内置模板在 ``globals`` 下使用布尔值（boolean）控制两项行为。以下是四套 C 系模板的配置片段，修改解压副本时保留文件里的其他条目。
+
+.. code-block:: yaml
+
+   globals:
+     compact_storage: false
+     embed_dsl_source: true
+
+Python 模板只用 ``embed_dsl_source``\ 。模板用 ``type: import`` 从 ``pyfcstm_templates`` 导入规划器。渲染器不会给其他模板添加这两个开关。把它们放在顶层会触发未知键错误。
+
+在 ``globals`` 下使用带引号的 ``"false"`` 或数字 ``1`` 时，``render()`` 会抛出 ``jinja2.TemplateRuntimeError``\ 。命令行会提示 ``compact_storage must be a YAML boolean`` 或 ``embed_dsl_source must be a YAML boolean``\ 。请改用不带引号的 ``true`` 或 ``false``\ ，在新目录重新生成。各目标的行为见 :ref:`sec-reference-template-storage-zh`\ ，完整操作见 :ref:`sec-generation-compact-zh`\ 。
 
 合法与非法例子
 --------------

@@ -43,6 +43,7 @@ import json
 import os
 import shutil
 import zipfile
+from pathlib import Path
 from typing import Dict, List
 
 __all__ = [
@@ -51,6 +52,93 @@ __all__ = [
     'get_template_info',
     'extract_template',
 ]
+
+
+def _source_links(directory):
+    """Map shared files and component directories to like-named paths in a sibling."""
+    root = Path(directory)
+    manifest = root.parent / 'pyfcstm-links.json'
+    project = os.path.normcase(root.name)
+    if not manifest.is_file():
+        # Before the manifest, the packager knew exactly two C++ wrapper pairs.
+        peer = {'cpp': 'c', 'cpp_poll': 'c_poll'}.get(project)
+        if not peer:
+            return {}
+        return {name: root.parent / peer / name for name in ('machine.c.j2', 'machine.h.j2')}
+    if not (root / 'template.json').is_file():
+        return {}
+    try:
+        projects = json.loads(manifest.read_text(encoding='utf-8'))
+    except json.JSONDecodeError as error:
+        # json.loads cannot identify the file that supplied malformed JSON.
+        raise ValueError('Invalid {}: {}'.format(manifest, error)) from error
+    if not isinstance(projects, dict):
+        raise ValueError('{} must map template names to links'.format(manifest))
+    entries = next((links for name, links in projects.items() if os.path.normcase(name) == project), {})
+    if not isinstance(entries, dict):
+        raise ValueError('{} must contain a link map for {}'.format(manifest, root.name))
+    links = {}
+    for name, peer in entries.items():
+        path = Path(name)
+        folder = name.endswith('/')
+        if (
+            path.anchor or '..' in path.parts
+            or (not folder and path.suffix != '.j2')
+            or (folder and (len(path.parts) < 2 or not all(p.isidentifier() for p in path.parts)))
+            or path.as_posix() + ('/' if folder else '') != name or not isinstance(peer, str)
+            or not peer.isidentifier() or os.path.normcase(peer) == project
+        ):
+            raise ValueError('Invalid template link {!r} to {!r}'.format(name, peer))
+        links[name] = root.parent / peer / path
+    return links
+
+
+def _checkout_stubs(directory, entries=None):
+    """Resolve Git text stubs, leaving symlinks and local copies untouched."""
+    root = Path(directory)
+    if entries is None:
+        entries = _source_links(root)
+    links = {}
+    for name, target in entries.items():
+        path = root / name
+        if path.is_symlink() or not path.is_file():
+            continue
+        stub = Path(os.path.relpath(target, path.parent)).as_posix().encode('utf-8')
+        if path.stat().st_size > len(stub) + 2:
+            continue
+        if path.read_bytes().rstrip(b'\r\n').replace(b'\\', b'/') == stub:
+            links[name] = target
+    if links and not (root.parent / 'pyfcstm-links.json').is_file():
+        # Only recognize the intact legacy pair. A single path can be literal text.
+        wrapper = ('template.json', 'machine.cpp.j2', 'machine.hpp.j2')
+        if links != entries or not all((root / name).is_file() for name in wrapper):
+            return {}
+        core = next(iter(links.values())).parent
+        if not (core / 'template.json').is_file() or not all(target.is_file() for target in links.values()):
+            return {}
+    return links
+
+
+def _checkout_links(directory):
+    """Expand a checked-out directory stub into its named Jinja components."""
+    links = {}
+    for name, target in _checkout_stubs(directory).items():
+        if name.endswith('/'):
+            for component in _library_members(target):
+                links[name + component.name] = component
+        else:
+            links[name] = target
+    return links
+
+
+def _library_members(folder):
+    """A shared directory contains only ordinary, sibling Jinja files."""
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError('Missing component directory {}'.format(folder))
+    for member in sorted(folder.iterdir()):
+        if member.is_symlink() or not member.is_file() or member.suffix != '.j2':
+            raise ValueError('Invalid shared component {}'.format(member))
+        yield member
 
 
 def _module_dir() -> str:
@@ -227,7 +315,18 @@ def extract_template(name: str, output_dir: str) -> str:
                     name=name,
                 )
             )
-        shutil.copytree(source_template_dir, template_dir)
+        links = _checkout_stubs(source_template_dir)
+
+        def copy_source(source, dest):
+            relative = Path(source).relative_to(source_template_dir).as_posix()
+            if relative + '/' in links:
+                os.mkdir(dest)
+                for component in _library_members(links[relative + '/']):
+                    shutil.copy2(component, dest)
+                return dest
+            return shutil.copy2(links.get(relative, source), dest)
+
+        shutil.copytree(source_template_dir, template_dir, copy_function=copy_source)
 
     if not os.path.isdir(template_dir):
         raise FileNotFoundError(

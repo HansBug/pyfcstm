@@ -76,10 +76,73 @@
      - 被渲染器读取，不复制到输出。
      - 生成器配置不进入生成用户文件。
    * - 被忽略路径
-     - 不渲染也不复制。
+     - 不单独生成文件，也不复制。
      - ``ignores: ['README.md']`` 会把维护者 README 留在输出之外。
 
 渲染器总会把 ``.git`` 加入输入模板忽略列表。这不会保护输出目录免受 ``--clear`` 影响；清理是输出侧操作。
+
+把公共片段拆成组件
+------------------
+
+下例将状态列表拆成一个组件，再用一个宏统一状态路径的格式。
+保留每个输出文件的入口。组件和入口一起放进模板工程。
+
+.. code-block:: text
+
+   my_template/
+   ├── config.yaml
+   ├── machine_summary.txt.j2
+   ├── static_note.txt
+   └── components/
+       ├── names.j2
+       └── states.txt.j2
+
+在 ``config.yaml`` 的 ``ignores`` 里加上 ``'/components/'``，保留已有规则。
+渲染器按入口路径生成文件，按原路径复制静态资源。组件可以被引用，但不会单独写到输出目录。
+
+.. code-block:: yaml
+
+   ignores:
+     - '/components/'
+
+以下三份文件使用 UTF-8。即使在嵌套的组件中，路径也从模板根目录起算，目录之间用 ``/`` 分隔。
+
+.. code-block:: jinja
+   :caption: machine_summary.txt.j2
+
+   Machine: {{ model.root_state.name }}
+   States:
+   {% include 'components/states.txt.j2' %}
+
+.. code-block:: jinja
+   :caption: components/states.txt.j2
+
+   {% import 'components/names.j2' as names -%}
+   {% for state in model.walk_states() -%}
+   - {{ names.path(state) }}
+   {% endfor -%}
+
+.. code-block:: jinja
+   :caption: components/names.j2
+
+   {% macro path(state) %}{{ state.path | join('.') }}{% endmacro %}
+
+沿用前面的生成命令，输出仍然只有 ``machine_summary.txt`` 和 ``static_note.txt``。
+``include`` 默认能读到调用处的 ``model``。复用的宏通过参数接收状态，不会缓存上一次渲染的模型。
+在入口定义多个组件都需要的变量，包含文件中的赋值不会传回入口。
+
+``components`` 是约定的目录名。已有模板不需要迁移，不写这条忽略规则时，同名目录里的
+``.j2`` 文件和静态文件仍按原规则输出。复制或发布模板时要带上组件目录。
+
+若模块在导入时读取当前模型，使用
+``{% import 'components/names.j2' as names with context %}``。
+像 ``path(state)`` 这样显式传参的宏可以直接导入。编辑已经引用的组件后，
+只要文件修改时间更新，下一次渲染就会读取新内容。修改 ``config.yaml``
+或新增输出入口后，请重新创建渲染器。
+
+实际工程可参考 ``templates/c/machine.c.j2``。它将原生模板共用的组件与本接口的事件处理组合起来。
+单独使用某个内置模板时，用 ``pyfcstm.template.extract_template`` 提取打包版本，
+其中已包含该工程所用的共享文件。
 
 添加表达式和语句样式
 --------------------

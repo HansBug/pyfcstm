@@ -1,0 +1,88 @@
+{# Unmatched rows only run during. An arrival, including a self-transition,
+   first runs enter. An unresolved transient hot start reports Delta. #}
+{% macro stay(v, during) -%}
+{% if during %}return ({{ v.P }}run_action(m, &m->ctx, {{ v.P }}states[m->ctx.main.frames[m->ctx.main.size-1].state].during) == 0);
+{%- else %}return 1;{% endif %}
+{%- endmacro %}
+
+{% macro arrive(v, enter, stay) -%}
+{% if enter %}if ({{ v.P }}run_action(m,&m->ctx,{{ v.P }}states[m->ctx.main.frames[m->ctx.main.size-1].state].enter) != 0) return 0;
+            {% endif %}{{ stay }}
+{%- endmacro %}
+
+{% macro sparse(v, first, table, choice, ends, triggers, event) %}
+static int {{ v.P }}run_cycle({{ v.T }}Priv *m)
+{
+    {{ v.M }} *machine = {{ v.P }}pub(m);
+    {{ v.M }}Vars *scope = &m->ctx.vars;
+    {{ v.T }}Frame *top = &m->ctx.main.frames[m->ctx.main.size-1];
+    int k;
+    (void)machine; (void)scope;
+    if (top->state == {{ v.ROOT_ID }}) {
+        m->started=1;
+        m->ctx.main.frames[0].mode = {{ v.MM }}_K_ACTIVE;
+        m->ctx.main.frames[1].mode = {{ v.MM }}_K_ACTIVE;
+        m->ctx.main.frames[1].plain_before_pending=0;
+        m->ctx.main.frames[1].state={{ first }};
+        m->ctx.main.size=2;
+        return 1;
+    }
+{% if ends %}    static const unsigned short ends[] = { {{- ends | join(', ') -}} };
+    {{ triggers }}
+    for (k=ends[top->state-1]; k<ends[top->state]; ++k) {
+        if ({{ v.P }}poll_once(m, &m->ctx, {{ event }})) break;
+    }
+    if (k==ends[top->state]) return 1;
+{% else %}    k = m->events.ids[0];
+    if (k<0) return 1;
+{% endif %}    {{ table }}
+    {{ choice }}
+    return 1;
+}
+{% endmacro %}
+
+{% macro indexed(v, first, cases, resume, hooks) %}
+static int {{ v.P }}{{ 'dispatch_live' if hooks else 'run_cycle' }}({{ v.T }}Priv *m)
+{
+    {{ v.M }} *machine = {{ v.P }}pub(m);
+    {{ v.M }}Vars *scope = &m->ctx.vars;
+    {{ v.T }}Frame *top = &m->ctx.main.frames[m->ctx.main.size - 1];
+    (void)machine; (void)scope;
+    switch (top->state) {
+    case 0:
+        m->started = 1;
+        m->ctx.main.frames[0].mode = {{ v.MM }}_K_ACTIVE;
+        m->ctx.main.frames[1].mode = {{ v.MM }}_K_ACTIVE;
+        m->ctx.main.frames[1].plain_before_pending = 0;
+        m->ctx.main.frames[1].state = {{ first }};
+        m->ctx.main.size = 2;
+        @ARRIVE@
+{% for sid, lines in cases.items() %}    case {{ sid }}: {
+        {{ lines | join('\n        ') }}
+    }
+{% endfor %}{% if resume %}    default: {
+        int k;
+        {{ resume.table }}
+{% if resume.contiguous %}        if (top->state < {{ resume.states[0] }} || top->state > {{ resume.states[-1] }}) return 0;
+        k = top->state - {{ resume.states[0] }};
+{% else %}        switch (top->state) {
+{% for sid in resume.states %}        case {{ sid }}: k = {{ loop.index0 }}; break;
+{% endfor %}        default: return 0;
+        }
+{% endif %}        (void)k;
+        {{ resume.choice }}
+        m->delta = 1; return 1;
+    }
+{% else %}    default: return 0;
+{% endif %}    }
+}
+{% if hooks %}
+static int {{ v.P }}run_cycle({{ v.T }}Priv *m)
+{
+    int result;
+    m->hooks_live=1;
+    result={{ v.P }}dispatch_live(m);
+    m->hooks_live=0;
+    return result;
+}
+{% endif %}{% endmacro %}

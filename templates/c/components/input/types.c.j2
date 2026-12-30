@@ -1,0 +1,30 @@
+/* Events of one cycle: a bitset once there are enough of them, else a short list of ids. */
+enum {
+    {{ MM }}_EVENT_COUNT_INTERNAL = {{ event_list | length }},
+    {{ MM }}_EVENTSET_SMALL_ARRAY_THRESHOLD_INTERNAL = 8,
+    {{ MM }}_EVENTSET_BITSET_LIMIT_INTERNAL = 256,
+    {{ MM }}_EVENTSET_WORD_BITS_INTERNAL = (int)(sizeof(unsigned long) * 8u),
+    {{ MM }}_EVENTSET_BITSET_WORDS_INTERNAL =
+        {{ [1, ((event_list | length) + 31) // 32] | max }}
+};
+
+typedef struct _{{ M }}EventSet {
+{% if plan.compact %}    unsigned long bitset[{{ plan.words }}];
+    int ids[1];
+{% elif plan.words>plan.base_words %}
+{{ plan.toggle }}
+    unsigned long bitset[{{ plan.words }}];
+    int ids[1];
+#else
+    unsigned long bitset[{{ MM }}_EVENTSET_BITSET_WORDS_INTERNAL];
+    int ids[{{ [1, event_list | length] | max }}];
+
+#endif
+{% else %}
+    unsigned long bitset[{{ MM }}_EVENTSET_BITSET_WORDS_INTERNAL];
+    int ids[{{ [1, event_list | length] | max }}];
+
+{% endif %}
+    size_t count;
+    int use_bitset;
+} _{{ M }}EventSet;

@@ -11,6 +11,7 @@ from test.testings.simulate_semantics import load_semantic_case
 
 @pytest.mark.unittest
 @pytest.mark.slow
+@pytest.mark.parametrize("compact", [False, True], ids=["ordinary", "compact"])
 @pytest.mark.parametrize(
     "case",
     # The shared generated-runtime subset, plus the region corpus once the
@@ -18,13 +19,14 @@ from test.testings.simulate_semantics import load_semantic_case
     iter_native_semantic_cases("cpp_poll"),
     ids=lambda case: case.id,
 )
-def test_generated_cpp_poll_alignment_semantic_fixture(case, tmp_path):
+def test_generated_cpp_poll_alignment_semantic_fixture(case, tmp_path, compact):
     """
     Align one shared semantic fixture through the generated C++ poll wrapper.
 
     :param case: Shared semantic fixture case to render, compile, execute, and
         compare.
     :type case: test.testings.simulate_semantics.SemanticCase
+    :param compact: Request compact storage before rendering the template.
     :param tmp_path: Temporary artifact directory provided by pytest.
     :type tmp_path: pathlib.Path
     :return: ``None``.
@@ -36,7 +38,7 @@ def test_generated_cpp_poll_alignment_semantic_fixture(case, tmp_path):
         >>> case.id
         'design_basic_simple_transition'
     """
-    run_cpp_alignment_case("cpp_poll", case, str(tmp_path))
+    run_cpp_alignment_case("cpp_poll", case, str(tmp_path), compact=compact)
 
 
 @pytest.mark.unittest

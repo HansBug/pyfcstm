@@ -43,6 +43,7 @@ _CODE_PATTERNS = (
     "native/**",
     "benchmarks/simulation/**",
     "pyfcstm/**",
+    "pyfcstm_templates/**",
     "test/**",
     "templates/**",
     "tools/**",
@@ -74,6 +75,7 @@ _JS_PATTERNS = (
 )
 _CLI_PATTERNS = (
     "pyfcstm/**",
+    "pyfcstm_templates/**",
     "templates/**",
     "tools/**",
     "requirements.txt",
@@ -542,6 +544,12 @@ def run_self_check() -> None:
         False,
         True,
         docs_resource_changed=True,
+    )
+    planners = detect_ci_routes(["pyfcstm_templates/native/plan.py"], "local")
+    _require_equal(
+        planners["path_classifications"][0]["groups"],
+        ["code", "cli-package"],
+        "packaged template planner",
     )
     _check_case(
         "autodoc Python source",

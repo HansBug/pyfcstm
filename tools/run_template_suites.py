@@ -45,6 +45,9 @@ from tools.template_suites import (  # noqa: E402
 _TEMPLATE_CORE_TARGETS = (
     "test/template/test_template.py",
     "test/template/test_template_structure.py",
+    "test/template/test_template_options.py",
+    "test/template/test_generated_transactions.py",
+    "test/template/test_ordered_dispatch.py",
     "test/template/test_c_family_helper_scope.py",
     "test/template/test_cpp_wrapper_harness_guard.py",
     "test/template/test_native_semantic_alignment_framework.py",
@@ -76,9 +79,10 @@ _REPRESENTATIVE_ALIGNMENT_FUNCTIONS = (
     "test_generated_cpp_poll_alignment_semantic_fixture",
 )
 _REPRESENTATIVE_ALIGNMENT_TARGETS = tuple(
-    "{function}[{case_id}]".format(function=function, case_id=case_id)
+    "{function}[{case_id}-{layout}]".format(function=function, case_id=case_id, layout=layout)
     for function in _REPRESENTATIVE_ALIGNMENT_FUNCTIONS
     for case_id in _REPRESENTATIVE_CASE_IDS
+    for layout in ("ordinary", "compact")
 )
 _NATIVE_TOOLCHAIN_TARGETS_BY_SUITE = {
     "c": ("test/template/c/test_native_toolchain_alignment.py",),
@@ -91,11 +95,13 @@ _SUITE_TARGETS = {
     "python": ("test/template/python",),
     "c": (
         "test/template/c/test_runtime.py",
+        "test/template/c/test_region_dispatch.py",
         "test/template/c/test_semantic_fixture_alignment.py",
         "test/template/c/test_variable_roles.py",
     ),
     "c_poll": (
         "test/template/c_poll/test_runtime.py",
+        "test/template/c_poll/test_ordered_probes.py",
         "test/template/c_poll/test_semantic_fixture_alignment.py",
         "test/template/c_poll/test_variable_roles.py",
     ),
@@ -633,6 +639,13 @@ def _run_self_check_cases() -> None:
                 raise TemplateSuiteRunnerError(
                     "pytest target path does not exist: {0}".format(path)
                 )
+    for target in (
+        "test/template/c/test_region_dispatch.py",
+        "test/template/c_poll/test_ordered_probes.py",
+    ):
+        suite = target.split("/")[2]
+        if target not in expand_template_suite_targets((suite,)):
+            raise TemplateSuiteRunnerError("missing dispatch tests: " + target)
     for case_id in _REPRESENTATIVE_CASE_IDS:
         case_path = os.path.join(
             repo_root,

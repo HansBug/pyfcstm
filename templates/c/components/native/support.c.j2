@@ -1,0 +1,170 @@
+{% import 'components/native/storage.j2' as storage %}
+{{ storage.private_state(M, MM, plan, polling) }}
+/* Error helpers used by the public API wrappers. */
+static PYFCSTM_GENERATED_UNUSED void _{{ M }}_format_error_text(char *buffer, size_t buffer_size, const char *fmt, ...)
+{
+    va_list ap;
+    if (buffer == NULL || buffer_size == 0u) {
+        return;
+    }
+    va_start(ap, fmt);
+    PYFCSTM_GENERATED_VSNPRINTF(buffer, buffer_size, fmt, ap);
+    buffer[buffer_size - 1u] = '\0';
+    va_end(ap);
+}
+
+static void _{{ M }}_set_error({{ M }} *machine, const char *fmt, ...)
+{
+    va_list ap;
+    _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return;
+    }
+    p = _{{ M }}_priv(machine);
+    va_start(ap, fmt);
+    PYFCSTM_GENERATED_VSNPRINTF(p->last_error, sizeof(p->last_error), fmt, ap);
+    p->last_error[sizeof(p->last_error) - 1u] = '\0';
+    va_end(ap);
+}
+
+static void _{{ M }}_clear_error({{ M }} *machine)
+{
+    if (machine != NULL) {
+        _{{ M }}_priv(machine)->last_error[0] = '\0';
+        _{{ M }}_priv(machine)->error_kind = 0;
+    }
+}
+
+/* Active-vars selection lets a hook read the variables of the cycle being executed. */
+static const {{ M }}Vars *_{{ M }}_active_vars_const(const {{ M }} *machine)
+{
+    const _{{ M }}Priv *p;
+    if (machine == NULL) {
+        return NULL;
+    }
+    p = _{{ M }}_priv_const(machine);
+    return p->active_vars != NULL ? p->active_vars : &p->ctx.vars;
+}
+
+/*
+ * Arithmetic helpers that keep generated code aligned with the simulator.
+ *
+ * The DSL follows Python arithmetic. Two operators therefore cannot use the
+ * native C spelling:
+ *
+ * - `%` is floored: the remainder takes the sign of the divisor, while C `%`
+ *   and `fmod` truncate and take the sign of the dividend.
+ * - integer `**` is exact, while `pow()` routes through `double` and loses the
+ *   low bits of any result wider than the 53-bit mantissa.
+ *
+ * Callers guarantee a non-zero divisor: the emitter writes a zero check ahead
+ * of every expression that contains `/` or `%`.
+ */
+static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 _{{ M }}_floormod_i64(
+    PYFCSTM_GENERATED_INT64 dividend,
+    PYFCSTM_GENERATED_INT64 divisor)
+{
+    PYFCSTM_GENERATED_INT64 remainder;
+    /* `INT64_MIN % -1` is undefined in C99 6.5.5p6 and traps on x86-64, while
+       every `x % -1` is exactly 0. Answering directly keeps the helper total
+       over the whole int64 range without a signed-overflow window. */
+    if (divisor == -1) {
+        return 0;
+    }
+    remainder = dividend % divisor;
+    if (remainder != 0 && ((remainder < 0) != (divisor < 0))) {
+        remainder += divisor;
+    }
+    return remainder;
+}
+
+static PYFCSTM_GENERATED_UNUSED double _{{ M }}_cbrt_f64(
+    double value)
+{
+    double root;
+    double nearest;
+    /* Zero, NaN and infinities are their own cube roots. */
+    if (value == 0.0 || value != value || value - value != 0.0) {
+        return value;
+    }
+    /* The simulator's algorithm, step for step: libm cbrt is not correctly
+       rounded everywhere, so refine pow() by one Newton step and return the
+       exact root of a perfect cube. */
+    root = copysign(pow(fabs(value), 1.0 / 3.0), value);
+    root -= (root * root * root - value) / (3.0 * root * root);
+    nearest = floor(root + 0.5);
+    if (nearest * nearest * nearest == value) {
+        return nearest;
+    }
+    return root;
+}
+
+static PYFCSTM_GENERATED_UNUSED double _{{ M }}_floormod_f64(
+    double dividend,
+    double divisor)
+{
+    double remainder = fmod(dividend, divisor);
+    if (remainder != 0.0) {
+        if ((remainder < 0.0) != (divisor < 0.0)) {
+            remainder += divisor;
+        }
+        return remainder;
+    }
+    /* CPython's float_rem gives a zero remainder the sign of the divisor, so
+       `-4.0 % 2.0` is `0.0` and `4.0 % -2.0` is `-0.0`; plain fmod keeps the
+       sign of the dividend. */
+    return copysign(0.0, divisor);
+}
+
+/*
+ * Exact integer power. `exponent` is non-negative by construction: the emitter
+ * routes here only when the exponent is a non-negative integer literal, and
+ * otherwise renders the float `pow()` form. Products accumulate in unsigned
+ * arithmetic so that a wrap is an implementation-defined conversion instead of
+ * signed-overflow undefined behaviour.
+ */
+static PYFCSTM_GENERATED_UNUSED PYFCSTM_GENERATED_INT64 _{{ M }}_ipow_i64(
+    PYFCSTM_GENERATED_INT64 base,
+    PYFCSTM_GENERATED_INT64 exponent)
+{
+    PYFCSTM_GENERATED_UINT64 accumulator = 1u;
+    PYFCSTM_GENERATED_UINT64 factor = (PYFCSTM_GENERATED_UINT64) base;
+    PYFCSTM_GENERATED_UINT64 remaining = (PYFCSTM_GENERATED_UINT64) exponent;
+    while (remaining != 0u) {
+        if ((remaining & 1u) != 0u) {
+            accumulator *= factor;
+        }
+        factor *= factor;
+        remaining >>= 1;
+    }
+    return (PYFCSTM_GENERATED_INT64) accumulator;
+}
+
+/* Reset persistent variables to the DSL `def ... = ...;` defaults. */
+static int _{{ M }}_reset_vars(
+    {{ M }} *machine,
+    {{ M }}Vars *scope,
+    const {{ M }}InitOptions *options)
+{
+    (void)options;
+{{ plan.reset }}
+}
+
+static int _{{ M }}_reset_parameters(
+    {{ M }} *machine,
+    {{ M }}Parameters *scope,
+    const {{ M }}InitOptions *options)
+{
+    (void)options;
+{{ plan.reset_parameters }}
+}
+
+static int _{{ M }}_state_id_is_valid(int state_id)
+{
+    return state_id >= 0 && state_id < {{ MM }}_STATE_COUNT;
+}
+
+static int _{{ M }}_event_id_is_valid(int event_id)
+{
+    return event_id >= 0 && event_id < {{ MM }}_EVENT_COUNT;
+}

@@ -1,0 +1,144 @@
+{% raw %}    # -- searching for a stable position ---------------------------------------------
+
+    def _validation_search_reaches_stable(
+        self, stack, vars_, d_events, trail=(), outer=_UNSET
+    ):
+        saved = self._ledger
+        try:
+            return self._search_stable_continuation(
+                stack, vars_, d_events, trail=trail, outer=outer
+            )
+        finally:
+            self._ledger = saved
+
+    def _search_stable_continuation(
+        self, stack, vars_, d_events, trail=(), outer=_UNSET
+    ):
+        if outer is _UNSET:
+            outer = self._current_outer()
+        original_ledger = self._ledger
+        worklist = [
+            (
+                _clone_stack(stack),
+                dict(vars_),
+                False,
+                trail,
+                self._copy_ledger(original_ledger),
+            )
+        ]
+        loop_error = None
+        seen_signatures = set()
+        steps_taken = 0
+        while worklist:
+            current_stack, current_vars, current_ended, trail, current_ledger = (
+                worklist.pop()
+            )
+            if current_ended:
+                stack.clear()
+                vars_.clear()
+                vars_.update(current_vars)
+                return True
+            self._check_structural_limit(current_stack)
+            signature = _create_execution_signature(current_stack, current_vars)
+            if signature in trail:
+                loop_error = _SimulationRuntimeLivelockError(
+                    trail[trail.index(signature) :] + (signature,)
+                )
+                continue
+            if signature in seen_signatures:
+                continue
+            seen_signatures.add(signature)
+            next_trail = trail + (signature,)
+            self._check_step_limit(steps_taken)
+            steps_taken += 1
+            frame = current_stack[-1]
+            state = frame.state
+            if _IS_REGION[state]:
+                # Only a finished region can be on top of a searched stack: its
+                # initial transition already ran before the search started.
+                self._ledger = self._copy_ledger(current_ledger)
+                try:
+                    viable = self._continuation_viable(
+                        current_stack, current_vars, d_events, outer
+                    )
+                except _SimulationRuntimeLivelockError as error:
+                    # _SimulationRuntimeLivelockError: the owner's continuation
+                    # leads back to the same position. That kills this path
+                    # only; other worklist items may still succeed.
+                    loop_error = error
+                    continue
+                if viable:
+                    stack[:] = current_stack
+                    vars_.clear()
+                    vars_.update(current_vars)
+                    return True
+                continue
+            if frame.branches is not None and frame.mode == _INIT_WAIT:
+                next_stack = _clone_stack(current_stack)
+                next_vars = dict(current_vars)
+                self._ledger = self._copy_ledger(current_ledger)
+                try:
+                    initialized = self._init_group(
+                        next_stack,
+                        next_vars,
+                        d_events,
+                        is_validation_mode=True,
+                        outer=outer,
+                    )
+                except _SimulationRuntimeLivelockError as error:
+                    # _SimulationRuntimeLivelockError: a region's own initial
+                    # candidates loop without a stable exit. That only kills
+                    # this path; other items of the worklist may still succeed.
+                    loop_error = error
+                    continue
+                if initialized:
+                    worklist.append(
+                        (next_stack, next_vars, False, next_trail, self._ledger)
+                    )
+                continue
+            if frame.branches is not None and frame.mode in (_ACTIVE, _AFTER_ENTRY):
+                # Every working region rests on a stable leaf.
+                stack[:] = current_stack
+                vars_.clear()
+                vars_.update(current_vars)
+                return True
+            if _IS_LEAF[state] and frame.mode == _AFTER_ENTRY:
+                next_stack = _clone_stack(current_stack)
+                next_vars = dict(current_vars)
+                self._ledger = self._copy_ledger(current_ledger)
+                next_stack[-1].mode = _ACTIVE
+                if _IS_STOPPABLE[state]:
+                    stack[:] = next_stack
+                    vars_.clear()
+                    vars_.update(next_vars)
+                    return True
+                worklist.append(
+                    (next_stack, next_vars, False, next_trail, self._ledger)
+                )
+                continue
+            if frame.mode == _INIT_WAIT and not _IS_LEAF[state]:
+                for transition in self._ENABLED_INIT[state](
+                    self, current_vars, d_events
+                ):
+                    next_stack = _clone_stack(current_stack)
+                    next_vars = dict(current_vars)
+                    self._ledger = self._copy_ledger(current_ledger)
+                    self._TAKE[transition](self, next_stack, next_vars, True)
+                    worklist.append(
+                        (next_stack, next_vars, False, next_trail, self._ledger)
+                    )
+                continue
+            # A pseudo leaf (a stoppable leaf entry returned above) routes on,
+            # and every other frame in the search is a parent whose child exited.
+            for transition in self._ENABLED_OUT[state](self, current_vars, d_events):
+                next_stack = _clone_stack(current_stack)
+                next_vars = dict(current_vars)
+                self._ledger = self._copy_ledger(current_ledger)
+                next_ended = self._TAKE[transition](self, next_stack, next_vars, True)
+                worklist.append(
+                    (next_stack, next_vars, next_ended, next_trail, self._ledger)
+                )
+        if loop_error is not None:
+            raise loop_error
+        return False
+{% endraw %}

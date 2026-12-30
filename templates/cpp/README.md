@@ -10,6 +10,8 @@ This guide is for changing the `cpp` template. Downstream integration belongs in
 | `machine.c.j2` | File-level symlink to `../c/machine.c.j2` | `machine.c` |
 | `machine.hpp.j2` | C++ wrapper header | `machine.hpp` |
 | `machine.cpp.j2` | C++ wrapper implementation | `machine.cpp` |
+| `components/native/`, `components/input/` | Shared C implementation from `c` and event handling from `c` | Included by the C entries |
+| `components/wrapper/` | Shared C++98 forwarding code maintained under `cpp/` | Included by both C++ entries |
 | `README.md.j2` | English generated-output guide | `README.md` |
 | `README_zh.md.j2` | Chinese generated-output guide | `README_zh.md` |
 | `config.yaml` | Independent renderer config with explicit C-family helper imports | Not copied |
@@ -20,11 +22,11 @@ Generation-time helpers run inside pyfcstm; generated programs must remain self-
 
 | Change | Edit and synchronize |
 | --- | --- |
-| Generated guide | Both README Jinja files, rendered examples and executable documentation tests |
+| Generated guide | Both README entries, `components/docs/`, rendered examples and executable documentation tests |
 | Role API or lifecycle behavior | Runtime source, generated guide/API tables, role tests and semantic alignment |
 | Expression/getter emission | `../../pyfcstm/render/c_runtime.py`, explicit imports in `config.yaml`, C and poll runtimes, both wrappers |
 | Input/parameter identifiers | `readonly_value_identifier`; declarations, getters, providers, README examples and ABI tests |
-| Execution kernel, configuration type or capacity macros | `../../pyfcstm/render/c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py`, both C templates' `machine.h.j2` / `machine.c.j2`, both wrappers, the generated guides, `test/render/test_c_kernel.py`, `test/render/test_c_configuration.py` and the region/alignment tests |
+| Execution kernel, configuration type or capacity macros | `../../pyfcstm_templates/`, `c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py`, both C templates' `machine.h.j2` / `machine.c.j2`, both wrappers, the generated guides, `test/render/test_c_kernel.py`, `test/render/test_c_configuration.py` and the region/alignment tests |
 | Shared C core | Edit `../c/machine.c.j2` / `machine.h.j2`; these files are symlinked here. Test both the core and wrapper suites |
 
 ## Runtime contracts
@@ -48,7 +50,7 @@ The wrapper remains C++98-compatible, exception-free, RTTI-free and free of STL 
 
 ## Shared kernel
 
-The execution core comes from the symlinked C core template and is generated per model by `../../pyfcstm/render/c_kernel.py`, `c_kernel_engine.py` and `c_configuration.py`; see the `c` maintainer guide for its invariants. The wrapper adds these obligations:
+The symlinks reuse the matching C templates. Register `pyfcstm_templates.native.NativePlan` in `config.yaml` as in the C template, keeping `compact_storage: false` and `embed_dsl_source: true`. A compact request can still fall back. Keep headers and sources together and rebuild the C core, wrapper and every consumer. See the `c` maintainer guide for shared invariants.
 
 - Every public C function the wrapper forwards to must keep its signature. A new C function that guides document needs a wrapper method in `machine.hpp.j2` / `machine.cpp.j2` and a row in both generated guides.
 - The configuration queries are static wrapper methods; `operator==` and `operator!=` live in the wrapper namespace, so a user reaches them only after a using-directive.

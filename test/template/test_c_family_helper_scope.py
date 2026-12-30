@@ -117,3 +117,39 @@ def test_c_family_helpers_are_template_scoped():
                 "type": "import",
                 "from": "pyfcstm.utils.is_c_public_identifier_reserved",
             }
+
+
+@pytest.mark.unittest
+def test_legacy_c_naming_filter_is_local_to_the_declaring_template(tmp_path):
+    """Old C templates used a built-in filter in the naming macro itself."""
+    from pyfcstm.model import load_state_machine_from_text
+
+    project = tmp_path / "legacy"
+    project.mkdir()
+    (project / "config.yaml").write_text(
+        """\
+expr_styles:
+  c_scope_expr:
+    base_lang: c
+    Name: "scope->{{ node.name | to_c_identifier }}"
+globals:
+  machine_class_name:
+    type: template
+    params: [model]
+    template: "{{ model.root_state.name | to_c_identifier }}Machine"
+""",
+        encoding="utf-8",
+    )
+    (project / "name.j2").write_text(
+        "{{ machine_class_name(model) }} {{ to_c_identifier('engine') }}",
+        encoding="utf-8",
+    )
+    target = tmp_path / "out"
+    model = load_state_machine_from_text("state Clock { [*] -> On; state On; }")
+    StateMachineCodeRenderer(str(project)).render(model, str(target))
+    assert (target / "name").read_text(encoding="utf-8") == "ClockMachine engine"
+
+    (project / "config.yaml").write_text("{}\n", encoding="utf-8")
+    env = StateMachineCodeRenderer(str(project)).env
+    assert "to_c_identifier" not in env.filters
+    assert "to_c_identifier" not in env.globals

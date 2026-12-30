@@ -11,7 +11,6 @@ from pyfcstm.render.c_kernel_engine import ENGINE_CODE, _engine_types
 from pyfcstm.render.c_runtime import _quote_c_string
 from pyfcstm.utils import to_c_identifier
 
-from ..analysis.classify import enabled
 from ..analysis.layout import Layout
 from .catalog import Catalog, UnmappedColumn, use_columns
 from .columns.arrays import (
@@ -95,13 +94,10 @@ class NativePlan:
             else ""
         )
         self.preflight = requirements.preflight
-        self.toggle = machine_layout.fill(
-            enabled()
-            + (" && !defined(PYFCSTM_EXPRESSION_ERROR)" if self.preflight else "")
+        self.toggle = sections.probes.permitted(machine_layout.values, self.preflight)
+        self.cache_condition = sections.probes.permitted(
+            machine_layout.values, self.preflight, inverse=True
         )
-        # Only the checked engine needs a cache for unique event queries.
-        # Use the very same condition for the definition and the call site.
-        self.cache_condition = "#if !(" + self.toggle[len("#if ") :] + ")"
         self.events = self.selection.events
         self.indexed = self.selection.implementation == "indexed rows"
         self.once = requirements.unique_polls

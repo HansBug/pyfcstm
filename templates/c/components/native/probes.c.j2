@@ -1,3 +1,11 @@
+{# The checked engine, its cache and all callers must agree on this condition. #}
+{% macro permitted(v, preflight=false, inverse=false) -%}
+#if {% if inverse %}!({% endif -%}
+!defined(PYFCSTM_OBSERVE_TRANSITION) && {{ v.MM }}_ARENA_CAPACITY >= {{ v.ARENA_CAP }} && {{ v.MM }}_TRAIL_CAPACITY >= {{ v.TRAIL_CAP }}
+{%- if preflight %} && !defined(PYFCSTM_EXPRESSION_ERROR){% endif -%}
+{% if inverse %}){% endif -%}
+{% endmacro %}
+
 {# The reference kernel owns the search. These are its named insertion points. #}
 {% macro no_aspects(v) %}static int {{ v.P }}run_leaf_during({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int state)
 {
@@ -11,7 +19,7 @@ static int {{ v.P }}flush_after({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int prefix_sc
 }{% endmacro %}
 
 {% macro direct(v) %}    /* The entered leaf ends the pass. Any error still aborts the transaction. */
-#if !defined(PYFCSTM_OBSERVE_TRANSITION) && {{ v.MM }}_ARENA_CAPACITY >= {{ v.ARENA_CAP }} && {{ v.MM }}_TRAIL_CAPACITY >= {{ v.TRAIL_CAP }}
+{{ permitted(v) }}
     if (m->trail_size == 0 && t->to >= 0 && {{ v.P }}is_stoppable(t->to)) {
         return {{ v.MM }}_K_B_TRUE;
     }
@@ -33,7 +41,7 @@ static int {{ v.P }}flush_after({{ v.T }}Priv *m, {{ v.T }}Ctx *c, int prefix_sc
 {% endmacro %}
 
 {% macro trial(v) %}
-#if !defined(PYFCSTM_OBSERVE_TRANSITION) && {{ v.MM }}_ARENA_CAPACITY >= {{ v.ARENA_CAP }} && {{ v.MM }}_TRAIL_CAPACITY >= {{ v.TRAIL_CAP }}
+{{ permitted(v) }}
 {{ candidates(v) }}static int {{ v.P }}try_branch({{ v.T }}Priv *m, int tid)
 {
     int root, answer = {{ v.MM }}_K_B_FALSE;
@@ -98,7 +106,7 @@ done:
 {% endmacro %}
 
 {% macro leaf(v, simple) %}
-#if !defined(PYFCSTM_OBSERVE_TRANSITION) && {{ v.MM }}_ARENA_CAPACITY >= {{ v.ARENA_CAP }} && {{ v.MM }}_TRAIL_CAPACITY >= {{ v.TRAIL_CAP }}
+{{ permitted(v) }}
     if (m->started && m->ctx.main.size > 0) {
         int s = m->ctx.main.frames[m->ctx.main.size - 1].state;
         if ({{ v.P }}is_stoppable(s)) {

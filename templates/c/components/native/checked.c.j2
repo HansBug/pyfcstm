@@ -1,5 +1,3 @@
-{% macro permitted(v) %}#if !defined(PYFCSTM_OBSERVE_TRANSITION) && {{ v.MM }}_ARENA_CAPACITY >= {{ v.ARENA_CAP }} && {{ v.MM }}_TRAIL_CAPACITY >= {{ v.TRAIL_CAP }}{% endmacro %}
-
 {% macro owner(v, ancestors) %}c->main.size = {{ ancestors|length }};
 {% for sid in ancestors %}    c->main.frames[{{ loop.index0 }}].state = {{ sid }};
     c->main.frames[{{ loop.index0 }}].mode = {{ v.MM }}_K_ACTIVE;
@@ -40,7 +38,9 @@
 
 {% macro eligible(v) %}m->started && m->ctx.main.size > 0 && {{ v.P }}is_stoppable(m->ctx.main.frames[m->ctx.main.size - 1].state){% endmacro %}
 
-{% macro steady(v) %}{{ permitted(v) }}
+{% macro steady(v) -%}
+{% from 'components/native/probes.c.j2' import permitted -%}
+{{ permitted(v) }}
     if ({{ eligible(v) }}) {
         int outcome = {{ v.P }}one_pass(m, 0);
         return outcome == {{ v.MM }}_K_O_STABLE || outcome == {{ v.MM }}_K_O_ENDED;
@@ -49,6 +49,7 @@
 {% endmacro %}
 
 {% macro guarded(v, group, fallible, aspects, hooks) -%}
+{% from 'components/native/probes.c.j2' import permitted -%}
 {% set test = '1' if group else eligible(v) -%}
 {% set fn = v.P ~ ('flat_group(m)' if group else 'stable_step(m, m->ctx.main.frames[m->ctx.main.size - 1].state)') -%}
 {{ permitted(v) }}
@@ -67,7 +68,8 @@
 {% endmacro %}
 
 {% macro helpers(v, function, trial_needed) -%}
-{% if trial_needed %}{% from 'components/native/probes.c.j2' import trial %}{{ trial(v) }}{% endif %}{{ permitted(v) }}
+{% from 'components/native/probes.c.j2' import trial, permitted -%}
+{% if trial_needed %}{{ trial(v) }}{% endif %}{{ permitted(v) }}
 {{ function }}
 #endif
 {% endmacro %}

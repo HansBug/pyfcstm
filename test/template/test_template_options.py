@@ -410,3 +410,30 @@ def test_extracted_project_uses_its_own_components_across_models(tmp_path, targe
         text = (output / output_file).read_text(encoding="utf-8")
         assert text.count(prefix + " local " + name + "\n") == 1
         assert name + "Machine" in text
+
+
+@pytest.mark.unittest
+def test_poll_cache_and_cycle_use_the_same_project_condition(tmp_path):
+    """An edited guard must select the cache definition and its call together."""
+    template = Path(extract_template("c_poll", str(tmp_path / "templates")))
+    probes = template / "components" / "native" / "probes.c.j2"
+    probes.write_text(
+        probes.read_text(encoding="utf-8").replace(
+            "PYFCSTM_OBSERVE_TRANSITION", "LOCAL_OBSERVER"
+        ),
+        encoding="utf-8",
+    )
+    source = "state Panel { [*] -> On; state On;" + "".join(
+        "event Key%d; On -> On : /Key%d;" % (i, i) for i in range(16)
+    ) + "}"
+    output = tmp_path / "out"
+    StateMachineCodeRenderer(str(template)).render(
+        load_state_machine_from_text(source), str(output)
+    )
+    text = (output / "machine.c").read_text(encoding="utf-8")
+    assert "#if !defined(LOCAL_OBSERVER) && PANEL_MACHINE_ARENA_CAPACITY" in text
+    assert text.count("#if !(!defined(LOCAL_OBSERVER) && PANEL_MACHINE_ARENA_CAPACITY") == 2
+    build_consumer(
+        output, '#include "machine.h"\nint main(void) { return 0; }\n',
+        definitions=("LOCAL_OBSERVER",),
+    )

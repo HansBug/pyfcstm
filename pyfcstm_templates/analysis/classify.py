@@ -141,10 +141,6 @@ def rows(machine_layout):
     return stable
 
 
-def enabled():
-    return "#if !defined(PYFCSTM_OBSERVE_TRANSITION) && @MM@_ARENA_CAPACITY >= @ARENA_CAP@ && @MM@_TRAIL_CAPACITY >= @TRAIL_CAP@"
-
-
 def all_integer(machine_layout, allow_callbacks=False):
     def valid(node, condition):
         if isinstance(node, (Integer, Variable)):

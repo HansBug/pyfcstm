@@ -72,7 +72,7 @@ import jinja2
 import pathspec
 import yaml
 
-from .env import create_env
+from .env import _bind_legacy_filters, create_env
 from .expr import (
     create_expr_render_template,
     fn_expr_render,
@@ -319,6 +319,7 @@ class StateMachineCodeRenderer:
         with open(self.config_file, "r") as f:
             config_info = yaml.safe_load(f)
         config_info = self._validate_config_info(config_info)
+        _bind_legacy_filters(self.env, config_info)
 
         expr_styles = config_info.pop("expr_styles", None) or {}
         expr_styles["default"] = expr_styles.get("default") or {"base_lang": "dsl"}

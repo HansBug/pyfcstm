@@ -94,6 +94,22 @@ def _default_var_types_from_env(env: jinja2.Environment):
     return env.globals.get('_stmt_default_var_types')
 
 
+def _bind_legacy_filters(env, config):
+    """Restore the implicit naming helper used by early C and polling projects."""
+    # These projects compile the naming macro before registering their filters.
+    # Match the declaration, independent of the directory name or YAML formatting.
+    naming = (config.get('globals') or {}).get('machine_class_name')
+    if 'c_scope_expr' in (config.get('expr_styles') or {}) and naming == {
+        'type': 'template',
+        'params': ['model'],
+        'template': '{{ model.root_state.name | to_c_identifier }}Machine',
+    }:
+        from ..utils import to_c_identifier
+
+        env.filters.setdefault('to_c_identifier', to_c_identifier)
+        env.globals.setdefault('to_c_identifier', to_c_identifier)
+
+
 def create_env() -> jinja2.Environment:
     """
     Create and configure a Jinja2 environment for template rendering.

@@ -10,6 +10,8 @@
 | `machine.c.j2` | 指向 `../c_poll/machine.c.j2` 的文件级符号链接 | `machine.c` |
 | `machine.hpp.j2` | C++ poll-wrapper header | `machine.hpp` |
 | `machine.cpp.j2` | C++ poll-wrapper implementation | `machine.cpp` |
+| `components/native/`、`components/input/` | 复用 `c` 的公共实现和 `c_poll` 的事件接口 | 由 C 入口引用 |
+| `components/wrapper/` | 在 `cpp/` 维护的共用 C++98 转发代码 | 由两个 C++ 入口引用 |
 | `README.md.j2` | 英文生成物使用说明 | `README.md` |
 | `README_zh.md.j2` | 中文生成物使用说明 | `README_zh.md` |
 | `config.yaml` | 独立渲染配置，显式导入 C 系列辅助函数 | 不复制 |
@@ -20,7 +22,7 @@
 
 | 改动 | 修改与同步位置 |
 | --- | --- |
-| 生成指南 | 两份 README Jinja 模板、实际渲染示例和可执行文档测试 |
+| 生成指南 | 两份 README 入口、`components/docs/`、实际渲染示例和可执行文档测试 |
 | 角色接口或生命周期行为 | 运行时源码、生成指南/API 表、角色测试和语义对齐 |
 | 表达式/getter 生成 | `../../pyfcstm/render/c_runtime.py`、`config.yaml` 显式导入、C 与轮询内核及两套 C++ 封装 |
 | input/param 标识符 | `readonly_value_identifier`；同步声明、getter、输入提供器、README 示例和 ABI 测试 |

@@ -10,6 +10,8 @@ This guide is for changing the `cpp_poll` template. Downstream integration belon
 | `machine.c.j2` | File-level symlink to `../c_poll/machine.c.j2` | `machine.c` |
 | `machine.hpp.j2` | C++ poll-wrapper header | `machine.hpp` |
 | `machine.cpp.j2` | C++ poll-wrapper implementation | `machine.cpp` |
+| `components/native/`, `components/input/` | Shared C implementation from `c` and event handling from `c_poll` | Included by the C entries |
+| `components/wrapper/` | Shared C++98 forwarding code maintained under `cpp/` | Included by both C++ entries |
 | `README.md.j2` | English generated-output guide | `README.md` |
 | `README_zh.md.j2` | Chinese generated-output guide | `README_zh.md` |
 | `config.yaml` | Independent renderer config with explicit C-family helper imports | Not copied |
@@ -20,7 +22,7 @@ Generation-time helpers run inside pyfcstm; generated programs must remain self-
 
 | Change | Edit and synchronize |
 | --- | --- |
-| Generated guide | Both README Jinja files, rendered examples and executable documentation tests |
+| Generated guide | Both README entries, `components/docs/`, rendered examples and executable documentation tests |
 | Role API or lifecycle behavior | Runtime source, generated guide/API tables, role tests and semantic alignment |
 | Expression/getter emission | `../../pyfcstm/render/c_runtime.py`, explicit imports in `config.yaml`, C and poll runtimes, both wrappers |
 | Input/parameter identifiers | `readonly_value_identifier`; declarations, getters, providers, README examples and ABI tests |

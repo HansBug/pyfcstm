@@ -85,16 +85,18 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 每个输出文件保留一个入口，例如 `machine.c.j2`。将可复用的宏和实现片段按职责放到同一个模板的 `components/`，在 `config.yaml` 的 `ignores` 里加 `'/components/'`。这条规则只控制哪些文件进入输出，组件仍随模板打包。老模板可以保留原来的目录和规则。
 
-- 用相对模板根目录的路径引用 UTF-8 组件，例如 `{% include 'components/model.c.j2' %}`。入口准备多个组件共用的变量。组件内部的赋值只在本组件可见。
-- 需要显式参数或多次调用时，用 `{% import 'components/storage.j2' as storage %}` 导入宏，再调用 `storage.capacities(model, plan, polling)`。避免把当前模型保存在导入模块的顶层。
-- 四套原生模板共用 `c/components/`。新增共享文件时同步仓库链接及 `templates/pyfcstm-links.json` 中登记的同级模板名，运行 `make template_packaging_check`。每份压缩包都应带有实际文件，解压后可以独立生成。
+- 用相对模板根目录的路径引用 UTF-8 组件，例如 `{% include 'components/native/model.c.j2' %}`。入口准备多个组件共用的变量。组件内部的赋值只在本组件可见。
+- 需要显式参数或多次调用时，用 `{% import 'components/native/storage.j2' as storage %}` 导入宏，再调用 `storage.capacities(model, plan, polling)`。避免把当前模型保存在导入模块的顶层。
+- 只有绑定当前模型的导入需要 `with context`，例如 `{% from 'components/native/plan.j2' import plan with context %}`。更改已引用的组件并更新修改时间后，下次渲染会重新加载它。新增输出入口或改配置后，请重新创建渲染器。
 - Python 模板的 `components/cycle.py.j2` 组合候选表和回调，`components/leaves.py.j2` 负责稳定分支。测试应检查真实输出目录和执行行为。
 
 ### 源码仓库里的文件复用
 
 每个模板打包后都能独立使用。普通组件只引用工程内的文件。需要跨原生模板共享文件时，`templates/pyfcstm-links.json` 按工程名和相对路径登记拥有同名文件的同级模板。例如 `cpp` 下的 `"machine.c.j2": "c"` 对应从 `cpp/machine.c.j2` 到 `c/machine.c.j2` 的 Git 链接。清单与各工程同级，不进入单个模板压缩包。
 
-当 Git 使用 `core.symlinks=false` 检出源码时，`-t` 只解析清单登记且内容匹配的链接文本。没有清单时，完全相同的路径字符串仍按普通文本输出。若需把单个工程带出仓库，先用 `make tpl` 打包。
+目录名以 `/` 结尾，例如 `"components/native/": "c"`。四套原生模板共用 `c/components/native/`，两种事件接口各自维护 `components/input/`，两套 C++ 模板共用 `cpp/components/wrapper/`。清单登记了六个目录链接和四个入口链接。共享目录直接存放普通 `.j2` 文件，新增成员无需逐个登记。新增共享目录时同步 Git 链接和清单，再运行 `make template_packaging_check`。
+
+当 Git 使用 `core.symlinks=false` 检出源码时，`-t` 只解析清单登记且内容匹配的链接文本。没有清单时，完全相同的路径字符串仍按普通文本输出。若需把单个工程带出仓库，先用 `make tpl` 打包，再解压对应的 zip。压缩包中每个链接位置都存放实际文件。
 
 ## `config.yaml` contract
 
@@ -120,7 +122,9 @@ Renderer 主要实现在 `pyfcstm/render/render.py` 和 `pyfcstm/render/env.py`�
 
 ### 执行与存储规划
 
-五套模板都通过 `config.yaml` 的 `globals` 导入 `pyfcstm.template._plans` 下的生成函数。一次 `StateMachineCodeRenderer.render()` 直接输出一整套可用文件。保持规划局限在当前模型和文件内，不要依赖跨模型缓存、额外的调用上下文或生成后的改写。
+五套模板都通过 `config.yaml` 的 `globals` 导入 `pyfcstm_templates` 下的生成函数。一次 `StateMachineCodeRenderer.render()` 直接输出一整套可用文件。保持规划局限在当前模型和文件内，不要依赖跨模型缓存、额外的调用上下文或生成后的改写。
+
+`pyfcstm_templates` 与 `pyfcstm` 随同一个 wheel 安装。`analysis/` 计算模型结构、候选顺序和写集。`native/` 与 `python/` 分别选择执行路径，提供表、局部表达式和所需的代码片段。Jinja 入口组织文件，组件定义声明、接口和执行步骤。自定义工程可以单独使用 Jinja 组件，无需导入规划器。
 
 - `embed_dsl_source` 默认为 `true`。设为 `false` 会省去规范化的模型全文和相关说明，保留返回空字符串的接口、标识符和运行时诊断。
 - 四套原生模板的 `compact_storage` 默认为 `false`。设为 `true` 时，能证明搜索上界的模型可裁剪实例工作区，其余保留普通布局。只接受 YAML 布尔值。Python 不读取这个选项。

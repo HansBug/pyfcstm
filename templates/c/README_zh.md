@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | `machine.h.j2` | 公开 C 集成面模板；不透明状态机类型、容量宏、配置与热启动声明 | `machine.h` |
 | `machine.c.j2` | 变量角色胶水代码；嵌入由 `pyfcstm_templates/` 和 C 内核辅助函数 按模型生成的内核 | `machine.c` |
+| `components/native/` | 共用声明、生命周期、调度、存储与完整搜索 | 由 C 入口引用 |
+| `components/input/` | 事件提交与报文查找 | 由 `machine.c.j2` 引用 |
 | `README.md.j2` | 英文生成物用户手册 | `README.md` |
 | `README_zh.md.j2` | 中文生成物用户手册 | `README_zh.md` |
 | `config.yaml` | 渲染器配置、C 语句渲染、辅助函数命名和忽略规则 | 不复制 |
@@ -18,7 +20,7 @@
 
 | 改动 | 修改与同步位置 |
 | --- | --- |
-| 生成指南 | 两份 README Jinja 模板、实际渲染示例和可执行文档测试 |
+| 生成指南 | 两份 README 入口、`components/docs/`、实际渲染示例和可执行文档测试 |
 | 角色接口或生命周期行为 | 运行时源码、生成指南/API 表、角色测试和语义对齐 |
 | 表达式/getter 生成 | `../../pyfcstm/render/c_runtime.py`、`config.yaml` 显式导入、C 与轮询内核及两套 C++ 封装 |
 | input/param 标识符 | `readonly_value_identifier`；同步声明、getter、输入提供器、README 示例和 ABI 测试 |
@@ -44,20 +46,20 @@
 
 ## 专用化内核
 
-`config.yaml` 在 `globals` 注册 `pyfcstm_templates.native.NativePlan`。`machine.c.j2` 与 `machine.h.j2` 根据相同模型独立计算一致的布局。两者直接输出声明、接口和实现。默认 `compact_storage: false`，`embed_dsl_source: true`。
+`config.yaml` 在 `globals` 注册 `pyfcstm_templates.native.NativePlan`。普通头文件用 `plan_header` 获取公开容量。实现文件和请求紧凑布局的头文件都用当前模型加载 `components/native/plan.j2`，独立得出相同的布局决定。下表的规划模块位于 `pyfcstm_templates/`，已有 C 辅助函数位于 `pyfcstm/render/`。默认 `compact_storage: false`，`embed_dsl_source: true`。
 
 | 生成模块 | 职责 |
 | --- | --- |
-| `emit/layout.py`、`emit/selection.py` | 按模型建立有序转换和事件表，记录各路径的拒绝条件。无法证明上界时保留完整搜索。 |
-| `emit/bounded.py`、`emit/transaction.py` | 对未确定的后续路径保留试探和回滚。不得改变守卫、动作钩子和事件回调的观察顺序。 |
-| `emit/storage.py`、`emit/catalog.py` | 计算紧凑存储的成员、槽位和尺寸。无法映射某一列时保留完整表。 |
+| `analysis/layout.py`、`native/selection.py` | 按模型建立有序转换和事件表，记录各路径的拒绝条件。无法证明上界时保留完整搜索。 |
+| `native/search/bounded.py`、`native/search/transaction.py` | 对未确定的后续路径保留试探和回滚。不得改变守卫、动作钩子和事件回调的观察顺序。 |
+| `native/storage.py`、`native/catalog.py` | 计算紧凑存储的成员、槽位和尺寸。无法映射某一列时保留完整表。 |
 | `c_kernel.py`、`c_kernel_engine.py`、`c_configuration.py` | 普通容量、基础类型、受检查的搜索、位置值、校验和文本接口。 |
 
 维护时保留下列约束。
 
 - **与仿真器对齐。** 生成代码须与 `SimulationRuntime` 行为一致，包括它的限制（嵌套深度 64、组嵌套 64、1000 步），以及把伪状态闭环当作错误而不是 Delta 周期。仿真器语义变化时，引擎、共享用例和差分检查必须一并修改。
 - **文本形式。** 配置文本与仿真器自己的输出逐字节一致（`pyfcstm/model/configuration.py`）；两侧及其测试要在同一次修改里一起改。
-- **静态内存。** 普通布局由 `render_c_storage_macros` 计算容量，并支持逐转换观察。紧凑布局的固定上界与 `PrivFits` 编译检查必须同步维护。修改存储后要检查两种布局、完整回退和两套参数恢复入口。
+- **静态内存。** 普通布局由 `components/native/storage.j2` 计算容量，并支持逐转换观察。紧凑布局的固定上界与 `PrivFits` 编译检查必须同步维护。修改存储后要检查两种布局、完整回退和两套参数恢复入口。
 - **不透明状态机。** 头文件只公开一个对齐成员和 `_private[...]`；不要对内部字段写文档或测试。
 - **区域模型。** `current_state_id`、`current_state_path` 和 `current_state_name` 只在 `not model.has_regions` 时生成；生成指南、封装和测试必须遵守该条件。
 - **指南中的表。** 指南从 `event_paths`、`hook_rows` 和 `action_rows` 取得事件、抽象动作和动作 id，它们包含声明在区域上的条目。不要通过扫描 `state.events` 或状态的动作列表重建这些列表：那样会漏掉声明在区域上的事件和动作。

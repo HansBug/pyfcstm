@@ -7,6 +7,7 @@
 | 模板源码 | 维护职责 | 生成产物 |
 | --- | --- | --- |
 | `machine.py.j2` | 运行时源码模板 | `machine.py` |
+| `components/` | 搜索、按序执行的区域、动作、索引和文档 | 由模块和指南入口引用 |
 | `README.md.j2` | 英文生成物用户手册 | `README.md` |
 | `README_zh.md.j2` | 中文生成物用户手册 | `README_zh.md` |
 | `config.yaml` | 渲染器配置、Python 语句渲染、Jinja 辅助函数和忽略规则 | 不复制 |
@@ -17,10 +18,10 @@
 
 | 改动 | 修改与同步位置 |
 | --- | --- |
-| 生成指南 | 两份 README Jinja 模板、实际渲染示例和可执行文档测试 |
+| 生成指南 | 两份 README 入口、`components/docs/`、实际渲染示例和可执行文档测试 |
 | 角色接口或生命周期行为 | 运行时源码、生成指南/API 表、角色测试和语义对齐 |
 | 表达式/getter 生成 | `config.yaml` 中按角色区分的表达式/语句样式、`../../pyfcstm/render/render.py` 上下文，以及生成动作/守卫测试 |
-| region 行为 | `machine.py.j2` 的内核部分、两份指南的 region 章节、`test/template/python/test_region_runtime.py` 和共享的 `regions` 用例 |
+| region 行为 | `components/regions.py.j2`、`components/search.py.j2`、两份指南的 region 章节、`test/template/python/test_region_runtime.py` 和共享的 `regions` 用例 |
 
 ## 运行时契约
 
@@ -43,7 +44,7 @@
 
 ### Region 与内核
 
-`config.yaml` 注册 `pyfcstm_templates.python.ModulePlan`。它分析可停目标、写集和钩子，选择本模型可用的周期方法。`machine.py.j2` 保留完整搜索和热启动路径，按书写顺序执行区域。默认 `embed_dsl_source: true`，关闭后 `DSL_SOURCE` 为空字符串。Python 没有 `compact_storage`。维护时还需验证下列行为。
+`config.yaml` 注册 `pyfcstm_templates.python.ModulePlan`。它分析可停目标、写集和钩子，选择本模型可用的周期方法。`machine.py.j2` 将选定的行传给 `components/indices.py.j2`，`components/operations.py.j2` 中的宏生成写回代码。保留完整搜索和热启动路径，按书写顺序执行区域。默认 `embed_dsl_source: true`，关闭后 `DSL_SOURCE` 为空字符串。Python 没有 `compact_storage`。维护时还需验证下列行为。
 
 - 约束的是行为，不是生成文件的文本：所有共享用例（包括全部 `regions` 用例）和生成运行时的全部测试必须继续通过；对齐 runner 会比较异常类别、消息文本和位置文本，所以内核里的消息照抄仿真器，不改写措辞。
 - 仿真器的 region 行为改动要在同一次改动里移植过来，不要让两套内核漂移；用例没有钉住的行为，用含与不含 region 的随机模型对照仿真器检查，包括在运行中途按仿真器的位置热启动。

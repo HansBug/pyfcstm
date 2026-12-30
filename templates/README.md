@@ -85,16 +85,18 @@ The core rendering call currently renders templates as `tp.render(model=model)`.
 
 Keep one entry file per output, such as `machine.c.j2`. Group reusable macros and fragments by responsibility under the same template's `components/`. Add `'/components/'` to `ignores` in `config.yaml`. This rule controls the output list only. Components ship in the archive. Existing templates can keep their directories and ignore rules.
 
-- Reference UTF-8 components from the template root with `{% include 'components/model.c.j2' %}`. Set shared variables in the entry. Assignments in an included template stay local.
-- For explicit inputs or repeated calls, use `{% import 'components/storage.j2' as storage %}` and call `storage.capacities(model, plan, polling)`. Keep model state out of the imported module's top level.
-- The four native targets share `c/components/`. For a new shared file, update the repository links and the sibling names in `templates/pyfcstm-links.json`, then run `make template_packaging_check`. Each archive must contain the file contents so it can be extracted and used independently.
+- Reference UTF-8 components from the template root with `{% include 'components/native/model.c.j2' %}`. Set shared variables in the entry. Assignments in an included template stay local.
+- For explicit inputs or repeated calls, use `{% import 'components/native/storage.j2' as storage %}` and call `storage.capacities(model, plan, polling)`. Keep model state out of the imported module's top level.
+- Use `with context` for a binding that depends on the current model, as in `{% from 'components/native/plan.j2' import plan with context %}`. The next render reloads an edited component when its modification time changes. Create a new renderer after changing the configuration or adding an output entry.
 - In Python, `components/cycle.py.j2` composes candidate tables and callbacks. `components/leaves.py.j2` handles stable branches. Test the actual output directory and runtime behavior.
 
 ### Sharing files in the source checkout
 
 Each project is independently usable once packaged. Keep ordinary component imports within the project. For shared native files, `templates/pyfcstm-links.json` maps a project and a relative path to the sibling that owns the same path. For example, the entry `"machine.c.j2": "c"` under `cpp` corresponds to the Git link from `cpp/machine.c.j2` to `c/machine.c.j2`. The registry lives alongside the projects and stays out of their archives.
 
-The checkout reader resolves only registered Git link text, which lets a checkout with `core.symlinks=false` work with `-t`. Without the manifest even a matching path string remains literal. Package with `make tpl` before moving a project without its siblings.
+A trailing slash marks a directory, as in `"components/native/": "c"`. All four native projects share `c/components/native/`. Each event interface owns its `components/input/`, and the two C++ projects share `cpp/components/wrapper/`. The registry lists six directory links and four entry links. Keep ordinary `.j2` files directly in each shared directory. Adding a file requires no new registration. For a new shared directory, update the Git links and registry together and run `make template_packaging_check`.
+
+The checkout reader resolves only registered Git link text, which lets a checkout with `core.symlinks=false` work with `-t`. Without the manifest even a matching path string remains literal. To move a project without its siblings, run `make tpl` and extract its zip. Each linked path in the archive contains the actual files.
 
 ## `config.yaml` contract
 
@@ -118,7 +120,9 @@ When a new `config.yaml` key is added in code, update this handbook, the affecte
 
 ### Execution and storage planning
 
-All five templates import generation helpers from `pyfcstm.template._plans` through `globals` in `config.yaml`. One `StateMachineCodeRenderer.render()` call writes the complete output set. Scope planning to the current model and file. Keep it independent of cross-model caches, extra caller context and postprocessing.
+All five templates import generation helpers from `pyfcstm_templates` through `globals` in `config.yaml`. One `StateMachineCodeRenderer.render()` call writes the complete output set. Scope planning to the current model and file. Keep it independent of cross-model caches, extra caller context and postprocessing.
+
+The same wheel installs `pyfcstm_templates` and `pyfcstm`. The `analysis/` package computes model structure, candidate order and write sets. The `native/` and `python/` packages select execution paths and supply tables, local expressions and code fragments. Jinja entries compose files from components that define declarations, interfaces and execution steps. Custom projects can use components without importing a planner.
 
 - `embed_dsl_source` defaults to `true`. Setting it to `false` drops the canonical export and related documentation. The accessor remains and yields an empty string. Identifiers and diagnostics remain visible.
 - `compact_storage` defaults to `false` in the four native targets. Setting it to `true` permits reducing the instance workspace when search bounds are known. Otherwise the ordinary layout remains. Use YAML booleans. Python does not read this setting.

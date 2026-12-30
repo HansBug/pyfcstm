@@ -8,6 +8,8 @@ This guide is for changing the `c_poll` template. Downstream integration belongs
 | --- | --- | --- |
 | `machine.h.j2` | Public C integration surface template, including event-check types; opaque machine type, capacity macros, configuration and hot-start declarations | `machine.h` |
 | `machine.c.j2` | Variable-role and event-check glue; embeds the per-model kernel from `pyfcstm_templates/` and the C kernel helpers | `machine.c` |
+| `components/native/` | Shared declarations, lifecycle, dispatch, storage and checked search | Included by the C entries |
+| `components/input/` | Event polling, cache and callbacks | Included by `machine.c.j2` |
 | `README.md.j2` | English generated-output guide | `README.md` |
 | `README_zh.md.j2` | Chinese generated-output guide | `README_zh.md` |
 | `config.yaml` | Renderer configuration, C statement rendering, helper names, and ignore rules | Not copied |
@@ -18,7 +20,7 @@ Generation-time helpers run inside pyfcstm; generated programs must remain self-
 
 | Change | Edit and synchronize |
 | --- | --- |
-| Generated guide | Both README Jinja files, rendered examples and executable documentation tests |
+| Generated guide | Both README entries, `components/docs/`, rendered examples and executable documentation tests |
 | Role API or lifecycle behavior | Runtime source, generated guide/API tables, role tests and semantic alignment |
 | Expression/getter emission | `../../pyfcstm/render/c_runtime.py`, explicit imports in `config.yaml`, C and poll runtimes, both wrappers |
 | Input/parameter identifiers | `readonly_value_identifier`; declarations, getters, providers, README examples and ABI tests |
@@ -46,20 +48,20 @@ Event checks differ from numeric input readers: they are lazy, their first resul
 
 ## Specialized kernel
 
-`config.yaml` registers `pyfcstm_templates.native.NativePlan` under `globals`. `machine.c.j2` and `machine.h.j2` independently derive matching layouts from the same model. Each emits its own declarations, interface or implementation directly. Keep `compact_storage: false` and `embed_dsl_source: true` as defaults.
+`config.yaml` registers `pyfcstm_templates.native.NativePlan` under `globals`. The ordinary header calls `plan_header` for public capacity data. The implementation and any header requesting compact storage load `components/native/plan.j2` with the current model. Both apply the same storage decision independently. The paths below are relative to `pyfcstm_templates/` for planning and `pyfcstm/render/` for the existing C helpers. Keep `compact_storage: false` and `embed_dsl_source: true` as defaults.
 
 | Generator | Responsibilities |
 | --- | --- |
-| `emit/layout.py`, `emit/selection.py` | Order transitions and events and record rejection reasons. Retain checked search if bounds cannot be proved. |
-| `emit/bounded.py`, `emit/transaction.py` | Preserve trials and rollback for uncertain continuations. Keep the observed order of guards, action hooks and event callbacks. |
-| `emit/storage.py`, `emit/catalog.py` | Plan compact members, slots and size. Retain complete tables if a column cannot be mapped. |
+| `analysis/layout.py`, `native/selection.py` | Order transitions and events and record rejection reasons. Retain checked search if bounds cannot be proved. |
+| `native/search/bounded.py`, `native/search/transaction.py` | Preserve trials and rollback for uncertain continuations. Keep the observed order of guards, action hooks and event callbacks. |
+| `native/storage.py`, `native/catalog.py` | Plan compact members, slots and size. Retain complete tables if a column cannot be mapped. |
 | `c_kernel.py`, `c_kernel_engine.py`, `c_configuration.py` | Ordinary capacities, base types, checked search, position values, validation and text APIs. |
 
 Preserve the following invariants.
 
 - **Simulator alignment.** The generated code must match the behavior of `SimulationRuntime`, including its limits (nesting depth 64, group nesting 64, 1000 steps) and its refusal of a pseudo-state loop as an error rather than a Delta cycle. A change to simulator semantics changes the engine, the shared fixtures and the differential check together.
 - **Text form.** The configuration text is byte-identical to the simulator's own (`pyfcstm/model/configuration.py`); change both sides and their tests in one edit.
-- **Static storage.** Ordinary storage uses `render_c_storage_macros` and supports transition observation. Maintain the compact bounds together with the `PrivFits` compile-time assertion. Test both layouts, full fallback and both parameterized restart paths.
+- **Static storage.** Ordinary storage uses `components/native/storage.j2` and supports transition observation. Maintain the compact bounds together with the `PrivFits` compile-time assertion. Test both layouts, full fallback and both parameterized restart paths.
 - **Opaque machine.** The header exposes only an alignment member and `_private[...]`; never document or test against internal fields.
 - **Region models.** `current_state_id`, `current_state_path` and `current_state_name` are generated only when `not model.has_regions`; the generated guides, wrappers and tests must follow that condition.
 - **Guide tables.** The guides take events, abstract actions and action ids from `event_paths`, `hook_rows` and `action_rows`, which include region-declared items. Do not rebuild those lists by scanning `state.events` or state action lists: they miss events and actions declared on a region.

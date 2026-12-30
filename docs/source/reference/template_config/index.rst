@@ -713,7 +713,7 @@ of the four C-family configurations.
      embed_dsl_source: true
 
 The Python template uses only ``embed_dsl_source``. The template loads its
-planner with ``type: import`` from ``pyfcstm.render.emit``. The renderer does
+planner with ``type: import`` from ``pyfcstm_templates``. The renderer does
 not define either option for unrelated templates. At the top level these names
 are unknown keys. Under ``globals``, using a quoted ``"false"`` or the number
 ``1`` makes ``render()`` raise ``jinja2.TemplateRuntimeError``. The CLI reports

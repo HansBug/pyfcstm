@@ -201,7 +201,7 @@ Inspect ``sizeof`` on the target and budget static memory plus peak stack during
 initialization, execution and restoration. Include application tasks and nested
 interrupts. A smaller instance alone says little about code size or worst-case
 latency. The options come from ``templates/*/config.yaml`` and
-``pyfcstm/render/emit/``. Public generation and consumer checks are in
+``pyfcstm_templates/``. Public generation and consumer checks are in
 ``test/template/test_template_options.py`` and
 ``test/template/test_generated_transactions.py``. See :ref:`sec-generation-compact`
 for a complete example and :doc:`/reference/template_config/index` for errors.

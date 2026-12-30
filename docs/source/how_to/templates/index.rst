@@ -154,6 +154,18 @@ in an included file do not propagate back to the caller.
 the ignore rule, files there retain their usual rendering or copying behavior.
 Include the component directory when distributing the template.
 
+For a module that reads the current model at import time, use
+``{% import 'components/names.j2' as names with context %}``. For a macro
+such as ``path(state)``, pass the argument directly and keep the plain import.
+The next render picks up an edit to a referenced component when its
+modification time changes. Recreate the renderer after changing
+``config.yaml`` or adding an output entry.
+
+For a working example, look at ``templates/c/machine.c.j2``. It combines
+shared native components with event handling specific to its input interface.
+To use one built-in project on its own, extract its packaged copy with
+``pyfcstm.template.extract_template``. It includes all shared files.
+
 Add expression and statement styles
 -----------------------------------
 

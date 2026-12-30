@@ -646,7 +646,7 @@ Jinja 环境辅助对象
      compact_storage: false
      embed_dsl_source: true
 
-Python 模板只用 ``embed_dsl_source``\ 。模板用 ``type: import`` 从 ``pyfcstm.render.emit`` 导入规划器。渲染器不会给其他模板添加这两个开关。把它们放在顶层会触发未知键错误。
+Python 模板只用 ``embed_dsl_source``\ 。模板用 ``type: import`` 从 ``pyfcstm_templates`` 导入规划器。渲染器不会给其他模板添加这两个开关。把它们放在顶层会触发未知键错误。
 
 在 ``globals`` 下使用带引号的 ``"false"`` 或数字 ``1`` 时，``render()`` 会抛出 ``jinja2.TemplateRuntimeError``\ 。命令行会提示 ``compact_storage must be a YAML boolean`` 或 ``embed_dsl_source must be a YAML boolean``\ 。请改用不带引号的 ``true`` 或 ``false``\ ，在新目录重新生成。各目标的行为见 :ref:`sec-reference-template-storage-zh`\ ，完整操作见 :ref:`sec-generation-compact-zh`\ 。
 

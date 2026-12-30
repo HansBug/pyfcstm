@@ -7,6 +7,7 @@ This guide is for changing the `python` template. Downstream integration belongs
 | Template source | Maintainer role | Generated output |
 | --- | --- | --- |
 | `machine.py.j2` | Runtime source template | `machine.py` |
+| `components/` | Search, ordered regions, actions, indices and documentation | Included by the module and guide entries |
 | `README.md.j2` | English generated-output guide | `README.md` |
 | `README_zh.md.j2` | Chinese generated-output guide | `README_zh.md` |
 | `config.yaml` | Renderer configuration, Python statement rendering, Jinja helpers, and ignore rules | Not copied |
@@ -17,10 +18,10 @@ Generation-time helpers run inside pyfcstm; generated programs must remain self-
 
 | Change | Edit and synchronize |
 | --- | --- |
-| Generated guide | Both README Jinja files, rendered examples and executable documentation tests |
+| Generated guide | Both README entries, `components/docs/`, rendered examples and executable documentation tests |
 | Role API or lifecycle behavior | Runtime source, generated guide/API tables, role tests and semantic alignment |
 | Expression/getter emission | `config.yaml` role-aware expression/statement styles and `../../pyfcstm/render/render.py` context; generated action/guard tests |
-| Region behavior | The kernel part of `machine.py.j2`, the region sections of both guides, `test/template/python/test_region_runtime.py` and the shared `regions` fixtures |
+| Region behavior | `components/regions.py.j2` and `components/search.py.j2`, the region sections of both guides, `test/template/python/test_region_runtime.py` and the shared `regions` fixtures |
 
 ## Runtime contracts
 
@@ -43,7 +44,7 @@ Keep generated code Python 3.7+ and standard-library-only. Preserve exact input/
 
 ### Regions and the kernel
 
-`config.yaml` registers `pyfcstm_templates.python.ModulePlan`. It selects cycle methods using the model's stable targets, write sets and hooks. `machine.py.j2` retains checked search and hot start and advances regions in declaration order. `embed_dsl_source` defaults to `true`. Disabling it leaves an empty `DSL_SOURCE`. Python has no `compact_storage` option. Preserve these invariants.
+`config.yaml` registers `pyfcstm_templates.python.ModulePlan`. It selects cycle methods using the model's stable targets, write sets and hooks. `machine.py.j2` passes the selected rows to `components/indices.py.j2`. The `components/operations.py.j2` macros emit writeback. Keep checked search, hot start and region declaration order intact. `embed_dsl_source` defaults to `true`. Disabling it leaves an empty `DSL_SOURCE`. Python has no `compact_storage` option. Preserve these invariants.
 
 - Behavior is the contract, not the text of the generated files: every shared fixture, including every `regions` fixture, and every test of the generated runtime must keep passing, and the alignment runner compares the exception class and message text and the position text, so a message of the kernel is copied from the simulator, never reworded.
 - A change to the simulator's region behavior is ported in the same change; do not let the two kernels drift. A behavior the fixtures do not pin down is checked with random models, with and without regions, against the simulator, including a hot start from the position of the oracle in the middle of a run.

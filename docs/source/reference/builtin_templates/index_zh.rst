@@ -156,7 +156,7 @@ C 导出文本包含非 ASCII 字符时使用 UTF-8 编码。导出内容来自�
    * - ``PYFCSTM_GENERATED_STATIC_DIAGNOSTICS``
      - 在定长缓冲区中格式化运行时诊断。当诊断需要 ``%.15g`` 且目标平台的 ``double`` 精度不足时，编译报 ``Requires IEEE-754 binary64``\ 。请核实目标的二进制接口和舍入模式。使用标准库格式化无法提高运算精度。
 
-请在目标平台检查 ``sizeof``\ ，核算静态内存和初始化、执行、恢复时的栈峰值，并为其他任务和中断嵌套留出余量。实例缩小后的代码体积和最慢周期延迟仍要实测。配置来源是 ``templates/*/config.yaml`` 和 ``pyfcstm/render/emit/``\ 。公开生成与下游验证见 ``test/template/test_template_options.py`` 和 ``test/template/test_generated_transactions.py``\ 。完整操作见 :ref:`sec-generation-compact-zh`\ ，配置错误见 :doc:`/reference/template_config/index_zh`\ 。
+请在目标平台检查 ``sizeof``\ ，核算静态内存和初始化、执行、恢复时的栈峰值，并为其他任务和中断嵌套留出余量。实例缩小后的代码体积和最慢周期延迟仍要实测。配置来源是 ``templates/*/config.yaml`` 和 ``pyfcstm_templates/``\ 。公开生成与下游验证见 ``test/template/test_template_options.py`` 和 ``test/template/test_generated_transactions.py``\ 。完整操作见 :ref:`sec-generation-compact-zh`\ ，配置错误见 :doc:`/reference/template_config/index_zh`\ 。
 
 .. _sec-reference-builtin-templates-regions-zh:
 

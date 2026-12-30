@@ -309,9 +309,10 @@ def assert_packaging_output_preserves_metadata_and_archive_roots(
                 for setting in config.get(section, {}).values():
                     if isinstance(setting, dict) and setting.get("type") == "import":
                         module = setting["from"].rsplit(".", 1)[0]
-                        if module.startswith("pyfcstm.render."):
+                        if module.startswith(("pyfcstm.render.", "pyfcstm_templates.")):
                             renderer_imports.add(module)
             assert names
+            assert len(names) == len(set(names)), "Duplicate archive entry for " + name
             assert all(path.startswith(name + "/") for path in names)
             archived_rel_paths = {path[len(name) + 1 :] for path in names}
             assert REQUIRED_TEMPLATE_FILES[name] <= archived_rel_paths
@@ -521,10 +522,17 @@ def assert_cpp_template_packaging_resolves_windows_symlink_text_stubs(
 
         _check_source_renders(source_root, output_dir)
 
-        for component in (source_root / "c" / "components" / "native").glob("*.j2"):
-            for target in ("c_poll", "cpp", "cpp_poll"):
-                _, payload = zip_payload(output_dir, target, "components/native/" + component.name)
-                assert payload == component.read_bytes()
+        # Exercise every declared component library, including polling input
+        # and the wrapper shared by both C++ templates.
+        for target, entries in read_json(source_root / "pyfcstm-links.json").items():
+            for path, owner in entries.items():
+                if path.endswith("/"):
+                    components = list((source_root / owner / path).glob("*.j2"))
+                    assert components, (owner, path)
+                    for component in components:
+                        info, payload = zip_payload(output_dir, target, path + component.name)
+                        assert stat.S_IFMT(info.external_attr >> 16) != stat.S_IFLNK
+                        assert payload == component.read_bytes()
 
         _, cpp_c_payload = zip_payload(output_dir, "cpp", "machine.c.j2")
         _, cpp_h_payload = zip_payload(output_dir, "cpp", "machine.h.j2")

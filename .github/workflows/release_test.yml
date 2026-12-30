@@ -12,6 +12,7 @@ on:
     paths:
       # Source code & assets that ship in the package
       - 'pyfcstm/**'
+      - 'pyfcstm_templates/**'
       - 'native/**'
       - 'benchmarks/simulation/**'
       - 'editors/jsfcstm/**'
